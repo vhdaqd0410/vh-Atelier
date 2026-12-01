@@ -706,7 +706,7 @@
   function bgSave() {
     try {
       // 只存未完成的（已完成/失败的不用跨会话恢复）
-      var keep = bgQueue.filter(function (q) { return q.status === 'queued'; });
+      var keep = bgQueue.filter(function (q) { return q.status === 'queued' || q.status === 'downloaded'; });
       localStorage.setItem(BG_LS, JSON.stringify(keep));
     } catch (e) {}
   }
@@ -724,16 +724,18 @@
             taskId: String(q.taskId),
             seqName: q.seqName || '',
             mode: q.mode || 'enhance',
-            status: 'queued',
+            status: (q.status === 'downloaded') ? 'downloaded' : 'queued',
             addedAt: q.addedAt || now,
             projPath: q.projPath || '',
             projName: q.projName || '',
-            targetDir: q.targetDir || ''
+            targetDir: q.targetDir || '',
+            dlPath: q.dlPath || ''
           });
         }
       });
       if (bgQueue.length) {
         log('↻ 恢复上次未完成的后台任务 ' + bgQueue.length + ' 个，继续监控', 'ok');
+        bgRender();
         bgStart();
       }
     } catch (e) {}
@@ -810,10 +812,12 @@
           var imp = await importToBin([f], binName);
           if (imp && imp.ok) log('📥 已导入素材箱「' + binName + '」：' + (imp.imported || []).join('、'), 'ok');
           else log('⚠ 导入素材箱失败：' + ((imp && (imp.error || JSON.stringify(imp))) || '未知'), 'warn');
+          q.status = 'imported';
         } else {
-          log('⚠ 当前打开的工程不是提交时的「' + (q.projName || q.projPath) + '」，文件只下载不导入；切回该工程后可手动拖进素材箱', 'warn');
+          q.dlPath = f;
+          q.status = 'downloaded';
+          log('⚠ 当前打开的工程不是提交时的「' + (q.projName || q.projPath) + '」，文件只下载不导入。已记在下方队列，切回该工程后点「导入到当前工程」即可，不用重新下载', 'warn');
         }
-        q.status = 'imported';
       } else {
         log('⚠ 下载失败（任务 ' + q.taskId + '），原因未知', 'warn');
         q.status = 'dlfail';
@@ -838,26 +842,46 @@
       return;
     }
     box.style.display = '';
+    var dlN = bgQueue.filter(function (q) { return q.status === 'downloaded'; }).length;
     var rows = bgQueue.map(function (q) {
       var modeCN = (q.mode === 'erase') ? '去字幕' : '超分';
-      var label = { queued: '云端处理中', done: '下载中', imported: '✅ 已导入', failed: '❌ 失败', dlfail: '⚠ 下载失败' }[q.status] || q.status;
-      var color = { imported: '#7fd68b', failed: '#ff9a9a', dlfail: '#ffb84d', done: '#b39ddb' }[q.status] || '#9a9a9a';
-      return '<span style="display:inline-flex;gap:5px;align-items:center;background:#2a2a2a;border:1px solid #3a3a3a;border-radius:4px;padding:2px 8px;margin:2px 4px 2px 0;font-size:10.5px;">' +
-             '<span style="color:' + color + ';">' + label + '</span>' +
-             '<span style="color:#888;">' + modeCN + ' · ' + (q.seqName || ('#' + q.taskId)) + '</span>' +
-             '</span>';
+      var label = { queued: '云端处理中', done: '下载中', imported: '✅ 已导入', downloaded: '⬇ 已下载·未导入', failed: '❌ 失败', dlfail: '⚠ 下载失败' }[q.status] || q.status;
+      var color = { imported: '#7fd68b', downloaded: '#ffb84d', failed: '#ff9a9a', dlfail: '#ffb84d', done: '#b39ddb' }[q.status] || '#9a9a9a';
+      var inner = '<span style="color:' + color + ';">' + label + '</span>' +
+             '<span style="color:#888;">' + modeCN + ' · ' + (q.seqName || ('#' + q.taskId)) + '</span>';
+      if (q.status === 'downloaded') {
+        inner += '<button data-act="preview" data-tid="' + q.taskId + '" title="预览这个文件" style="background:#22303a;color:#8ec4e0;border:1px solid #2f4a5d;border-radius:3px;padding:0 6px;cursor:pointer;font-size:10px;">▶ 预览</button>' +
+                 '<button data-act="import" data-tid="' + q.taskId + '" title="导入到当前打开的工程素材箱（不重新下载）" style="background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:3px;padding:0 6px;cursor:pointer;font-size:10px;">📥 导入到当前工程</button>' +
+                 '<button data-act="reveal" data-tid="' + q.taskId + '" title="打开所在文件夹" style="background:#2a2a2a;color:#bbb;border:1px solid #444;border-radius:3px;padding:0 6px;cursor:pointer;font-size:10px;">📂</button>';
+      }
+      return '<span style="display:inline-flex;gap:5px;align-items:center;background:#2a2a2a;border:1px solid #3a3a3a;border-radius:4px;padding:2px 8px;margin:2px 4px 2px 0;font-size:10.5px;">' + inner + '</span>';
     }).join('');
-    box.innerHTML = '<div style="font-size:10.5px;color:#8a8a8a;margin-bottom:3px;">后台任务（' + pending + ' 个在云端处理，可继续提交新任务）' +
-      (pending ? ' <a href="#" id="enBgClear" style="color:#7fd68b;">清除已完成</a>' : '') + '</div>' + rows;
+    box.innerHTML = '<div style="font-size:10.5px;color:#8a8a8a;margin-bottom:3px;">后台任务（' + pending + ' 个在云端处理' +
+      (dlN ? '，' + dlN + ' 个已下载待导入' : '') + '，可继续提交新任务）' +
+      (pending || dlN ? ' <a href="#" id="enBgClear" style="color:#7fd68b;">清除已完成</a>' : '') + '</div>' + rows;
     var clr = document.getElementById('enBgClear');
     if (clr) {
       clr.addEventListener('click', function (ev) {
         ev.preventDefault();
-        bgQueue = bgQueue.filter(function (q) { return q.status === 'queued'; });
+        bgQueue = bgQueue.filter(function (q) { return q.status === 'queued' || q.status === 'downloaded'; });
         bgSave();
         bgRender();
       });
     }
+    Array.prototype.forEach.call(box.querySelectorAll('button[data-act]'), function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var tid = b.getAttribute('data-tid');
+        var q = null;
+        for (var i = 0; i < bgQueue.length; i++) if (bgQueue[i].taskId === tid) { q = bgQueue[i]; break; }
+        if (!q) return;
+        var act = b.getAttribute('data-act');
+        if (act === 'import') importQueued(q);
+        else if (act === 'reveal') revealFile(q.dlPath);
+        else if (act === 'preview') playTaskPreview(q.taskId, q.seqName, q.mode, q.dlPath);
+      });
+    });
   }
 
   // 汇总查询后台队列里正在进行/已完成的任务（供任务列表页显式标记）
@@ -933,6 +957,144 @@
   var taskPicked = {};       // taskId -> true（勾选待批量下载）
   var taskListCache = [];    // 最近一次拉到的任务列表（供批量下载取文件名）
 
+  // ===== 结果预览 / 已下载未导入的补导入 =====
+  // 结果目录里找某集的最新结果文件（名字以 <集名>_720p / _erased 开头）
+  function findLocalResult(seqName, isErase, dirs) {
+    var base = String(seqName || '').replace(/\.mp4$/i, '').replace(/_nosub$/i, '');
+    if (!base) return '';
+    var prefix = base + (isErase ? '_erased' : '_720p');
+    var best = '', bestT = 0;
+    (dirs || []).forEach(function (d) {
+      if (!d) return;
+      var names = [];
+      try { names = fs.readdirSync(d); } catch (e) { return; }
+      names.forEach(function (n) {
+        if (!/\.(mp4|mov|m4v|MKV)$/i.test(n)) return;
+        if (n.replace(/\.[^.]+$/, '').indexOf(prefix) !== 0) return;
+        var full = path.join(d, n);
+        var t = 0;
+        try { t = fs.statSync(full).mtimeMs; } catch (e) {}
+        if (t > bestT) { bestT = t; best = full; }
+      });
+    });
+    return best;
+  }
+
+  function fileUrl(p) { return encodeURI('file:///' + String(p).replace(/\\/g, '/')); }
+
+  function revealFile(p) {
+    if (!p) return;
+    try { require('child_process').spawn('explorer.exe', ['/select,' + p]); } catch (e) {}
+  }
+
+  // 预览浮层：本地文件或云端直链都能播
+  function showVideoPreview(src, title, localPath) {
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:1200;display:flex;align-items:center;justify-content:center;';
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#141414;border:1px solid #3a3a3a;border-radius:8px;padding:10px;width:min(92vw,980px);box-sizing:border-box;';
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:#ddd;';
+    var ti = document.createElement('span');
+    ti.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    ti.textContent = '▶ ' + (title || '预览');
+    ti.title = localPath || src || '';
+    head.appendChild(ti);
+    var v = document.createElement('video');
+    v.controls = true;
+    v.autoplay = true;
+    v.style.cssText = 'width:100%;max-height:72vh;background:#000;border-radius:4px;display:block;';
+    v.src = /^https?:/i.test(src) ? src : fileUrl(src);
+    v.addEventListener('error', function () {
+      ti.textContent = '⚠ 播放失败（编码不受支持或链接已过期）' + (title ? '：' + title : '');
+    });
+    var foot = document.createElement('div');
+    foot.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:8px;';
+    if (localPath) {
+      var op = document.createElement('button');
+      op.textContent = '📂 所在文件夹';
+      op.style.cssText = 'background:#2a2a2a;color:#ccc;border:1px solid #444;border-radius:4px;padding:4px 12px;cursor:pointer;font-size:12px;';
+      op.addEventListener('click', function () { revealFile(localPath); });
+      foot.appendChild(op);
+    }
+    var cl = document.createElement('button');
+    cl.textContent = '关闭';
+    cl.style.cssText = 'background:#3a3a3a;color:#ddd;border:1px solid #4a4a4a;border-radius:4px;padding:4px 16px;cursor:pointer;font-size:12px;';
+    function close() {
+      try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+      document.removeEventListener('keydown', onKey);
+    }
+    cl.addEventListener('click', close);
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    foot.appendChild(cl);
+    box.appendChild(head);
+    box.appendChild(v);
+    box.appendChild(foot);
+    ov.appendChild(box);
+    document.body.appendChild(ov);
+  }
+
+  // 取云端直链（不落盘），用于本地还没下载时直接预览
+  function getTaskPlayUrl(taskId) {
+    return new Promise(function (resolve) {
+      var py = findPy();
+      var root = locateExtRoot();
+      var script = root ? path.join(root, 'py', 'enhance_client.py') : '';
+      if (!script || !fs.existsSync(script)) return resolve('');
+      var cp = require('child_process');
+      cp.execFile(py, [script, 'url', '--task', String(taskId)], { windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, function (err, stdout) {
+        if (err || !stdout) return resolve('');
+        var line = String(stdout).trim().split(/\r?\n/).filter(Boolean).pop() || '';
+        try { var j = JSON.parse(line); resolve(j && j.ok ? j.url : ''); } catch (e) { resolve(''); }
+      });
+    });
+  }
+
+  // 预览一个任务：先找本地结果（队列记录 → 结果目录），没有再用云端直链
+  async function playTaskPreview(taskId, seqName, mode, knownPath) {
+    var isErase = (mode === 'erase');
+    if (knownPath && fs.existsSync(knownPath)) { showVideoPreview(knownPath, prettyName(seqName), knownPath); return; }
+    var local = findLocalResult(seqName, isErase, [
+      resultDir,
+      projCtx && projCtx.targetDir,
+      (function () { try { var e = csInterface.getSystemPath('extension'); return e ? path.join(e, 'collect', 'enhance_results') : ''; } catch (x) { return ''; } })()
+    ]);
+    if (local) { showVideoPreview(local, prettyName(seqName), local); return; }
+    log('🔎 本地没有该集结果，取云端直链预览（不落盘）…');
+    var url = await getTaskPlayUrl(taskId);
+    if (url) { showVideoPreview(url, prettyName(seqName) + '（云端预览）', ''); return; }
+    log('⚠ 预览失败：本地没文件、云端直链也没取到。可先「下载到项目」再预览', 'warn');
+  }
+
+  // 已下载但当时没导入的任务：补导入到当前工程（不重新下载）
+  async function importQueued(q) {
+    if (!q || !q.dlPath || !fs.existsSync(q.dlPath)) {
+      log('⚠ 文件已不存在，无法导入：' + ((q && q.dlPath) || ''), 'warn');
+      return;
+    }
+    var isErase = (q.mode === 'erase');
+    var binName = isErase ? '去字幕' : '超分';
+    log('📥 导入素材箱「' + binName + '」：' + path.basename(q.dlPath) + '（不重新下载）');
+    try {
+      var imp = await importToBin([q.dlPath], binName);
+      if (imp && imp.ok) {
+        log('📥 已导入素材箱「' + binName + '」：' + (imp.imported || []).join('、'), 'ok');
+        q.status = 'imported';
+        delete q.dlPath;
+        bgSave();
+        bgRender();
+      } else {
+        log('⚠ 导入失败：' + ((imp && (imp.error || JSON.stringify(imp))) || '未知'), 'warn');
+      }
+    } catch (e) {
+      log('✗ 导入异常：' + ((e && e.message) || e), 'err');
+    }
+  }
+
+
   async function refreshTaskList() {
     if (!enTaskList) return;
     var list = await queryTasks(taskMode);
@@ -990,6 +1152,19 @@
         bgTag.textContent = '⏳ 后台等待';
         bgTag.title = '已挂在后台队列，完成后会自动下载并导入素材箱';
         mainRow.appendChild(bgTag);
+      }
+      // 已完成 → 预览（本地有结果就播本地，没有就用云端直链）
+      if (t.status === 'succeeded') {
+        var pv = document.createElement('button');
+        pv.type = 'button';
+        pv.textContent = '▶ 预览';
+        pv.title = '预览结果：本地有文件就播本地，没有时取云端直链（不落盘）';
+        pv.style.cssText = 'flex:0 0 auto;background:#22303a;color:#8ec4e0;border:1px solid #2f4a5d;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:10px;';
+        pv.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          playTaskPreview(t.ID, t.sourceFileName || '', taskMode);
+        });
+        mainRow.appendChild(pv);
       }
       // 已完成 → 下载按钮
       if (t.status === 'succeeded' && !taskDownloading[t.ID]) {

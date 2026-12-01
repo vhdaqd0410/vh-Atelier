@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.82.35",
-  "buildTime": "2026-11-24 18:02:02",
+  "version": "1.82.36",
+  "buildTime": "2026-12-01 15:17:45",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "超分结果不覆盖同名文件；提交时锁定工程，下载不跑到别的项目"
+  "notes": "超分结果可预览、已下载未导入可补导入；字幕中文自动切 FunASR；扒歌加红果客户端入口"
 }

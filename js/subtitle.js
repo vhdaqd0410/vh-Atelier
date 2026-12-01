@@ -2145,9 +2145,9 @@
     function syncModelByLang() {
         var lang = el.selLang.value;
         if (lang === 'zh') {
-            // 中文默认也走 faster-whisper（时间轴更准，气口能断开）。
-            // funasr 仍保留在模型下拉里，需要时手动选。
-            el.selModel.value = 'fw-medium';
+            // 中文走 FunASR（paraformer）：中文识别质量明显好于 whisper；
+            // 切回英文/自动/日韩时再回默认 faster-whisper
+            el.selModel.value = 'funasr-zh';
             el.selModel.disabled = false;
         } else if (lang === 'auto') {
             el.selModel.value = 'fw-medium';

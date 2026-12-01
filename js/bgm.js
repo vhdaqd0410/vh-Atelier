@@ -4122,6 +4122,53 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         } catch (e) { return false; }
     }
 
+    // ===== 打开本地「红果免费短剧」客户端（备选方案）=====
+    var HONGGUO_DIR_KEY = 'vh_hongguo_dir_v1';
+    var HONGGUO_DEFAULT_DIR = 'C:\\Users\\Admin\\AppData\\Local\\红果免费短剧';
+    function collectExes(dir, depth, out) {
+      if (!dir || depth > 3) return;
+      var entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+      for (var i = 0; i < entries.length; i++) {
+        var d = entries[i];
+        var full = dir + '\\' + d.name;
+        if (d.isDirectory()) collectExes(full, depth + 1, out);
+        else if (/\.exe$/i.test(d.name)) {
+          var size = 0;
+          try { size = fs.statSync(full).size; } catch (e) {}
+          out.push({ path: full, name: d.name, size: size });
+        }
+      }
+    }
+    function findHongguoExe() {
+      var roots = [];
+      try { var saved = localStorage.getItem(HONGGUO_DIR_KEY); if (saved) roots.push(saved); } catch (e) {}
+      roots.push(HONGGUO_DEFAULT_DIR);
+      for (var r = 0; r < roots.length; r++) {
+        var out = [];
+        collectExes(roots[r], 0, out);
+        if (!out.length) continue;
+        var named = out.filter(function (x) { return /红果|hongguo|duanju/i.test(x.name); });
+        var pick = (named.length ? named : out).sort(function (a, b) { return b.size - a.size; })[0];
+        if (pick) return pick.path;
+      }
+      return '';
+    }
+    function openHongguoApp() {
+      var exe = findHongguoExe();
+      if (exe) {
+        try {
+          childProcess.spawn(exe, [], { detached: true, stdio: 'ignore', cwd: exe.replace(/[\\/][^\\/]+$/, '') }).unref();
+          flash('已打开红果短剧客户端');
+          return;
+        } catch (e) { flash('启动失败: ' + (e && e.message || e)); }
+      }
+      try {
+        childProcess.spawn('explorer.exe', [HONGGUO_DEFAULT_DIR]);
+        flash('没找到客户端 exe，已打开安装目录：' + HONGGUO_DEFAULT_DIR);
+      } catch (e) { flash('打开目录失败: ' + (e && e.message || e)); }
+    }
+
     function bind() {
       try {
         var q = $('bgmQuery');
@@ -4158,6 +4205,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         });
         bindHotTabs();
         on('btnBgmSearch', doSearch, 'click');
+        on('btnBgmOpenApp', openHongguoApp);
         $('btnBgmBack').addEventListener('click', function () {
             $('bgmSeriesWrap').style.display = 'none';
             $('bgmSearchWrap').style.display = '';
