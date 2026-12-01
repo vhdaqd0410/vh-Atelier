@@ -706,7 +706,7 @@ def main():
         pass
     ap = argparse.ArgumentParser(description='超分站客户端')
     ap.add_argument('cmd', choices=['login', 'account', 'check', 'upload', 'tasks', 'folders', 'download',
-                                    'erase', 'erase-tasks', 'erase-download', 'netcheck'])
+                                    'erase', 'erase-tasks', 'erase-download', 'netcheck', 'url'])
     ap.add_argument('--user', default='', help='超分站账号（不传则读本地配置）')
     ap.add_argument('--pwd', default='', help='超分站密码')
     ap.add_argument('--file', default='')
@@ -815,6 +815,22 @@ def main():
             out(json.dumps({'ok': True, 'path': dest}, ensure_ascii=False))
         else:
             out('已下载: ' + dest)
+    elif args.cmd == 'url':
+        # 只取结果直链，不落盘（面板预览用）
+        if not args.task:
+            out('需要 --task'); sys.exit(1)
+        try:
+            import urllib.parse as _up
+            tok = get_token(args.user, args.pwd)
+            st, d = _req('GET', '/api/enhance/getDownloadURL?' + _up.urlencode({'ID': int(args.task)}),
+                         headers_extra={'x-token': tok})
+            u = (d.get('data') or {}).get('url') if isinstance(d, dict) else ''
+            if not u:
+                out(json.dumps({'ok': False, 'error': _why(d, st)}, ensure_ascii=False))
+            else:
+                out(json.dumps({'ok': True, 'url': u}, ensure_ascii=False))
+        except Exception as e:
+            out(json.dumps({'ok': False, 'error': str(e)}, ensure_ascii=False))
     elif args.cmd == 'download':
         if not args.task:
             out('需要 --task'); sys.exit(1)
