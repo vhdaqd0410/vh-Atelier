@@ -78,5 +78,29 @@ if (s < 0 || e <= s) {
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (err) {}
 }
 
+// ---------- C. 红果 exe 定位（本机有装才验）----------
+const HG_DIR = 'C:\\Users\\Admin\\AppData\\Local\\红果免费短剧';
+if (fs.existsSync(HG_DIR)) {
+  const s2 = bgm.indexOf('    // ===== 打开本地「红果免费短剧」客户端（备选方案）=====');
+  const e2 = bgm.indexOf('    function bind() {', s2);
+  if (s2 < 0 || e2 <= s2) {
+    ok('取到红果定位源码', false);
+  } else {
+    const ctx2 = {
+      fs, path, console,
+      localStorage: { getItem: () => null, setItem: () => {} },
+      childProcess: { spawn: () => ({ unref: () => {} }) },
+      flash: () => {}
+    };
+    vm.createContext(ctx2);
+    vm.runInContext(bgm.slice(s2, e2) + '\n;globalThis.__hg=findHongguoExe;', ctx2);
+    const exe = ctx2.__hg();
+    ok('能在安装目录里定位到客户端 exe', !!exe && fs.existsSync(exe), exe);
+    ok('不会误选卸载程序', !!exe && !/uninstall/i.test(exe), exe);
+  }
+} else {
+  console.log('  [SKIP] 本机未安装红果客户端，跳过 exe 定位');
+}
+
 console.log('\n通过 ' + pass + ' / 失败 ' + fail);
 process.exit(fail ? 1 : 0);
