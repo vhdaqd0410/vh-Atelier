@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "vh-ate",
   "displayName": "vh-Atelier A",
-  "version": "1.50.13",
-  "buildTime": "2026-12-01 15:17:46",
+  "version": "1.50.14",
+  "buildTime": "2026-12-02 11:48:26",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "超分结果可预览、已下载未导入可补导入；扒歌加红果客户端入口"
+  "notes": "超分任务行可直接导入已下载结果；素材面板可刷新；网易云加客户端入口"
 }

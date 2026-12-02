@@ -1937,8 +1937,72 @@
     }
 
 
+    // ===== 快捷打开网易云音乐客户端 =====
+    var NETEASE_EXE_KEY = 'vh_netease_exe_v1';
+    function neteaseCandidates() {
+      var list = [];
+      try { var s = localStorage.getItem(NETEASE_EXE_KEY); if (s) list.push(s); } catch (e) {}
+      list.push('D:\\vhdaqd\\CloudMusic\\cloudmusic.exe');
+      list.push('D:\\CloudMusic\\cloudmusic.exe');
+      list.push('C:\\Program Files (x86)\\Netease\\CloudMusic\\cloudmusic.exe');
+      list.push('C:\\Program Files\\Netease\\CloudMusic\\cloudmusic.exe');
+      try { list.push(path.join(process.env.LOCALAPPDATA || '', 'Netease', 'CloudMusic', 'cloudmusic.exe')); } catch (e) {}
+      return list;
+    }
+    function findNeteaseExe() {
+      var cands = neteaseCandidates();
+      for (var i = 0; i < cands.length; i++) {
+        try { if (cands[i] && fs.existsSync(cands[i])) return cands[i]; } catch (e) {}
+      }
+      // 注册表兜底：卸载项的 DisplayIcon 里一般就是 exe 全路径
+      var roots = [
+        'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+        'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+        'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+      ];
+      for (var r = 0; r < roots.length; r++) {
+        try {
+          var out = childProcess.execSync('reg query "' + roots[r] + '" /s /f cloudmusic.exe /d',
+            { encoding: 'utf8', windowsHide: true, timeout: 8000 });
+          var lines = String(out).split(/\r?\n/);
+          for (var li = 0; li < lines.length; li++) {
+            if (!/cloudmusic\.exe/i.test(lines[li])) continue;
+            var k = lines[li].indexOf('REG_SZ');
+            var p = (k >= 0 ? lines[li].slice(k + 6) : lines[li]).trim().replace(/^"|"$/g, '');
+            if (p && fs.existsSync(p)) {
+              try { localStorage.setItem(NETEASE_EXE_KEY, p); } catch (e) {}
+              return p;
+            }
+          }
+        } catch (e) {}
+      }
+      return '';
+    }
+    function openNeteaseApp() {
+      var exe = findNeteaseExe();
+      if (exe) {
+        try {
+          childProcess.spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).unref();
+          flash('已打开网易云音乐');
+          return;
+        } catch (e) { flash('启动失败：' + ((e && e.message) || e)); }
+      }
+      var dirs = ['D:\\vhdaqd\\CloudMusic', 'D:\\CloudMusic',
+                  'C:\\Program Files (x86)\\Netease\\CloudMusic', 'C:\\Program Files\\Netease\\CloudMusic'];
+      for (var i = 0; i < dirs.length; i++) {
+        if (fs.existsSync(dirs[i])) {
+          try { childProcess.spawn('explorer.exe', [dirs[i]]); } catch (e) {}
+          flash('没找到 cloudmusic.exe，已打开安装目录：' + dirs[i]);
+          return;
+        }
+      }
+      flash('没找到网易云音乐客户端，请先手动打开一次');
+    }
+
     function bindEvents() {
         $('btnMusicSearch').addEventListener('click', doSearch);
+        var _na = $('btnMusicOpenApp');
+        if (_na) _na.addEventListener('click', openNeteaseApp);
         $('musicQuery').addEventListener('keydown', function (ev) {
             if (ev.key === 'Enter') { ev.preventDefault(); doSearch(); }
         });
