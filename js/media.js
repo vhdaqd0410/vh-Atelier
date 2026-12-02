@@ -13,6 +13,7 @@
     rootSel: document.getElementById('mdRootSel'),
     addRoot: document.getElementById('mdAddRoot'),
     addSubRoot: document.getElementById('mdAddSubRoot'),
+    refresh: document.getElementById('mdRefresh'),
     binName: document.getElementById('mdBinName'),
     projInfo: document.getElementById('mdProjInfo'),
     selAll: null,
@@ -168,6 +169,21 @@
     showDirDetail(p);
   }
 
+  // 递归清空目录树的子节点缓存（保留展开状态），刷新时用
+  function invalidateTree(node) {
+    if (!node) return;
+    if (node.children) {
+      node.children.forEach(invalidateTree);
+      node.children = null;
+    }
+  }
+  // 刷新：重扫当前目录与左侧树（外部新增的文件/文件夹立刻可见）
+  function refreshMedia() {
+    try { invalidateTree(treeModel); } catch (e) {}
+    try { renderNav(); } catch (e) {}
+    flash('已刷新：' + (browseDir === 'COMPUTER' ? '我的电脑' : (dirName(browseDir) || browseDir)));
+  }
+
   el.addRoot.addEventListener('click', function () {
     pickFolder(el.rootSel.value || '', '选择素材根目录', function (p) { if (p) setRoot(p); });
   });
@@ -175,6 +191,7 @@
     if (browseDir && fs.existsSync(browseDir)) setRoot(browseDir);
     else flash('当前无浏览目录');
   });
+  if (el.refresh) el.refresh.addEventListener('click', refreshMedia);
   el.rootSel.addEventListener('change', function () {
     currentRoot = el.rootSel.value || 'COMPUTER';
     saveCur(currentRoot);

@@ -1095,11 +1095,95 @@
   }
 
 
+  // ===== 任务行：本地结果识别 / 已下载直接导入 =====
+  var EN_IMPORTED_LS = 'vh_en_imported_tasks';
+  function enImportedMap() { try { return JSON.parse(localStorage.getItem(EN_IMPORTED_LS) || '{}'); } catch (e) { return {}; } }
+  function enMarkImported(taskId, full) {
+    try {
+      var m = enImportedMap();
+      var size = 0;
+      try { size = fs.statSync(full).size; } catch (e) {}
+      m[String(taskId)] = { path: full, size: size, t: Date.now() };
+      var keys = Object.keys(m);
+      if (keys.length > 500) keys.slice(0, keys.length - 500).forEach(function (k) { delete m[k]; });
+      localStorage.setItem(EN_IMPORTED_LS, JSON.stringify(m));
+    } catch (e) {}
+  }
+  function enIsImported(taskId, full) {
+    var r = enImportedMap()[String(taskId)];
+    if (!r || !r.path) return false;
+    if (full && r.path !== full) return false;
+    try { return fs.existsSync(r.path) && fs.statSync(r.path).size === r.size; } catch (e) { return false; }
+  }
+  // 一次扫描结果目录，返回文件清单（避免每个任务都 readdir）
+  function scanResultFiles(dirs) {
+    var out = [], seen = {};
+    (dirs || []).forEach(function (d) {
+      if (!d || seen[d]) return;
+      seen[d] = 1;
+      var names = [];
+      try { names = fs.readdirSync(d); } catch (e) { return; }
+      names.forEach(function (n) {
+        if (!/\.(mp4|mov|m4v|mkv)$/i.test(n)) return;
+        var full = path.join(d, n);
+        var st = null;
+        try { st = fs.statSync(full); } catch (e) { return; }
+        if (!st) return;
+        try { if (st.isDirectory && st.isDirectory()) return; } catch (e) {}
+        out.push({ full: full, stem: n.replace(/\.[^.]+$/, ''), mtime: st.mtimeMs, size: st.size });
+      });
+    });
+    return out;
+  }
+  function pickLocalFromIndex(idx, seqName, isErase) {
+    var base = String(seqName || '').replace(/\.mp4$/i, '').replace(/_nosub$/i, '');
+    if (!base) return null;
+    var prefix = base + (isErase ? '_erased' : '_720p');
+    var best = null;
+    (idx || []).forEach(function (f) {
+      if (f.stem.indexOf(prefix) !== 0) return;
+      if (!best || f.mtime > best.mtime) best = f;
+    });
+    return best;
+  }
+  // 把本地已有的结果文件导入当前工程（不重新下载）
+  async function importTaskLocal(taskId, full, mode) {
+    var isErase = (mode === 'erase');
+    var binName = isErase ? '去字幕' : '超分';
+    if (!full || !fs.existsSync(full)) { log('⚠ 文件不存在，无法导入：' + (full || ''), 'warn'); return; }
+    log('📥 导入已下载文件到「' + binName + '」素材箱：' + path.basename(full) + '（不重新下载）');
+    try {
+      var imp = await importToBin([full], binName);
+      if (imp && imp.ok) {
+        log('📥 已导入素材箱「' + binName + '」：' + (imp.imported || []).join('、'), 'ok');
+        enMarkImported(taskId, full);
+        for (var i = 0; i < bgQueue.length; i++) {
+          if (bgQueue[i].taskId === String(taskId) && bgQueue[i].status === 'downloaded') {
+            bgQueue[i].status = 'imported';
+            delete bgQueue[i].dlPath;
+          }
+        }
+        bgSave();
+        bgRender();
+        try { refreshTaskList(); } catch (e) {}
+      } else {
+        log('⚠ 导入失败：' + ((imp && (imp.error || JSON.stringify(imp))) || '未知'), 'warn');
+      }
+    } catch (e) {
+      log('✗ 导入异常：' + ((e && e.message) || e), 'err');
+    }
+  }
+
   async function refreshTaskList() {
     if (!enTaskList) return;
     var list = await queryTasks(taskMode);
     taskListCache = list;
     if (enTaskTitle) enTaskTitle.textContent = taskMode === 'erase' ? '📥 去字幕任务' : '📥 超分任务';
+    // 本地结果索引：刷新列表时扫一次，用于判断任务是否已经有下载好的文件
+    var _resDirs = [resultDir, projCtx && projCtx.targetDir];
+    try { var _extp = csInterface.getSystemPath('extension'); if (_extp) _resDirs.push(path.join(_extp, 'collect', 'enhance_results')); } catch (_e) {}
+    var localIdx = [];
+    try { localIdx = scanResultFiles(_resDirs); } catch (e) {}
     // 清理已不存在的勾选（换模式/任务消失时）
     var alive = {};
     list.forEach(function (t) { alive[t.ID] = 1; });
@@ -1166,8 +1250,33 @@
         });
         mainRow.appendChild(pv);
       }
-      // 已完成 → 下载按钮
-      if (t.status === 'succeeded' && !taskDownloading[t.ID]) {
+      // 本地已有结果 → 直接导入（不重新下载）；导入过的打勾
+      var _qrec = null, _li = 0;
+      for (_li = 0; _li < bgQueue.length; _li++) {
+        if (bgQueue[_li].taskId === String(t.ID) && bgQueue[_li].dlPath) { _qrec = bgQueue[_li]; break; }
+      }
+      var _local = _qrec ? { full: _qrec.dlPath } : pickLocalFromIndex(localIdx, t.sourceFileName, taskMode === 'erase');
+      if (t.status === 'succeeded') {
+        if (_local && enIsImported(t.ID, _local.full)) {
+          var doneTag = document.createElement('span');
+          doneTag.style.cssText = 'flex:0 0 auto;color:#7fd68b;font-size:10px;';
+          doneTag.textContent = '✅ 已导入';
+          mainRow.appendChild(doneTag);
+        } else if (_local) {
+          var impBtn2 = document.createElement('button');
+          impBtn2.type = 'button';
+          impBtn2.textContent = '📥 导入已下载';
+          impBtn2.title = '本地已有结果文件，直接导入「' + (taskMode === 'erase' ? '去字幕' : '超分') + '」素材箱（不会重新下载）';
+          impBtn2.style.cssText = 'flex:0 0 auto;background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:4px;padding:1px 8px;cursor:pointer;font-size:10px;';
+          impBtn2.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            importTaskLocal(t.ID, _local.full, taskMode);
+          });
+          mainRow.appendChild(impBtn2);
+        }
+      }
+      // 本地没有 → 下载按钮
+      if (t.status === 'succeeded' && !_local && !taskDownloading[t.ID]) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = '⬇ 下载到项目';
