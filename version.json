@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.82.37",
-  "buildTime": "2026-12-02 11:48:26",
+  "version": "1.82.38",
+  "buildTime": "2026-12-02 11:52:29",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "超分任务行可直接导入已下载结果；素材面板可刷新；网易云加客户端入口"
+  "notes": "打开超分面板时先解析当前工程结果目录，保证「导入已下载」按钮出现"
 }

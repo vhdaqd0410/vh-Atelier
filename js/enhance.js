@@ -2083,7 +2083,13 @@
 
   // 面板显示钩子（main.js 切换时调用）
   window.__enhanceOnShow = function () {
-    refreshSeqs(); refreshTaskList();
+    refreshSeqs();
+    // 先确保 resultDir 解析到当前工程的「超分结果」，否则任务行扫不到本地文件，
+    // 「导入已下载」按钮不会出现
+    (async function () {
+      try { if (!resultDir) await resolveResultDir(); } catch (e) {}
+      refreshTaskList();
+    })();
     // 打开面板就体检账号（登录失效/未配置时会弹窗，可一键登录）
     try { checkAccountHealth(false); } catch (e) {}
   };
