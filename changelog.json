@@ -4,6 +4,25 @@
  "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
  "versions": [
   {
+   "version": "1.82.39",
+   "date": "2026-12-02",
+   "title": "时间线工具条：一键把序列改成 1080×1920 / 25fps",
+   "changes": [
+    {
+     "type": "feat",
+     "text": "时间线工具条新增「1080×1920·25」：一键把当前序列改成 1080×1920 / 25fps（帧尺寸走 videoFrameWidth/Height，帧率走 videoFrameRate），点两次确认防止误触"
+    },
+    {
+     "type": "impr",
+     "text": "改完立即回读 getSettings 校验并显示「改前 → 改后」；PR 不接受时会明确写「未生效」并带原因，不会假装成功"
+    },
+    {
+     "type": "impr",
+     "text": "工具条状态行增加当前序列分辨率与帧率，改之前也能看到现状"
+    }
+   ]
+  },
+  {
    "version": "1.82.38",
    "date": "2026-12-02",
    "title": "打开超分面板时就解析当前工程结果目录",

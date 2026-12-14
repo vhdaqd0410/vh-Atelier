@@ -32,7 +32,8 @@ print('=== A. host 侧函数齐全 ===')
 host = open(os.path.join(D, 'jsx', 'host.jsx'), encoding='utf-8', errors='replace').read()
 NEED = ['tlWorkspaces', 'tlSetWorkspace', 'tlDeleteKeyframes',
         'tlSetIn', 'tlSetOut', 'tlInOutFromSelection',
-        'tlStatus', 'tlTime', 'tlLocate', 'tlSelClips', 'tlSeq', 'tlProbe']
+        'tlStatus', 'tlTime', 'tlLocate', 'tlSelClips', 'tlSeq', 'tlProbe',
+        'tlFmtOf', 'tlSeqFormatStr', 'tlSetSeqFormatStr']
 for n in NEED:
     chk('host.jsx 有 %s()' % n, ('function %s(' % n) in host)
 
@@ -52,7 +53,9 @@ for k, why in [('removeKeyRange', '删关键帧一次清空'),
                ('setInPoint', '设置入点'),
                ('setOutPoint', '设置出点'),
                ('getSelection', '取选中片段'),
-               ('setWorkspace', '切换工作区')]:
+               ('setWorkspace', '切换工作区'),
+               ('setSettings', '回写序列格式'),
+               ('getSettings', '读取序列格式')]:
     chk('host 用到 %s（%s）' % (k, why), k in host)
 chk('删关键帧带强制刷新 setValue(..., 1)', re.search(r'setValue\([^)]*,\s*1\)', host) is not None)
 # 已移除的不可靠功能不应残留实现
@@ -87,7 +90,7 @@ window.__calls=[];
 function CSInterface(){this.evalScript=function(code,cb){
   window.__calls.push(code);
   if(code.indexOf('tlWorkspaces')>=0){cb('OK:'+JSON.stringify({list:['All Panels','Assembly','Audio','Color','Editing']}));return;}
-  if(code.indexOf('tlStatus')>=0){cb('OK:'+JSON.stringify({seq:'EP1',selCount:2,inSec:1.5,outSec:12.25}));return;}
+  if(code.indexOf('tlStatus')>=0){cb('OK:'+JSON.stringify({seq:'EP1',selCount:2,inSec:1.5,outSec:12.25,fmt:{width:1080,height:1920,fps:25}}));return;}
   if(cb)cb('OK:{}');};}
 </script>
 <script>__JS__</script>
@@ -99,6 +102,8 @@ window.addEventListener('load',function(){setTimeout(function(){
     bar.querySelectorAll('.tl-btn').forEach(function(b){out.btns.push(b.textContent);});
     // 依次点每个按钮，记录发出的脚本
     bar.querySelectorAll('.tl-btn').forEach(function(b){ b.click(); });
+    // 格式按钮是「点两次确认」，再来一次才真正发出脚本
+    var fb=document.getElementById('tlSeqFmt'); if(fb){ fb.click(); }
     var s=document.getElementById('tlWsSel');
     if(s){ out.wsOpts=s.options.length; s.value='Editing';
       s.dispatchEvent(new Event('change')); }
@@ -139,8 +144,8 @@ window.addEventListener('load',function(){setTimeout(function(){
             d = json.loads(m.group(1))
             if data is None:
                 data = d
-                chk('工具条有 5 个按钮（4 功能 + 诊断）', len(d['btns']) == 5, str(len(d['btns'])))
-                for want in ['删全部关键帧', '入点', '出点', '片段→I/O', '诊断']:
+                chk('工具条有 7 个按钮（6 功能 + 诊断）', len(d['btns']) == 7, str(len(d['btns'])))
+                for want in ['删全部关键帧', '另存分集工程', '入点', '出点', '片段→I/O', '1080×1920·25', '诊断']:
                     chk('有按钮「%s」' % want, want in d['btns'])
                 # 以下四项依赖 QE / 实现不完整，已按收尾决定移除
                 for gone in ['删全部效果', '解除嵌套', '位置互换', '清 I/O', '删当前关键帧']:
@@ -155,6 +160,10 @@ window.addEventListener('load',function(){setTimeout(function(){
                                   ('tlSetOut()', '出点'),
                                   ('tlInOutFromSelection()', '片段→I/O')]:
                     chk('点「%s」发出 %s' % (label, fn), fn in joined, joined[:150])
+                chk('点「1080×1920·25」发出 tlSetSeqFormatStr',
+                    'tlSetSeqFormatStr' in joined, joined[:200])
+                chk('状态行显示序列格式', ('1080×1920' in d['status']) and ('25fps' in d['status']),
+                    d['status'][:80])
                 chk('切换工作区发出 tlSetWorkspace',
                     'tlSetWorkspace(' in joined and 'Editing' in joined, joined[:150])
             chk('宽度 %d 按钮无重叠' % W, len(d['overlaps']) == 0, json.dumps(d['overlaps']))

@@ -2148,6 +2148,86 @@ function fcProjectDir() {
     } catch (e) { return "ERR:" + e; }
 }
 
+// ===== 序列格式（帧尺寸 / 帧率）=====
+// 官方没有单独的「设置序列尺寸」方法，但 Sequence.getSettings() 返回的结构里有
+// videoFrameWidth / videoFrameHeight / videoFrameRate，setSettings() 可回写。
+// 两个坑：
+//  1) getSettings() 返回的是宿主对象，直接赋值会抛 "Cannot set property videoFrameWidth"，
+//     必须先拷成普通对象；
+//  2) 回写是否真的生效随 PR 版本不同，所以每次都用 getSettings() 回读校验，不假装成功。
+function tlFmtOf(s) {
+    var out = {};
+    if (!s) return out;
+    try { out.width = Number(s.videoFrameWidth); } catch (e) {}
+    try { out.height = Number(s.videoFrameHeight); } catch (e) {}
+    try {
+        var t = s.videoFrameRate;
+        if (t && typeof t.seconds === 'number' && t.seconds > 0) {
+            out.fps = Math.round((1 / t.seconds) * 1000) / 1000;
+        }
+    } catch (e) {}
+    try { out.par = String(s.videoPixelAspectRatio || ''); } catch (e) {}
+    try { out.field = Number(s.videoFieldType); } catch (e) {}
+    return out;
+}
+
+function tlSeqFormatStr() {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return "ERR:没有活动序列";
+        return "OK:" + JSON.stringify({ name: String(seq.name || ''), fmt: tlFmtOf(seq.getSettings()) });
+    } catch (e) { return "ERR:" + e.toString(); }
+}
+
+var tlSeqFmtPayload = null;   // { width, height, fps }
+
+function tlSetSeqFormatStr() {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return "ERR:没有活动序列";
+        var p = tlSeqFmtPayload || { width: 1080, height: 1920, fps: 25 };
+        var before = seq.getSettings();
+        var beforeFmt = tlFmtOf(before);
+
+        // 1) 拷成普通对象（逐个字段取，兼容 for-in 枚举不到宿主属性的情况）
+        var copy = {};
+        for (var k0 in before) { try { copy[k0] = before[k0]; } catch (e0) {} }
+        var keys = ['audioChannelCount', 'audioChannelType', 'audioDisplayFormat', 'audioSampleRate',
+                    'autoToneMapEnabled', 'compositeLinearColor', 'editingMode', 'maximumBitDepth',
+                    'maximumRenderQuality', 'previewCodec', 'previewFrameWidth', 'previewFrameHeight',
+                    'previewFileFormat', 'videoDisplayFormat', 'videoFieldType', 'videoFrameHeight',
+                    'videoFrameWidth', 'videoFrameRate', 'videoPixelAspectRatio', 'vrProjection'];
+        for (var i = 0; i < keys.length; i++) {
+            try { copy[keys[i]] = before[keys[i]]; } catch (e1) {}
+        }
+
+        // 2) 改目标字段
+        copy.videoFrameWidth = Number(p.width) || 1080;
+        copy.videoFrameHeight = Number(p.height) || 1920;
+        try { copy.videoFieldType = 0; } catch (e2) {}     // 逐行
+
+        var fr = Number(p.fps) > 0 ? Number(p.fps) : 25;
+        var t = null;
+        try { t = seq.getPlayerPosition(); } catch (e3) {}
+        if (t && t.setSecondsAsFraction) {
+            try { t.setSecondsAsFraction(1, Math.round(fr)); copy.videoFrameRate = t; } catch (e4) {}
+        }
+
+        // 3) 回写 + 回读校验
+        var ok = false, err = '';
+        try { ok = seq.setSettings(copy); } catch (e5) { err = String(e5); }
+        var afterFmt = tlFmtOf(seq.getSettings());
+        var matched = (Number(afterFmt.width) === Number(copy.videoFrameWidth)) &&
+                      (Number(afterFmt.height) === Number(copy.videoFrameHeight)) &&
+                      (!afterFmt.fps || Math.abs(Number(afterFmt.fps) - fr) < 0.02);
+        return "OK:" + JSON.stringify({
+            ok: !!ok, err: err, matched: matched,
+            before: beforeFmt, after: afterFmt,
+            want: { width: copy.videoFrameWidth, height: copy.videoFrameHeight, fps: fr }
+        });
+    } catch (e) { return "ERR:" + e.toString(); }
+}
+
 // ==================== 时间线工具条（QE 版） ====================
 // 统一返回 "OK:{json}" / "ERR:消息"。
 //
@@ -2577,6 +2657,7 @@ function tlStatus() {
         } catch (e2) { out.outSec = -1; }
         try { out.playerSec = tlR2(seq.getPlayerPosition().seconds); } catch (e3) {}
         try { out.qe = !!tlQE(); } catch (e4) { out.qe = false; }
+        try { out.fmt = tlFmtOf(seq.getSettings()); } catch (e5) {}
         return "OK:" + JSON.stringify(out);
     } catch (e) { return "ERR:" + e.toString(); }
 }
