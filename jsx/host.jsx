@@ -2213,7 +2213,12 @@ function tlFindSeqItem(node, name) {
         for (var i = 0; i < kids.numItems; i++) {
             var it = kids[i];
             try {
-                if (String(it.name) === String(name) && it.type === 4) return it;   // 4 = SEQUENCE
+                // 4 = SEQUENCE；有些版本 type 读不到，再按「名字相同且没有子项（不是素材箱）」兜底
+                var isSeq = (it.type === 4);
+                if (!isSeq) {
+                    try { isSeq = (it.name === name) && (!it.children || it.children.numItems === 0); } catch (e2) {}
+                }
+                if (isSeq && String(it.name) === String(name)) return it;
             } catch (e) {}
             try {
                 if (it.children && it.children.numItems) {
