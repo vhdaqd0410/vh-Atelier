@@ -1,0 +1,664 @@
+// vh-Atelier 板块：换音色（Seed-VC 语音转换）
+// 布局参考「语音克隆 / Breeze 朗读」；源音频可直接取时间轴选中片段，结果一键插回时间轴。
+// 引擎走外部便携包「音色转换_便携版」：<pkg>\runtime\python\python.exe <pkg>\app\pipeline.py
+(function () {
+    'use strict';
+
+    var csInterface = new CSInterface();
+    var fs = require('fs');
+    var path = require('path');
+    var child_process = require('child_process');
+
+    var extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
+    var PKG_KEY = 'vh_vc_pkg_v1';
+    var SRC_KEY = 'vh_vc_src_v1';
+
+    var el = {
+        dot: document.getElementById('vcvDot'),
+        text: document.getElementById('vcvText'),
+        recheck: document.getElementById('vcvRecheck'),
+        setup: document.getElementById('vcvSetup'),
+        cfg: document.getElementById('vcvCfg'),
+        pkgInput: document.getElementById('vcvPkgInput'),
+        pkgBrowse: document.getElementById('vcvPkgBrowse'),
+        pkgSave: document.getElementById('vcvPkgSave'),
+
+        srcRow: document.getElementById('vcvSrcRow'),
+        srcInfo: document.getElementById('vcvSrcInfo'),
+        grabClip: document.getElementById('vcvGrabClip'),
+        pickFile: document.getElementById('vcvPickFile'),
+        srcWave: document.getElementById('vcvSrcWave'),
+
+        refSel: document.getElementById('vcvRefSel'),
+        refBrowse: document.getElementById('vcvRefBrowse'),
+        refEdit: document.getElementById('vcvRefEdit'),
+        refPlay: document.getElementById('vcvRefPlay'),
+        refWave: document.getElementById('vcvRefWave'),
+
+        steps: document.getElementById('vcvSteps'),
+        cfgRate: document.getElementById('vcvCfgRate'),
+        cands: document.getElementById('vcvCands'),
+        humanize: document.getElementById('vcvHumanize'),
+
+        gen: document.getElementById('vcvGen'),
+        stop: document.getElementById('vcvStop'),
+        prog: document.getElementById('vcvProg'),
+        progText: document.getElementById('vcvProgText'),
+        outWave: document.getElementById('vcvOutWave'),
+        outInfo: document.getElementById('vcvOutInfo'),
+        insTrack: document.getElementById('vcvInsTrack'),
+        insPos: document.getElementById('vcvInsPos'),
+        insCustom: document.getElementById('vcvInsCustom'),
+        insBtn: document.getElementById('vcvInsBtn'),
+        binBtn: document.getElementById('vcvBinBtn'),
+        logBody: document.getElementById('vcvLogBody'),
+        logClear: document.getElementById('vcvLogClear')
+    };
+
+    var state = {
+        pkg: '',
+        py: '',
+        app: '',
+        pipeline: '',
+        refs: [],
+        refPath: '',
+        srcMode: 'clip',
+        srcClip: null,
+        srcFile: '',
+        srcWav: '',
+        outWav: '',
+        child: null,
+        startedAt: 0,
+        tick: null,
+        probed: false
+    };
+
+    function log(msg, type) {
+        try {
+            var t = new Date();
+            function p2(n) { return (n < 10 ? '0' : '') + n; }
+            var line = document.createElement('div');
+            line.textContent = '[' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + ':' + p2(t.getSeconds()) + '] ' + msg;
+            line.style.color = type === 'err' ? '#f2879a' : (type === 'ok' ? '#78d98a' : (type === 'warn' ? '#e6c469' : '#8a8a8a'));
+            if (el.logBody) {
+                el.logBody.appendChild(line);
+                el.logBody.scrollTop = el.logBody.scrollHeight;
+            }
+            try {
+                if (window.__vhLog) {
+                    if (type === 'err') window.__vhLog.err('[vc] ' + msg);
+                    else if (type === 'warn') window.__vhLog.warn('[vc] ' + msg);
+                    else window.__vhLog.info('[vc] ' + msg);
+                }
+            } catch (e) {}
+        } catch (e2) {}
+    }
+
+    function setStatus(msg, type) {
+        if (!el.text) return;
+        el.text.textContent = msg;
+        if (el.dot) {
+            el.dot.style.background = type === 'ok' ? '#78d98a' : (type === 'err' ? '#f2879a' : (type === 'warn' ? '#e6c469' : '#8a8a8a'));
+        }
+    }
+
+    function setProg(pct, text) {
+        if (el.prog) el.prog.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        if (el.progText && text !== undefined) el.progText.textContent = text;
+    }
+
+    // ---------- 引擎探测 ----------
+    function pkgCandidates() {
+        var list = [];
+        try {
+            var saved = localStorage.getItem(PKG_KEY);
+            if (saved) list.push(saved);
+        } catch (e) {}
+        list.push('F:\\OH-WorkSpace\\音色转换_便携版');
+        list.push('D:\\音色转换_便携版');
+        list.push('C:\\音色转换_便携版');
+        list.push(path.join(extRoot, 'tools', '音色转换_便携版'));
+        return list;
+    }
+
+    function probePkg(pkg) {
+        var py = path.join(pkg, 'runtime', 'python', 'python.exe');
+        var appDir = path.join(pkg, 'app');
+        var pipeline = path.join(appDir, 'pipeline.py');
+        return { ok: fs.existsSync(py) && fs.existsSync(pipeline), py: py, app: appDir, pipeline: pipeline };
+    }
+
+    function detectPkg() {
+        var cands = pkgCandidates();
+        var hit = null;
+        for (var i = 0; i < cands.length; i++) {
+            try {
+                var r = probePkg(cands[i]);
+                if (r.ok) { hit = { pkg: cands[i], info: r }; break; }
+            } catch (e) {}
+        }
+        if (!hit) {
+            state.pkg = '';
+            setStatus('未找到「音色转换」便携包，点「⚙ 设置」指定目录', 'err');
+            if (el.cfg) el.cfg.style.display = '';
+            return false;
+        }
+        state.pkg = hit.pkg;
+        state.py = hit.info.py;
+        state.app = hit.info.app;
+        state.pipeline = hit.info.pipeline;
+        state.refs = listRefs();
+        renderRefs();
+        setStatus('引擎就绪：' + hit.pkg, 'ok');
+        if (el.cfg) el.cfg.style.display = 'none';
+        return true;
+    }
+
+    function listRefs() {
+        var out = [];
+        try {
+            var dir = path.join(state.app, 'refs');
+            fs.readdirSync(dir).forEach(function (n) {
+                if (/\.(wav|mp3|flac|m4a|ogg)$/i.test(n)) out.push(path.join(dir, n));
+            });
+        } catch (e) {}
+        return out;
+    }
+
+    function baseName(p) { return String(p || '').split(/[\\/]/).pop(); }
+
+    function renderRefs() {
+        if (!el.refSel) return;
+        el.refSel.innerHTML = '';
+        if (!state.refs.length) {
+            var o = document.createElement('option');
+            o.value = '';
+            o.textContent = '（便携包 refs 里没有参考音频，请手选）';
+            el.refSel.appendChild(o);
+            return;
+        }
+        state.refs.forEach(function (p) {
+            var op = document.createElement('option');
+            op.value = p;
+            op.textContent = baseName(p);
+            el.refSel.appendChild(op);
+        });
+        var saved = '';
+        try { saved = localStorage.getItem('vh_vc_ref_v1') || ''; } catch (e) {}
+        var pick = state.refs.indexOf(saved) >= 0 ? saved : state.refs[0];
+        el.refSel.value = pick;
+        state.refPath = pick;
+        mountRefWave(pick);
+    }
+
+    function mountRefWave(p) {
+        if (!el.refWave || !p) return;
+        try {
+            if (window.__vcvRefWave && window.__vcvRefWave.destroy) window.__vcvRefWave.destroy();
+        } catch (e) {}
+        el.refWave.innerHTML = '';
+        if (!window.vhWave) { el.refWave.style.display = 'none'; return; }
+        el.refWave.style.display = '';
+        try {
+            window.__vcvRefWave = window.vhWave.mount(el.refWave, p, { height: 52 });
+        } catch (e) { log('参考音频波形加载失败：' + (e && e.message), 'warn'); }
+    }
+
+    // ---------- 源音频 ----------
+    function setSrcMode(m) {
+        state.srcMode = m;
+        if (el.srcRow) {
+            Array.prototype.forEach.call(el.srcRow.querySelectorAll('.vc-mode'), function (b) {
+                b.classList.toggle('active', b.getAttribute('data-src') === m);
+            });
+        }
+        try { localStorage.setItem(SRC_KEY, m); } catch (e) {}
+        updateSrcInfo();
+    }
+
+    function updateSrcInfo() {
+        if (!el.srcInfo) return;
+        if (state.srcMode === 'clip') {
+            if (state.srcClip) {
+                var c = state.srcClip;
+                var dur = Math.max(0, (c.outPoint - c.inPoint));
+                el.srcInfo.innerHTML = '🎬 <b>' + esc(baseName(c.mediaPath)) + '</b>　序列位置 ' + Number(c.seqStart).toFixed(2) +
+                    's　时长 ' + dur.toFixed(2) + 's';
+            } else {
+                el.srcInfo.textContent = '在时间轴选中一个音频块，点「读取选中」';
+            }
+        } else {
+            el.srcInfo.innerHTML = state.srcFile ? ('📄 <b>' + esc(baseName(state.srcFile)) + '</b>') : '选择一个本地音频/视频文件';
+        }
+    }
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+        });
+    }
+
+    function grabClip() {
+        csInterface.evalScript('vcGetSelectedClipStr()', function (r) {
+            var d = null;
+            try { d = JSON.parse(r); } catch (e) {}
+            if (!d || !d.clip) {
+                setStatus('读取失败：' + ((d && d.error) || '没拿到片段'), 'err');
+                return;
+            }
+            state.srcClip = d.clip;
+            setSrcMode('clip');
+            updateSrcInfo();
+            setStatus('已读取片段：' + baseName(d.clip.mediaPath), 'ok');
+        });
+    }
+
+    function pickSrcFile() {
+        try {
+            var input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'audio/*,video/*,.wav,.mp3,.m4a,.aac,.flac,.mp4,.mov,.mkv';
+            input.onchange = function () {
+                if (!input.files || !input.files[0]) return;
+                state.srcFile = input.files[0].path;
+                setSrcMode('file');
+                updateSrcInfo();
+                setStatus('已选择：' + baseName(state.srcFile), 'ok');
+            };
+            input.click();
+        } catch (e) { setStatus('选择文件失败：' + e.message, 'err'); }
+    }
+
+    function tmpDir() {
+        var d = path.join(extRoot, 'collect', 'vc_tmp');
+        try { fs.mkdirSync(d, { recursive: true }); } catch (e) {}
+        return d;
+    }
+
+    function prepareSource(cb) {
+        var ff = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
+        if (!fs.existsSync(ff)) { cb('FFmpeg 缺失：' + ff); return; }
+        var out = path.join(tmpDir(), 'src_' + Date.now() + '.wav');
+        var args = ['-y', '-hide_banner', '-loglevel', 'error'];
+        if (state.srcMode === 'clip') {
+            if (!state.srcClip) { cb('还没读取时间轴片段'); return; }
+            var c = state.srcClip;
+            var dur = Math.max(0.2, (c.outPoint - c.inPoint));
+            args.push('-ss', String(c.inPoint), '-t', String(dur), '-i', c.mediaPath);
+        } else {
+            if (!state.srcFile) { cb('还没选择本地文件'); return; }
+            args.push('-i', state.srcFile);
+        }
+        args.push('-vn', '-ac', '2', '-ar', '44100', '-c:a', 'pcm_s16le', out);
+        log('提取源音频 → ' + out);
+        child_process.execFile(ff, args, { timeout: 180000, maxBuffer: 8 * 1024 * 1024 }, function (err, so, se) {
+            if (err || !fs.existsSync(out)) {
+                cb('提取失败：' + String((se || err || '') + '').slice(-300));
+                return;
+            }
+            state.srcWav = out;
+            mountSrcWave(out);
+            cb(null, out);
+        });
+    }
+
+    function mountSrcWave(p) {
+        if (!el.srcWave) return;
+        el.srcWave.innerHTML = '';
+        if (!window.vhWave || !p) return;
+        try { window.__vcvSrcWave = window.vhWave.mount(el.srcWave, p, { height: 52 }); } catch (e) {}
+    }
+
+    // ---------- 生成 ----------
+    function run() {
+        if (!state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
+        if (state.child) { setStatus('正在生成，先停止当前任务', 'warn'); return; }
+        var ref = state.refPath || (el.refSel && el.refSel.value) || '';
+        if (!ref || !fs.existsSync(ref)) { setStatus('参考音频无效', 'err'); return; }
+
+        prepareSource(function (err, srcWav) {
+            if (err) { setStatus(err, 'err'); log(err, 'err'); return; }
+
+            var outDir = path.join(extRoot, 'collect', 'vc_out');
+            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var tag = 'vc_' + Date.now();
+            var steps = parseInt((el.steps && el.steps.value) || '30', 10) || 30;
+            var cfgRate = parseFloat((el.cfgRate && el.cfgRate.value) || '0.7');
+            if (isNaN(cfgRate)) cfgRate = 0.7;
+            var cands = Math.max(1, Math.min(6, parseInt((el.cands && el.cands.value) || '1', 10) || 1));
+
+            var args = [state.pipeline, srcWav,
+                '--target', ref,
+                '--out', outDir,
+                '--tag', tag,
+                '--steps', String(steps),
+                '--cfg', String(cfgRate),
+                '--candidates', String(cands)];
+            if (el.humanize && el.humanize.checked) args.push('--humanize');
+
+            var env = Object.assign({}, process.env, {
+                HF_HOME: path.join(state.app, 'cache'),
+                TRANSFORMERS_OFFLINE: '1',
+                HF_HUB_OFFLINE: '1',
+                PYTHONIOENCODING: 'utf-8',
+                PYTHONUTF8: '1'
+            });
+
+            log('启动引擎：' + state.py);
+            log('参数：steps=' + steps + ' cfg=' + cfgRate + ' candidates=' + cands + (el.humanize && el.humanize.checked ? ' humanize' : ''));
+            setStatus('换音色中…（首帧可能要几十秒）', '');
+            setProg(2, '启动引擎…');
+            setRunning(true);
+            state.startedAt = Date.now();
+            startTick();
+
+            var child = child_process.spawn(state.py, args, { cwd: state.app, env: env, windowsHide: true });
+            state.child = child;
+            var buf = '';
+            var errBuf = '';
+
+            function onData(chunk, isErr) {
+                var s = String(chunk || '');
+                if (isErr) errBuf += s;
+                buf += s;
+                var lines = buf.split(/\r?\n/);
+                buf = lines.pop();
+                lines.forEach(function (ln) {
+                    if (!ln.trim()) return;
+                    if (isErr) { log(ln, 'warn'); return; }
+                    log(ln);
+                    var m = ln.match(/inference\s+(\d+)\s*\/\s*(\d+)/i);
+                    if (m) {
+                        var i = parseInt(m[1], 10), n = Math.max(1, parseInt(m[2], 10));
+                        setProg(5 + (i - 1) / n * 85, '推理 ' + i + '/' + n);
+                    }
+                });
+            }
+
+            child.stdout.on('data', function (c) { onData(c, false); });
+            child.stderr.on('data', function (c) { onData(c, true); });
+
+            child.on('close', function (code) {
+                stopTick();
+                state.child = null;
+                setRunning(false);
+                setProg(100, code === 0 ? '完成' : '失败');
+                if (code !== 0) {
+                    var tail = (errBuf || buf || '').split(/\r?\n/).filter(Boolean).slice(-6).join(' / ');
+                    setStatus('生成失败（退出码 ' + code + '）：' + tail, 'err');
+                    log('失败：' + tail, 'err');
+                    return;
+                }
+                var wav = findOutput(outDir, tag);
+                if (!wav) {
+                    setStatus('引擎结束但没找到输出 wav', 'err');
+                    return;
+                }
+                state.outWav = wav;
+                setStatus('完成：' + baseName(wav), 'ok');
+                mountOutWave(wav);
+                if (el.outInfo) el.outInfo.textContent = '结果：' + baseName(wav);
+            });
+
+            child.on('error', function (e) {
+                stopTick();
+                state.child = null;
+                setRunning(false);
+                setStatus('启动引擎失败：' + e.message, 'err');
+                log('启动失败：' + e.message, 'err');
+            });
+        });
+    }
+
+    function findOutput(dir, tag) {
+        var hit = '';
+        var best = 0;
+        try {
+            fs.readdirSync(dir).forEach(function (n) {
+                if (!/\.wav$/i.test(n)) return;
+                if (n.indexOf(tag) !== 0 && n.indexOf('换音色') < 0) return;
+                var p = path.join(dir, n);
+                var t = 0;
+                try { t = fs.statSync(p).mtimeMs; } catch (e) {}
+                if (t > best) { best = t; hit = p; }
+            });
+        } catch (e) {}
+        return hit;
+    }
+
+    function mountOutWave(p) {
+        if (!el.outWave) return;
+        el.outWave.innerHTML = '';
+        el.outWave.style.display = '';
+        if (!window.vhWave) return;
+        try { window.__vcvOutWave = window.vhWave.mount(el.outWave, p, { height: 56 }); } catch (e) {}
+    }
+
+    function startTick() {
+        stopTick();
+        state.tick = setInterval(function () {
+            var sec = Math.round((Date.now() - state.startedAt) / 1000);
+            if (el.progText) {
+                var base = el.progText.textContent.replace(/\s*·\s*已用 \d+ 秒$/, '');
+                el.progText.textContent = base + ' · 已用 ' + sec + ' 秒';
+            }
+        }, 1000);
+    }
+
+    function stopTick() {
+        if (state.tick) { clearInterval(state.tick); state.tick = null; }
+    }
+
+    function setRunning(on) {
+        if (el.gen) el.gen.disabled = !!on;
+        if (el.stop) el.stop.disabled = !on;
+    }
+
+    function stop() {
+        if (!state.child) { setStatus('当前没有在跑的任务', 'warn'); return; }
+        var pid = state.child.pid;
+        log('用户停止：PID ' + pid, 'warn');
+        try {
+            child_process.execFile('taskkill', ['/PID', String(pid), '/T', '/F'], function () {});
+        } catch (e) {}
+        setStatus('已停止', 'warn');
+        stopTick();
+        state.child = null;
+        setRunning(false);
+    }
+
+    // ---------- 插入时间轴 / 素材箱 ----------
+    function insertPos() {
+        var mode = el.insPos ? el.insPos.value : 'clip';
+        if (mode === 'clip' && state.srcClip) return state.srcClip.seqStart || 0;
+        if (mode === 'custom' && el.insCustom) {
+            var v = parseFloat(el.insCustom.value);
+            return isNaN(v) ? 0 : v;
+        }
+        return null;
+    }
+
+    function insertToTimeline() {
+        if (!state.outWav || !fs.existsSync(state.outWav)) { setStatus('还没有可插入的结果', 'err'); return; }
+        var trackIndex = parseInt((el.insTrack && el.insTrack.value) || '0', 10);
+        if (isNaN(trackIndex)) trackIndex = 0;
+        var pos = insertPos();
+        if (pos === null) {
+            csInterface.evalScript('vcGetPlayerPosition()', function (r) {
+                var sec = 0;
+                try { var d = JSON.parse(r); if (d && typeof d.positionSec === 'number') sec = d.positionSec; } catch (e) {}
+                doInsert(trackIndex, sec);
+            });
+            return;
+        }
+        doInsert(trackIndex, pos);
+    }
+
+    function doInsert(trackIndex, positionSec) {
+        var payload = { wavPath: state.outWav, trackIndex: trackIndex, positionSec: positionSec, colorLabel: 3 };
+        setStatus('插入时间轴中…', '');
+        csInterface.evalScript('vcInsertPayload = ' + JSON.stringify(payload) + ';', function () {
+            csInterface.evalScript('vcInsertToTimelineStr()', function (r) {
+                var d = null;
+                try { d = JSON.parse(r); } catch (e) {}
+                if (d && d.ok) {
+                    setStatus('已插入 A' + ((d.trackIndex || 0) + 1) + ' 轨 @ ' + Number(d.positionSec).toFixed(2) + 's', 'ok');
+                    log('已插入时间轴：A' + ((d.trackIndex || 0) + 1) + ' @ ' + Number(d.positionSec).toFixed(2) + 's', 'ok');
+                } else {
+                    setStatus('插入失败：' + ((d && d.error) || r), 'err');
+                    log('插入失败：' + ((d && d.error) || r), 'err');
+                }
+            });
+        });
+    }
+
+    function importToBin() {
+        if (!state.outWav || !fs.existsSync(state.outWav)) { setStatus('还没有可导入的结果', 'err'); return; }
+        csInterface.evalScript('vcImportToBinPayload = ' + JSON.stringify([state.outWav]) + ';', function () {
+            csInterface.evalScript('vcImportToBinStr("换音色")', function (r) {
+                var d = null;
+                try { d = JSON.parse(r); } catch (e) {}
+                if (d && d.ok) {
+                    setStatus('已导入素材箱「换音色」：' + (d.imported || []).join('、'), 'ok');
+                } else {
+                    setStatus('导入失败：' + ((d && d.error) || r), 'err');
+                }
+            });
+        });
+    }
+
+    function refreshTracks() {
+        if (!el.insTrack) return;
+        csInterface.evalScript('vcGetAudioTracks()', function (r) {
+            var d = null;
+            try { d = JSON.parse(r); } catch (e) {}
+            var tracks = (d && d.tracks) || [];
+            el.insTrack.innerHTML = '';
+            if (!tracks.length) {
+                var o0 = document.createElement('option');
+                o0.value = '0';
+                o0.textContent = 'A1';
+                el.insTrack.appendChild(o0);
+                return;
+            }
+            tracks.forEach(function (t) {
+                var o = document.createElement('option');
+                o.value = String(t.index);
+                o.textContent = t.name || ('A' + (t.index + 1));
+                el.insTrack.appendChild(o);
+            });
+            el.insTrack.value = String(Math.min(1, tracks.length - 1));
+        });
+    }
+
+    // ---------- 事件 ----------
+    function bind() {
+        if (!el.text) return;
+
+        if (el.srcRow) {
+            Array.prototype.forEach.call(el.srcRow.querySelectorAll('.vc-mode'), function (b) {
+                b.addEventListener('click', function () { setSrcMode(b.getAttribute('data-src')); });
+            });
+        }
+        if (el.grabClip) el.grabClip.addEventListener('click', grabClip);
+        if (el.pickFile) el.pickFile.addEventListener('click', pickSrcFile);
+        if (el.gen) el.gen.addEventListener('click', run);
+        if (el.stop) el.stop.addEventListener('click', stop);
+        if (el.insBtn) el.insBtn.addEventListener('click', insertToTimeline);
+        if (el.binBtn) el.binBtn.addEventListener('click', importToBin);
+
+        if (el.refSel) el.refSel.addEventListener('change', function () {
+            state.refPath = el.refSel.value;
+            try { localStorage.setItem('vh_vc_ref_v1', state.refPath); } catch (e) {}
+            mountRefWave(state.refPath);
+        });
+        if (el.refBrowse) el.refBrowse.addEventListener('click', function () {
+            try {
+                var input = document.createElement('input');
+                input.type = 'file';
+                input.accept = 'audio/*,.wav,.mp3,.m4a,.flac,.ogg';
+                input.onchange = function () {
+                    if (!input.files || !input.files[0]) return;
+                    state.refPath = input.files[0].path;
+                    var o = document.createElement('option');
+                    o.value = state.refPath;
+                    o.textContent = baseName(state.refPath);
+                    el.refSel.appendChild(o);
+                    el.refSel.value = state.refPath;
+                    try { localStorage.setItem('vh_vc_ref_v1', state.refPath); } catch (e) {}
+                    mountRefWave(state.refPath);
+                };
+                input.click();
+            } catch (e) {}
+        });
+        if (el.refEdit) el.refEdit.addEventListener('click', function () {
+            if (state.refPath) child_process.spawn('explorer.exe', ['/select,' + state.refPath]);
+        });
+        if (el.refPlay) el.refPlay.addEventListener('click', function () {
+            if (!state.refPath || !fs.existsSync(state.refPath)) return;
+            try {
+                var a = new Audio(encodeURI('file:///' + state.refPath.replace(/\\/g, '/')));
+                a.play();
+            } catch (e) {}
+        });
+
+        if (el.insPos) el.insPos.addEventListener('change', function () {
+            if (el.insCustom) el.insCustom.style.display = (el.insPos.value === 'custom') ? '' : 'none';
+        });
+        if (el.logClear) el.logClear.addEventListener('click', function () { if (el.logBody) el.logBody.innerHTML = ''; });
+
+        if (el.recheck) el.recheck.addEventListener('click', function () { detectPkg(); refreshTracks(); });
+        if (el.setup) el.setup.addEventListener('click', function () {
+            if (el.cfg) el.cfg.style.display = (el.cfg.style.display === 'none') ? '' : 'none';
+            if (el.pkgInput) el.pkgInput.value = state.pkg || '';
+        });
+        if (el.pkgSave) el.pkgSave.addEventListener('click', function () {
+            var v = (el.pkgInput && el.pkgInput.value || '').trim();
+            if (!v) { setStatus('目录为空', 'err'); return; }
+            try { localStorage.setItem(PKG_KEY, v); } catch (e) {}
+            if (detectPkg()) setStatus('已保存：' + v, 'ok');
+        });
+        if (el.pkgBrowse) el.pkgBrowse.addEventListener('click', function () {
+            try {
+                var input = document.createElement('input');
+                input.type = 'file';
+                input.webkitdirectory = true;
+                input.onchange = function () {
+                    if (!input.files || !input.files.length) return;
+                    var cur = input.files[0].path;
+                    for (var i = 0; i < 5; i++) {
+                        if (fs.existsSync(path.join(cur, 'runtime', 'python', 'python.exe'))) break;
+                        cur = path.dirname(cur);
+                    }
+                    if (el.pkgInput) el.pkgInput.value = cur;
+                };
+                input.click();
+            } catch (e) {}
+        });
+
+        var tabBtn = document.querySelector('[data-tab="voiceconv"]');
+        if (tabBtn) {
+            tabBtn.addEventListener('click', function () {
+                if (!state.probed) { state.probed = true; detectPkg(); refreshTracks(); }
+            });
+        }
+    }
+
+    function init() {
+        if (!el.text) return;
+        try { state.srcMode = localStorage.getItem(SRC_KEY) || 'clip'; } catch (e) {}
+        bind();
+        setSrcMode(state.srcMode);
+        updateSrcInfo();
+        detectPkg();
+        refreshTracks();
+        if (el.insPos && el.insCustom) el.insCustom.style.display = 'none';
+        setProg(0, '待命');
+    }
+
+    init();
+
+    window.__vcvOnShow = function () {
+        if (!state.probed) { state.probed = true; detectPkg(); refreshTracks(); }
+    };
+})();

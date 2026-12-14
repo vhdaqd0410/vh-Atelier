@@ -140,6 +140,7 @@
     <div class="tabs ws-subtabs" data-group="audio" style="display:none;">
         <button class="tab" data-tab="separate">人声分离</button>
         <button class="tab" data-tab="clone">语音克隆</button>
+        <button class="tab" data-tab="voiceconv">换音色</button>
                 <button class="tab" data-tab="breeze">Breeze 朗读</button>
         <button class="tab" data-tab="musiclib">音乐库</button>
         <button class="tab" data-tab="sfx">音效库</button>
@@ -783,6 +784,104 @@
 </style>
 
 <!-- ==================== Breeze 语音合成 ==================== -->
+    <!-- ==================== 板块：换音色（Seed-VC 语音转换） ==================== -->
+    <div class="tab-panel" id="panel-voiceconv" style="display:none;">
+        <div class="card" style="padding:8px 10px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+                <span id="vcvDot" style="width:8px;height:8px;border-radius:50%;background:#8a8a8a;flex:0 0 auto;"></span>
+                <span id="vcvText" style="flex:1;font-size:11.5px;color:#c8cdd6;">检测换音色引擎中…</span>
+                <button class="secondary mini" id="vcvRecheck" title="重新检测">↻</button>
+                <button class="secondary mini" id="vcvSetup" title="设置便携包目录">⚙ 设置</button>
+            </div>
+            <div id="vcvCfg" style="display:none;margin-top:8px;">
+                <label style="font-size:11px;color:#8a8a8a;">音色转换便携包目录</label>
+                <div class="row" style="margin-top:4px;">
+                    <input type="text" id="vcvPkgInput" placeholder="例如 F:\OH-WorkSpace\音色转换_便携版" style="flex:1;">
+                    <button class="secondary mini" id="vcvPkgBrowse">浏览…</button>
+                </div>
+                <div class="hint" style="margin-top:5px;">目录里应有 runtime\python\python.exe 与 app\pipeline.py</div>
+                <div style="margin-top:7px;"><button class="secondary mini" id="vcvPkgSave">保存并检测</button></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>1 路 源音频</h2>
+            <div class="vc-modes" id="vcvSrcRow">
+                <button class="vc-mode active" data-src="clip" type="button">时间轴选中片段</button>
+                <button class="vc-mode" data-src="file" type="button">本地文件</button>
+            </div>
+            <div class="hint" id="vcvSrcInfo" style="margin-top:6px;">在时间轴选中一个音频块，点「读取选中」</div>
+            <div class="row" style="margin-top:8px;">
+                <button class="secondary mini" id="vcvGrabClip">读取选中</button>
+                <button class="secondary mini" id="vcvPickFile">选择文件…</button>
+            </div>
+            <div id="vcvSrcWave" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card">
+            <h2>2 路 参考音色</h2>
+            <div class="row">
+                <select id="vcvRefSel" style="flex:1;"></select>
+                <button class="secondary mini" id="vcvRefBrowse">浏览…</button>
+            </div>
+            <div class="row" style="margin-top:6px;">
+                <button class="secondary mini" id="vcvRefPlay">▶ 试听</button>
+                <button class="secondary mini" id="vcvRefEdit">📂 定位</button>
+            </div>
+            <div id="vcvRefWave" style="margin-top:8px;"></div>
+            <div class="hint" style="margin-top:6px;">参考音频决定换成谁的音色，建议 10~30 秒干净人声。</div>
+        </div>
+
+        <div class="card">
+            <h2>3 路 参数</h2>
+            <div class="row">
+                <label style="width:56px;">步数</label><input type="number" id="vcvSteps" value="30" min="10" max="60" style="width:70px;">
+                <label style="width:48px;margin-left:10px;">CFG</label><input type="number" id="vcvCfgRate" value="0.7" step="0.1" min="0.1" max="1.5" style="width:70px;">
+            </div>
+            <div class="row" style="margin-top:6px;">
+                <label style="width:56px;">候选数</label><input type="number" id="vcvCands" value="1" min="1" max="6" style="width:70px;">
+                <label style="margin-left:10px;font-size:11.5px;"><input type="checkbox" id="vcvHumanize"> 人味处理</label>
+            </div>
+            <div class="hint" style="margin-top:6px;">候选数越多越慢（每个候选跑一遍推理再挑最像的）。</div>
+        </div>
+
+        <div class="card">
+            <h2>4 路 生成与落位</h2>
+            <div class="row">
+                <button class="primary" id="vcvGen" style="flex:1;">🎙 开始换音色</button>
+                <button class="danger" id="vcvStop" disabled>停止</button>
+            </div>
+            <div style="margin-top:8px;height:6px;background:#2a2a2a;border-radius:3px;overflow:hidden;">
+                <div id="vcvProg" style="height:100%;width:0;background:#537d96;transition:width .3s;"></div>
+            </div>
+            <div class="hint" id="vcvProgText" style="margin-top:4px;">待命</div>
+            <div id="vcvOutWave" style="display:none;margin-top:8px;"></div>
+            <div class="hint" id="vcvOutInfo" style="margin-top:6px;"></div>
+            <div class="row" style="margin-top:8px;">
+                <label style="width:40px;">轨道</label><select id="vcvInsTrack" style="width:90px;"></select>
+                <label style="width:40px;margin-left:8px;">位置</label>
+                <select id="vcvInsPos" style="flex:1;">
+                    <option value="clip">原片段起点</option>
+                    <option value="playhead">播放头</option>
+                    <option value="custom">自定义秒</option>
+                </select>
+                <input type="text" id="vcvInsCustom" placeholder="秒" style="width:64px;display:none;">
+            </div>
+            <div class="row" style="margin-top:8px;">
+                <button class="secondary mini" id="vcvInsBtn" style="flex:1;">⬇ 插入时间轴</button>
+                <button class="secondary mini" id="vcvBinBtn" style="flex:1;">📥 导入素材箱</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div style="display:flex;align-items:center;gap:8px;">
+                <h2 style="margin:0;flex:1;">运行日志</h2>
+                <button class="secondary mini" id="vcvLogClear">清空</button>
+            </div>
+            <div id="vcvLogBody" style="margin-top:6px;max-height:160px;overflow:auto;font-family:Consolas,monospace;font-size:10.5px;line-height:1.6;"></div>
+        </div>
+    </div>
+
     <div class="tab-panel" id="panel-breeze" style="display:none;">
 
         <!-- 1 · 模型状态 -->
@@ -2795,6 +2894,7 @@
     <script src="js/cosy-engine-ui.js"></script>
     <script src="js/audio-out.js"></script>
     <script src="js/clone.js"></script>
+    <script src="js/voiceconv.js"></script>
 <script src="js/breeze.js"></script>
     <script src="js/wavesurfer.js"></script>
     <script src="js/clip-select.js"></script>
