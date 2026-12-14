@@ -4,6 +4,21 @@
   "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
   "versions": [
     {
+      "version": "1.50.17",
+      "date": "2026-12-14",
+      "title": "序列格式改法容错：Illegal Parameter type 时自动换写法",
+      "items": [
+        {
+          "kind": "fix",
+          "text": "改序列格式报 Illegal Parameter type 时，依次尝试原对象直改/全字段副本/最小字段副本/只改尺寸，成功即停"
+        },
+        {
+          "kind": "impr",
+          "text": "提示区分尺寸与帧率是否改成功，四种写法的成败写进运行日志"
+        }
+      ]
+    },
+    {
       "version": "1.50.16",
       "date": "2026-12-02",
       "title": "时间线工具条：一键把序列改成 1080×1920 / 25fps",

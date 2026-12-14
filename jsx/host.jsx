@@ -1932,46 +1932,127 @@ function tlSetSeqFormatStr() {
         var seq = app.project.activeSequence;
         if (!seq) return "ERR:没有活动序列";
         var p = tlSeqFmtPayload || { width: 1080, height: 1920, fps: 25 };
-        var before = seq.getSettings();
-        var beforeFmt = tlFmtOf(before);
+        var W = Number(p.width) || 1080, H = Number(p.height) || 1920, FPS = Number(p.fps) || 25;
+        var beforeFmt = tlFmtOf(seq.getSettings());
+        var attempts = [];
 
-        // 1) 拷成普通对象（逐个字段取，兼容 for-in 枚举不到宿主属性的情况）
-        var copy = {};
-        for (var k0 in before) { try { copy[k0] = before[k0]; } catch (e0) {} }
-        var keys = ['audioChannelCount', 'audioChannelType', 'audioDisplayFormat', 'audioSampleRate',
-                    'autoToneMapEnabled', 'compositeLinearColor', 'editingMode', 'maximumBitDepth',
-                    'maximumRenderQuality', 'previewCodec', 'previewFrameWidth', 'previewFrameHeight',
-                    'previewFileFormat', 'videoDisplayFormat', 'videoFieldType', 'videoFrameHeight',
-                    'videoFrameWidth', 'videoFrameRate', 'videoPixelAspectRatio', 'vrProjection'];
-        for (var i = 0; i < keys.length; i++) {
-            try { copy[keys[i]] = before[keys[i]]; } catch (e1) {}
+        function snap() {
+            try { return tlFmtOf(seq.getSettings()); } catch (e) { return {}; }
+        }
+        function sizeOk(f) { return Number(f.width) === W && Number(f.height) === H; }
+        function rateOk(f) { return !f.fps || Math.abs(Number(f.fps) - FPS) < 0.02; }
+        function done(f) { return sizeOk(f) && rateOk(f); }
+
+        // videoFrameRate 是「每帧时长」的 Time 对象
+        function frameTime() {
+            var t = null;
+            try { t = new Time(); t.seconds = 1 / FPS; } catch (e) {}
+            if (!t) {
+                try { t = seq.getPlayerPosition(); t.setSecondsAsFraction(1, Math.round(FPS)); } catch (e2) {}
+            }
+            return t;
         }
 
-        // 2) 改目标字段
-        copy.videoFrameWidth = Number(p.width) || 1080;
-        copy.videoFrameHeight = Number(p.height) || 1920;
-        try { copy.videoFieldType = 0; } catch (e2) {}     // 逐行
-
-        var fr = Number(p.fps) > 0 ? Number(p.fps) : 25;
-        var t = null;
-        try { t = seq.getPlayerPosition(); } catch (e3) {}
-        if (t && t.setSecondsAsFraction) {
-            try { t.setSecondsAsFraction(1, Math.round(fr)); copy.videoFrameRate = t; } catch (e4) {}
+        function copy(mode) {
+            var out = {};
+            var src = seq.getSettings();
+            var keys = (mode === 'full')
+                ? ['audioChannelCount', 'audioChannelType', 'audioDisplayFormat', 'audioSampleRate',
+                   'autoToneMapEnabled', 'compositeLinearColor', 'editingMode', 'maximumBitDepth',
+                   'maximumRenderQuality', 'previewCodec', 'previewFrameWidth', 'previewFrameHeight',
+                   'previewFileFormat', 'videoDisplayFormat', 'videoFieldType', 'videoFrameHeight',
+                   'videoFrameWidth', 'videoFrameRate', 'videoPixelAspectRatio', 'vrProjection']
+                : ['videoFrameWidth', 'videoFrameHeight', 'videoFrameRate', 'videoPixelAspectRatio',
+                   'videoFieldType', 'editingMode', 'audioChannelCount', 'audioChannelType',
+                   'audioSampleRate', 'audioDisplayFormat', 'videoDisplayFormat'];
+            if (mode === 'full') {
+                for (var k0 in src) { try { out[k0] = src[k0]; } catch (e0) {} }
+            }
+            for (var i = 0; i < keys.length; i++) {
+                try { out[keys[i]] = src[keys[i]]; } catch (e1) {}
+            }
+            return out;
         }
 
-        // 3) 回写 + 回读校验
-        var ok = false, err = '';
-        try { ok = seq.setSettings(copy); } catch (e5) { err = String(e5); }
-        var afterFmt = tlFmtOf(seq.getSettings());
-        var matched = (Number(afterFmt.width) === Number(copy.videoFrameWidth)) &&
-                      (Number(afterFmt.height) === Number(copy.videoFrameHeight)) &&
-                      (!afterFmt.fps || Math.abs(Number(afterFmt.fps) - fr) < 0.02);
-        return "OK:" + JSON.stringify({
-            ok: !!ok, err: err, matched: matched,
-            before: beforeFmt, after: afterFmt,
-            want: { width: copy.videoFrameWidth, height: copy.videoFrameHeight, fps: fr }
-        });
+        function note(name, f, err) {
+            attempts.push({
+                name: name,
+                width: f.width, height: f.height, fps: f.fps,
+                sizeOk: sizeOk(f), rateOk: rateOk(f),
+                err: err || ''
+            });
+        }
+
+        // A. 直接改 getSettings() 返回的对象（部分版本只接受这种）
+        try {
+            var s0 = seq.getSettings();
+            var hard = '';
+            try { s0.videoFrameWidth = W; } catch (eA0) { hard += '[w]' + eA0 + ' '; }
+            try { s0.videoFrameHeight = H; } catch (eA1) { hard += '[h]' + eA1 + ' '; }
+            var tA = frameTime();
+            if (tA) { try { s0.videoFrameRate = tA; } catch (eA2) { hard += '[fps]' + eA2 + ' '; } }
+            var errA = hard;
+            if (!hard) { try { seq.setSettings(s0); } catch (eA3) { errA = String(eA3); } }
+            var fA = snap();
+            note('A 原对象直改', fA, errA);
+            if (done(fA)) return tlFmtResult(true, beforeFmt, fA, W, H, FPS, attempts);
+        } catch (eA9) { attempts.push({ name: 'A 原对象直改', err: '异常:' + eA9 }); }
+
+        // B. 全字段副本
+        try {
+            var sB = copy('full');
+            sB.videoFrameWidth = W;
+            sB.videoFrameHeight = H;
+            var tB = frameTime();
+            if (tB) sB.videoFrameRate = tB;
+            var errB = '';
+            try { seq.setSettings(sB); } catch (eB1) { errB = String(eB1); }
+            var fB = snap();
+            note('B 全字段副本', fB, errB);
+            if (done(fB)) return tlFmtResult(true, beforeFmt, fB, W, H, FPS, attempts);
+        } catch (eB9) { attempts.push({ name: 'B 全字段副本', err: '异常:' + eB9 }); }
+
+        // C. 最小字段副本（Illegal Parameter type 多半是多余字段/字段类型问题）
+        try {
+            var sC = copy('min');
+            sC.videoFrameWidth = W;
+            sC.videoFrameHeight = H;
+            var tC = frameTime();
+            if (tC) sC.videoFrameRate = tC;
+            var errC = '';
+            try { seq.setSettings(sC); } catch (eC1) { errC = String(eC1); }
+            var fC = snap();
+            note('C 最小字段副本', fC, errC);
+            if (done(fC)) return tlFmtResult(true, beforeFmt, fC, W, H, FPS, attempts);
+        } catch (eC9) { attempts.push({ name: 'C 最小字段副本', err: '异常:' + eC9 }); }
+
+        // D. 只改尺寸，不动帧率（PR 不允许改时基时至少把画面改对）
+        try {
+            var sD = copy('min');
+            sD.videoFrameWidth = W;
+            sD.videoFrameHeight = H;
+            var errD = '';
+            try { seq.setSettings(sD); } catch (eD1) { errD = String(eD1); }
+            var fD = snap();
+            note('D 只改尺寸', fD, errD);
+            if (done(fD)) return tlFmtResult(true, beforeFmt, fD, W, H, FPS, attempts);
+        } catch (eD9) { attempts.push({ name: 'D 只改尺寸', err: '异常:' + eD9 }); }
+
+        var fEnd = snap();
+        return tlFmtResult(false, beforeFmt, fEnd, W, H, FPS, attempts);
     } catch (e) { return "ERR:" + e.toString(); }
+}
+
+function tlFmtResult(matched, beforeFmt, afterFmt, W, H, FPS, attempts) {
+    return "OK:" + JSON.stringify({
+        matched: !!matched,
+        before: beforeFmt,
+        after: afterFmt,
+        want: { width: W, height: H, fps: FPS },
+        sizeOk: Number(afterFmt.width) === W && Number(afterFmt.height) === H,
+        rateOk: !afterFmt.fps || Math.abs(Number(afterFmt.fps) - FPS) < 0.02,
+        attempts: attempts
+    });
 }
 
 // ==================== 时间线工具条（QE 版） ====================

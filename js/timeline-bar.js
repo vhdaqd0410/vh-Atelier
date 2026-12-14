@@ -63,16 +63,28 @@
             try { d = JSON.parse(r.slice(3)); } catch (e) { d = null; }
             if (!d) { toast('✗ 改格式返回无法解析', true); return; }
             var b = d.before || {}, a = d.after || {};
-            var msg = (b.width || '?') + '×' + (b.height || '?') + ' › ' + (a.width || '?') + '×' + (a.height || '?') +
-                      '　' + (b.fps || '?') + 'fps › ' + (a.fps || '?') + 'fps';
+            var line = (b.width || '?') + '×' + (b.height || '?') + ' ' + (b.fps || '?') + 'fps › ' +
+                       (a.width || '?') + '×' + (a.height || '?') + ' ' + (a.fps || '?') + 'fps';
+            var detail = '';
+            try {
+                detail = (d.attempts || []).map(function (x) {
+                    return x.name + ':' + (x.sizeOk ? '尺寸OK' : '尺寸NO') + '/' + (x.rateOk ? '帧率OK' : '帧率NO') +
+                           (x.err ? '（' + x.err + '）' : '');
+                }).join('；');
+            } catch (e2) {}
             if (d.matched) {
-                toast('✓ ' + msg);
-                try { if (window.__vhLog && window.__vhLog.info) window.__vhLog.info('[序列格式] 已生效：' + msg); } catch (e2) {}
+                toast('✓ 已生效：' + line);
+                try { if (window.__vhLog && window.__vhLog.info) window.__vhLog.info('[序列格式] 已生效：' + line + '｜' + detail); } catch (e3) {}
             } else {
-                toast('⚠ 未生效：' + msg + (d.err ? '｜' + d.err : ''), true);
+                var why = '尺寸和帧率都没改成功';
+                if (d.sizeOk && !d.rateOk) why = '尺寸已改好，帧率没变（PR 不允许改时基）';
+                else if (!d.sizeOk && d.rateOk) why = '帧率已改，尺寸没变';
+                toast('⚠ ' + why + '：' + line, true);
                 try {
-                    if (window.__vhLog && window.__vhLog.warn) window.__vhLog.warn('[序列格式] 未生效 ' + JSON.stringify(d));
-                } catch (e3) {}
+                    if (window.__vhLog && window.__vhLog.warn) {
+                        window.__vhLog.warn('[序列格式] 未生效 ' + why + '｜' + line + '｜' + detail + '｜原始：' + JSON.stringify(d.attempts || []));
+                    }
+                } catch (e4) {}
             }
             refresh();
         });
