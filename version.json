@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "vh-ate",
   "displayName": "vh-Atelier A",
-  "version": "1.50.18",
-  "buildTime": "2026-12-14 14:38:54",
+  "version": "1.50.19",
+  "buildTime": "2026-12-14 14:44:02",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "序列格式：直接改被拒时自动新建 25fps 序列并嵌套原序列"
+  "notes": "序列格式备用方案：查找原序列条目容错"
 }
