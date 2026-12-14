@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.83.0",
-  "buildTime": "2026-12-14 15:10:11",
+  "version": "1.84.0",
+  "buildTime": "2026-12-14 16:49:49",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "新增「换音色」面板：Seed-VC 语音转换，源取时间轴片段，结果可插回时间轴"
+  "notes": "换音色接入 v2 引擎，参数全开放并逐项说明"
 }

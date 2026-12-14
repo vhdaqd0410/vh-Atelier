@@ -35,10 +35,20 @@
         refPlay: document.getElementById('vcvRefPlay'),
         refWave: document.getElementById('vcvRefWave'),
 
+        engine: document.getElementById('vcvEngine'),
+        fetchV2: document.getElementById('vcvFetchV2'),
+        v1Box: document.getElementById('vcvV1Box'),
+        v2Box: document.getElementById('vcvV2Box'),
         steps: document.getElementById('vcvSteps'),
         cfgRate: document.getElementById('vcvCfgRate'),
         cands: document.getElementById('vcvCands'),
-        humanize: document.getElementById('vcvHumanize'),
+        sim: document.getElementById('vcvSim'),
+        intel: document.getElementById('vcvIntel'),
+        lenAdj: document.getElementById('vcvLenAdj'),
+        topP: document.getElementById('vcvTopP'),
+        temp: document.getElementById('vcvTemp'),
+        repPen: document.getElementById('vcvRepPen'),
+        style: document.getElementById('vcvStyle'),
 
         gen: document.getElementById('vcvGen'),
         stop: document.getElementById('vcvStop'),
@@ -68,6 +78,8 @@
         srcWav: '',
         outWav: '',
         child: null,
+        fetchChild: null,
+        fetching: false,
         startedAt: 0,
         tick: null,
         probed: false
@@ -100,6 +112,25 @@
         if (el.dot) {
             el.dot.style.background = type === 'ok' ? '#78d98a' : (type === 'err' ? '#f2879a' : (type === 'warn' ? '#e6c469' : '#8a8a8a'));
         }
+    }
+
+    function clampNum(node, min, max, dflt) {
+        var v = parseFloat(node && node.value);
+        if (isNaN(v)) v = dflt;
+        return Math.min(max, Math.max(min, v));
+    }
+
+    function clampInt(node, min, max, dflt) {
+        var v = parseInt(node && node.value, 10);
+        if (isNaN(v)) v = dflt;
+        return Math.min(max, Math.max(min, v));
+    }
+
+    function syncEngineUI() {
+        var eng = (el.engine && el.engine.value) || 'v1';
+        if (el.v1Box) el.v1Box.style.display = (eng === 'v1') ? '' : 'none';
+        if (el.v2Box) el.v2Box.style.display = (eng === 'v2') ? '' : 'none';
+        log('引擎切换：' + eng + (eng === 'v2' ? '（抑制源音色，参数更敏感）' : '（通用，速度快）'));
     }
 
     function setProg(pct, text) {
@@ -309,6 +340,46 @@
         try { window.__vcvSrcWave = window.vhWave.mount(el.srcWave, p, { height: 52 }); } catch (e) {}
     }
 
+    // ---------- 下载 v2 权重（断点续传）----------
+    function fetchV2Weights() {
+        if (!state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
+        if (state.fetching) { setStatus('正在下载权重…', 'warn'); return; }
+        state.fetching = true;
+        if (el.fetchV2) { el.fetchV2.disabled = true; el.fetchV2.textContent = '下载中…'; }
+        setStatus('开始下载 v2 权重（约 870MB，可断点续传）', '');
+        log('下载 v2 权重 → ' + path.join(state.pkg, 'app', 'local_models'));
+        var args = [path.join(extRoot, 'py', 'vcv_fetch_v2.py'), '--pkg', state.pkg];
+        var child = child_process.spawn(state.py, args, { windowsHide: true });
+        state.fetchChild = child;
+        var buf = '';
+        function onData(c) {
+            buf += String(c || '');
+            var lines = buf.split(/\r?\n/);
+            buf = lines.pop();
+            lines.forEach(function (ln) {
+                if (!ln.trim()) return;
+                if (ln.indexOf('RESULT:') === 0) {
+                    try {
+                        var rj = JSON.parse(ln.slice(7));
+                        if (rj && rj.ok) log('v2 权重已就绪', 'ok');
+                        else log('权重下载不完整，可再点一次续传', 'warn');
+                    } catch (e) {}
+                    return;
+                }
+                log(ln);
+            });
+        }
+        child.stdout.on('data', onData);
+        child.stderr.on('data', onData);
+        child.on('close', function (code) {
+            state.fetching = false;
+            state.fetchChild = null;
+            if (el.fetchV2) { el.fetchV2.disabled = false; el.fetchV2.textContent = '⬇ v2 权重'; }
+            if (code === 0) { setStatus('v2 权重下载完成，可切到 v2 引擎', 'ok'); }
+            else { setStatus('权重下载未完成（网络慢可再点一次续传）', 'warn'); }
+        });
+    }
+
     // ---------- 生成 ----------
     function run() {
         if (!state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
@@ -321,20 +392,27 @@
 
             var outDir = path.join(extRoot, 'collect', 'vc_out');
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
-            var tag = 'vc_' + Date.now();
-            var steps = parseInt((el.steps && el.steps.value) || '30', 10) || 30;
-            var cfgRate = parseFloat((el.cfgRate && el.cfgRate.value) || '0.7');
-            if (isNaN(cfgRate)) cfgRate = 0.7;
-            var cands = Math.max(1, Math.min(6, parseInt((el.cands && el.cands.value) || '1', 10) || 1));
-
-            var args = [state.pipeline, srcWav,
-                '--target', ref,
+            var engine = (el.engine && el.engine.value) || 'v1';
+            var steps = clampInt(el.steps, 4, 100, 30);
+            var args = [path.join(extRoot, 'py', 'vcv_run.py'),
+                '--pkg', state.pkg,
+                '--engine', engine,
+                '--source', srcWav,
+                '--ref', ref,
                 '--out', outDir,
-                '--tag', tag,
-                '--steps', String(steps),
-                '--cfg', String(cfgRate),
-                '--candidates', String(cands)];
-            if (el.humanize && el.humanize.checked) args.push('--humanize');
+                '--steps', String(steps)];
+            if (engine === 'v2') {
+                args.push('--similarity', String(clampNum(el.sim, 0, 1.5, 0.7)));
+                args.push('--intelligibility', String(clampNum(el.intel, 0, 1.5, 0.7)));
+                args.push('--length-adjust', String(clampNum(el.lenAdj, 0.8, 1.2, 1.0)));
+                args.push('--top-p', String(clampNum(el.topP, 0.5, 1, 0.9)));
+                args.push('--temperature', String(clampNum(el.temp, 0.7, 1.2, 1.0)));
+                args.push('--repetition-penalty', String(clampNum(el.repPen, 1.0, 1.5, 1.0)));
+                args.push('--convert-style', (el.style && el.style.checked) ? 'true' : 'false');
+            } else {
+                args.push('--cfg', String(clampNum(el.cfgRate, 0, 1.5, 0.7)));
+                args.push('--candidates', String(clampInt(el.cands, 1, 6, 1)));
+            }
 
             var env = Object.assign({}, process.env, {
                 HF_HOME: path.join(state.app, 'cache'),
@@ -344,8 +422,13 @@
                 PYTHONUTF8: '1'
             });
 
-            log('启动引擎：' + state.py);
-            log('参数：steps=' + steps + ' cfg=' + cfgRate + ' candidates=' + cands + (el.humanize && el.humanize.checked ? ' humanize' : ''));
+            log('启动引擎：' + state.py + '　版本：' + engine);
+            log('参数：' + (engine === 'v2'
+                ? ('相似度 ' + clampNum(el.sim, 0, 1.5, 0.7) + ' / 可懂度 ' + clampNum(el.intel, 0, 1.5, 0.7) +
+                   ' / 时长 ' + clampNum(el.lenAdj, 0.8, 1.2, 1.0) + ' / top-p ' + clampNum(el.topP, 0.5, 1, 0.9) +
+                   ' / 温度 ' + clampNum(el.temp, 0.7, 1.2, 1.0) + (el.style && el.style.checked ? ' / 口音情绪转换' : ''))
+                : ('CFG ' + clampNum(el.cfgRate, 0, 1.5, 0.7) + ' / 候选 ' + clampInt(el.cands, 1, 6, 1))) +
+                '　步数 ' + steps);
             setStatus('换音色中…（首帧可能要几十秒）', '');
             setProg(2, '启动引擎…');
             setRunning(true);
@@ -356,6 +439,7 @@
             state.child = child;
             var buf = '';
             var errBuf = '';
+            var resultWav = '';
 
             function onData(chunk, isErr) {
                 var s = String(chunk || '');
@@ -365,6 +449,13 @@
                 buf = lines.pop();
                 lines.forEach(function (ln) {
                     if (!ln.trim()) return;
+                    if (ln.indexOf('RESULT:') === 0) {
+                        try {
+                            var rj = JSON.parse(ln.slice(7));
+                            if (rj && rj.ok && rj.wav) resultWav = rj.wav;
+                        } catch (eR) {}
+                        return;
+                    }
                     if (isErr) { log(ln, 'warn'); return; }
                     log(ln);
                     var m = ln.match(/inference\s+(\d+)\s*\/\s*(\d+)/i);
@@ -389,7 +480,7 @@
                     log('失败：' + tail, 'err');
                     return;
                 }
-                var wav = findOutput(outDir, tag);
+                var wav = resultWav || findOutput(outDir, '');
                 if (!wav) {
                     setStatus('引擎结束但没找到输出 wav', 'err');
                     return;
@@ -455,6 +546,14 @@
     }
 
     function stop() {
+        if (state.fetchChild) {
+            try { child_process.execFile('taskkill', ['/PID', String(state.fetchChild.pid), '/T', '/F'], function () {}); } catch (e0) {}
+            state.fetchChild = null;
+            state.fetching = false;
+            if (el.fetchV2) { el.fetchV2.disabled = false; el.fetchV2.textContent = '⬇ v2 权重'; }
+            setStatus('已停止下载', 'warn');
+            return;
+        }
         if (!state.child) { setStatus('当前没有在跑的任务', 'warn'); return; }
         var pid = state.child.pid;
         log('用户停止：PID ' + pid, 'warn');
@@ -562,6 +661,11 @@
         }
         if (el.grabClip) el.grabClip.addEventListener('click', grabClip);
         if (el.pickFile) el.pickFile.addEventListener('click', pickSrcFile);
+        if (el.fetchV2) el.fetchV2.addEventListener('click', fetchV2Weights);
+        if (el.engine) el.engine.addEventListener('change', function () {
+            try { localStorage.setItem('vh_vc_engine_v1', el.engine.value); } catch (e) {}
+            syncEngineUI();
+        });
         if (el.gen) el.gen.addEventListener('click', run);
         if (el.stop) el.stop.addEventListener('click', stop);
         if (el.insBtn) el.insBtn.addEventListener('click', insertToTimeline);
@@ -652,6 +756,11 @@
         updateSrcInfo();
         detectPkg();
         refreshTracks();
+        try {
+            var savedEng = localStorage.getItem('vh_vc_engine_v1');
+            if (savedEng === 'v1' || savedEng === 'v2') el.engine.value = savedEng;
+        } catch (e) {}
+        syncEngineUI();
         if (el.insPos && el.insCustom) el.insCustom.style.display = 'none';
         setProg(0, '待命');
     }

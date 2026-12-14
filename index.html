@@ -835,14 +835,64 @@
         <div class="card">
             <h2>3 路 参数</h2>
             <div class="row">
-                <label style="width:56px;">步数</label><input type="number" id="vcvSteps" value="30" min="10" max="60" style="width:70px;">
-                <label style="width:48px;margin-left:10px;">CFG</label><input type="number" id="vcvCfgRate" value="0.7" step="0.1" min="0.1" max="1.5" style="width:70px;">
+                <label style="width:52px;">引擎</label>
+                <select id="vcvEngine" style="flex:1;">
+                    <option value="v1">v1 · 22k 通用（快，参数少）</option>
+                    <option value="v2">v2 · 22k 抑制源音色（更像参考）</option>
+                </select>
+                <button class="secondary mini" id="vcvFetchV2" title="下载 v2 四个权重（约 870MB，断点续传；下完才能用 v2）">⬇ v2 权重</button>
             </div>
-            <div class="row" style="margin-top:6px;">
-                <label style="width:56px;">候选数</label><input type="number" id="vcvCands" value="1" min="1" max="6" style="width:70px;">
-                <label style="margin-left:10px;font-size:11.5px;"><input type="checkbox" id="vcvHumanize"> 人味处理</label>
+            <div class="hint" style="margin-top:4px;">v1 是零样本通用模型，速度快；v2 是新一代，最擅长抹掉「原来那个人的音色痕迹」，代价是参数更敏感。</div>
+
+            <div class="row" style="margin-top:9px;">
+                <label style="width:52px;">步数</label>
+                <input type="number" id="vcvSteps" value="30" min="4" max="100" style="width:70px;">
             </div>
-            <div class="hint" style="margin-top:6px;">候选数越多越慢（每个候选跑一遍推理再挑最像的）。</div>
+            <div class="hint">扩散采样步数：10 以下最快但粗糙，30 是官方默认，45~50 质量最好（时间约 1.5 倍）。</div>
+
+            <div id="vcvV1Box">
+                <div class="row" style="margin-top:9px;">
+                    <label style="width:52px;">CFG</label>
+                    <input type="number" id="vcvCfgRate" value="0.7" step="0.05" min="0" max="1.5" style="width:70px;">
+                </div>
+                <div class="hint">v1 专属。控制「多贴参考音色」：0.7 默认，0.85~1.0 更贴，超过 1.1 容易金属音。</div>
+                <div class="row" style="margin-top:9px;">
+                    <label style="width:52px;">候选数</label>
+                    <input type="number" id="vcvCands" value="1" min="1" max="6" style="width:70px;">
+                </div>
+                <div class="hint">v1 专属。同一句跑几遍再自动挑最像参考音的一条；3~4 条比较稳，时间线性增加。</div>
+            </div>
+
+            <div id="vcvV2Box" style="display:none;">
+                <div class="row" style="margin-top:9px;">
+                    <label style="width:52px;">相似度</label>
+                    <input type="number" id="vcvSim" value="0.7" step="0.05" min="0" max="1.5" style="width:64px;">
+                    <label style="width:52px;margin-left:8px;">可懂度</label>
+                    <input type="number" id="vcvIntel" value="0.7" step="0.05" min="0" max="1.5" style="width:64px;">
+                </div>
+                <div class="hint">v2 专属。相似度越高越贴参考音色（过高会不稳）；可懂度越高字越清楚（过高偏播音腔）。</div>
+                <div class="row" style="margin-top:9px;">
+                    <label style="width:52px;">时长倍率</label>
+                    <input type="number" id="vcvLenAdj" value="1.0" step="0.05" min="0.8" max="1.2" style="width:64px;">
+                </div>
+                <div class="hint">v2 专属。1.0 保持原速；小于 1 变快、大于 1 变慢，用来对齐画面时长。</div>
+                <div class="row" style="margin-top:9px;">
+                    <label style="width:52px;">top-p</label>
+                    <input type="number" id="vcvTopP" value="0.9" step="0.05" min="0.5" max="1" style="width:64px;">
+                    <label style="width:52px;margin-left:8px;">温度</label>
+                    <input type="number" id="vcvTemp" value="1.0" step="0.1" min="0.7" max="1.2" style="width:64px;">
+                </div>
+                <div class="hint">v2 专属。随机性：top-p 越低越保守；温度越低越稳，越高变化越大（可能更自然，也可能翻车）。</div>
+                <div class="row" style="margin-top:9px;">
+                    <label style="width:52px;">重复惩罚</label>
+                    <input type="number" id="vcvRepPen" value="1.0" step="0.05" min="1.0" max="1.5" style="width:64px;">
+                </div>
+                <div class="hint">v2 专属。出现口吃、反复同一字时调到 1.1~1.2。</div>
+                <div class="row" style="margin-top:9px;">
+                    <label style="font-size:11.5px;"><input type="checkbox" id="vcvStyle"> 口音 / 情绪转换（convert-style）</label>
+                </div>
+                <div class="hint">v2 专属。勾上会连口音和情绪一起往参考音靠，更自然也更容易失控；建议先关着。</div>
+            </div>
         </div>
 
         <div class="card">
