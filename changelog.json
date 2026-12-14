@@ -4,6 +4,25 @@
  "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
  "versions": [
   {
+   "version": "1.82.40",
+   "date": "2026-12-14",
+   "title": "序列格式改法容错：Illegal Parameter type 时自动换写法",
+   "changes": [
+    {
+     "type": "fix",
+     "text": "修「改序列格式报 Error: Illegal Parameter type」：setSettings 对设置对象的字段很挑，现在依次尝试四种写法（原对象直改 / 全字段副本 / 最小字段副本 / 只改尺寸），成功即停"
+    },
+    {
+     "type": "impr",
+     "text": "提示区分「尺寸没改」和「帧率没改」：尺寸改好但 PR 拒绝改时基时，会明说帧率没变，不会笼统报未生效"
+    },
+    {
+     "type": "impr",
+     "text": "四种写法各自的成败与报错写进运行日志，便于按 PR 版本定位"
+    }
+   ]
+  },
+  {
    "version": "1.82.39",
    "date": "2026-12-02",
    "title": "时间线工具条：一键把序列改成 1080×1920 / 25fps",

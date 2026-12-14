@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.82.39",
-  "buildTime": "2026-12-14 10:42:49",
+  "version": "1.82.40",
+  "buildTime": "2026-12-14 12:02:33",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "时间线工具条：一键把序列改成 1080×1920 / 25fps"
+  "notes": "序列格式改法容错：Illegal Parameter type 时自动换写法"
 }
