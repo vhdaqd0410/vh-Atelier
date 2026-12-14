@@ -349,7 +349,6 @@ function wsGetSequenceClipsStr(seqId) { return wsGetSequenceClips(seqId); }
 function wsGetSequenceClipsRangeStr(seqId, mode) { return wsGetSequenceClipsRange(seqId, mode); }
 function wsWriteBackStr(seqId) { return wsWriteBack(seqId); }
 
-
 // ==================== 板块二：语音克隆 ====================
 // ---------- 序列定位 ----------
 function vcFindSequence(seqId) {
@@ -659,7 +658,6 @@ function vcGetMediaByPath(pathStr) {
     }
 }
 
-
 // ==================== 板块三：音效库 ====================
 // 获取当前序列播放头位置（秒），音效插入默认用它
 function sfxGetPlayerPosition() {
@@ -886,7 +884,6 @@ function videoImportToBinStr() {
     }
 }
 
-
 // ==================== 板块五：字幕校对 ====================
 // 列出项目里所有 .srt 字幕素材（供校对选择字幕）
 // 注意：item.type 是数字（1=bin/2=clip/3=file/4=root），不能当字符串比较；
@@ -1044,7 +1041,6 @@ function lsSeqIdByNameStr(seqName) {
     }
 }
 
-
 // ==================== 截帧：导出当前播放头所在帧为 PNG ====================
 // 供「本地去字幕」面板做可视化框选：截一帧 → 面板里画框 → 换算成像素区域。
 // 官方 API（Adobe PProPanel 示例）：先 app.enableQE()，再
@@ -1128,7 +1124,6 @@ function lsSeqFrameSizeStr(seqId) {
         return JSON.stringify({ error: e.toString() });
     }
 }
-
 
 // 参数：seqId（序列 ID）、seconds（秒，浮点）。PR 播放头是 ticks 字符串，254016000000 ticks = 1 秒。
 function ckSeekToStr(seqId, seconds) {
@@ -1454,7 +1449,6 @@ function meBindAmeCallbacks() {
     } catch (e) { return "ERR:" + e; }
 }
 
-
 // 用指定预设导出活动序列
 // exportType: 0 = 整个序列, 1 = 入点到出点
 function meExport(outputPath, presetPath, exportType) {
@@ -1680,7 +1674,6 @@ function meExportRangeStr() {
 }
 
 
-
 // 获取活动序列的时长（秒）与帧尺寸，供交付清单使用
 function meSeqInfo() {
     try {
@@ -1894,6 +1887,137 @@ function meImportFilesToBinStr() {
         return JSON.stringify({ ok: true, bin: pl.binName, imported: imported, failed: failed });
     } catch (e) { return JSON.stringify({ error: '导入异常: ' + e }); }
 }
+// ===== 备用方案：新建目标格式序列 + 把当前序列整体嵌进去 =====
+// 背景：Sequence.setSettings() 在部分 PR 版本上拒绝改帧率/帧尺寸（Illegal Parameter type）。
+// 官方另一条路是 Project.createNewSequence(name, presetPath)：用序列预设直接建出
+// 1080×1920 / 25fps 的序列，再把原序列作为嵌套放进去 —— 内容、效果、转场全部保留，
+// 只是多一层嵌套。预设以 PR 自带的「HD 1080p 25 fps.sqpreset」为模板，只改帧尺寸。
+
+function tlPresetTemplates() {
+    var list = [];
+    var base = 'C:\\Program Files\\Adobe\\';
+    var vers = ['Adobe Premiere Pro 2026', 'Adobe Premiere Pro 2025', 'Adobe Premiere Pro 2024',
+                'Adobe Premiere Pro 2023', 'Adobe Premiere Pro 2022', 'Adobe Premiere Pro 2021'];
+    for (var i = 0; i < vers.length; i++) {
+        list.push(base + vers[i] + '\\Settings\\SequencePresets\\HD 1080p\\HD 1080p 25 fps.sqpreset');
+        list.push(base + vers[i] + '\\Settings\\SequencePresets\\Legacy\\ARRI\\1080p\\ARRI 1080p 25fps.sqpreset');
+    }
+    return list;
+}
+
+function tlPluginRoot() {
+    try {
+        var p = String($.fileName || '');
+        var f = new File(p);
+        var jsxDir = f.parent;                 // .../com.vh.atelier/jsx
+        var root = jsxDir.parent;              // .../com.vh.atelier
+        return root ? root.fsName : '';
+    } catch (e) { return ''; }
+}
+
+// 生成（或复用）1080×1920 / 25fps 的序列预设，返回路径
+function tlMakeVertPreset() {
+    try {
+        var root = tlPluginRoot();
+        if (!root) return '';
+        var outDir = new Folder(root + '/collect/seqpresets');
+        if (!outDir.exists) outDir.create();
+        var outPath = outDir.fsName + '/vh-vert-1080x1920-25.sqpreset';
+        var outFile = new File(outPath);
+        if (outFile.exists && outFile.length > 1000) return outPath;   // 复用
+
+        var tpl = '';
+        var cands = tlPresetTemplates();
+        for (var i = 0; i < cands.length; i++) {
+            var f = new File(cands[i]);
+            if (f.exists) { tpl = cands[i]; break; }
+        }
+        if (!tpl) return '';
+
+        var src = new File(tpl);
+        src.encoding = 'UTF-8';
+        if (!src.open('r')) return '';
+        var text = src.read();
+        src.close();
+
+        text = text.replace(/<VideoFrameSize>[^<]*<\/VideoFrameSize>/,
+                            '<VideoFrameSize>0,0,1080,1920</VideoFrameSize>');
+        text = text.replace(/<PreviewVideoFrameSize>[^<]*<\/PreviewVideoFrameSize>/,
+                            '<PreviewVideoFrameSize>0,0,1080,1920</PreviewVideoFrameSize>');
+
+        var dst = new File(outPath);
+        dst.encoding = 'UTF-8';
+        if (!dst.open('w')) return '';
+        dst.write(text);
+        dst.close();
+        return outPath;
+    } catch (e) { return ''; }
+}
+
+function tlFindSeqItem(node, name) {
+    try {
+        var kids = node.children;
+        if (!kids) return null;
+        for (var i = 0; i < kids.numItems; i++) {
+            var it = kids[i];
+            try {
+                if (String(it.name) === String(name) && it.type === 4) return it;   // 4 = SEQUENCE
+            } catch (e) {}
+            try {
+                if (it.children && it.children.numItems) {
+                    var r = tlFindSeqItem(it, name);
+                    if (r) return r;
+                }
+            } catch (e2) {}
+        }
+    } catch (e3) {}
+    return null;
+}
+
+function tlRebuildToFormatStr() {
+    var logs = [];
+    try {
+        var src = app.project.activeSequence;
+        if (!src) return "ERR:没有活动序列";
+
+        var preset = tlMakeVertPreset();
+        if (!preset) return "ERR:找不到 PR 自带的序列预设模板（HD 1080p 25 fps.sqpreset）";
+        logs.push('预设：' + preset);
+
+        var stamp = String(new Date().getTime()).slice(-4);
+        var newName = String(src.name || 'Sequence') + '_25fps_' + stamp;
+
+        var seq = app.project.createNewSequence(newName, preset);
+        if (!seq) return "ERR:createNewSequence 失败（预设可能不被接受）";
+        logs.push('已建序列：' + newName);
+
+        // 把原序列作为嵌套放进新序列 V1 起点
+        var item = tlFindSeqItem(app.project.rootItem, src.name);
+        if (item && seq.videoTracks.numTracks > 0) {
+            var t0 = new Time();
+            t0.seconds = 0;
+            try {
+                seq.videoTracks[0].insertClip(item, t0);
+                logs.push('已把原序列嵌套进 V1');
+            } catch (eI) {
+                logs.push('嵌套失败：' + eI);
+            }
+        } else {
+            logs.push('没找到原序列的素材箱条目，未嵌套（新序列为空）');
+        }
+
+        try { app.project.openSequence(seq.sequenceID); logs.push('已切换到新序列'); } catch (eO) { logs.push('切换失败：' + eO); }
+
+        var fmt = tlFmtOf(seq.getSettings());
+        return "OK:" + JSON.stringify({
+            name: newName, seqId: seq.sequenceID, fmt: fmt, logs: logs,
+            srcFmt: tlFmtOf((app.project.sequences[0] && src) ? src.getSettings() : null)
+        });
+    } catch (e) {
+        return "ERR:" + e.toString() + ' ｜ ' + logs.join('；');
+    }
+}
+
 // ===== 序列格式（帧尺寸 / 帧率）=====
 // 官方没有单独的「设置序列尺寸」方法，但 Sequence.getSettings() 返回的结构里有
 // videoFrameWidth / videoFrameHeight / videoFrameRate，setSettings() 可回写。
@@ -1943,7 +2067,6 @@ function tlSetSeqFormatStr() {
         function rateOk(f) { return !f.fps || Math.abs(Number(f.fps) - FPS) < 0.02; }
         function done(f) { return sizeOk(f) && rateOk(f); }
 
-        // videoFrameRate 是「每帧时长」的 Time 对象
         function frameTime() {
             var t = null;
             try { t = new Time(); t.seconds = 1 / FPS; } catch (e) {}
@@ -1966,94 +2089,91 @@ function tlSetSeqFormatStr() {
                    'videoFieldType', 'editingMode', 'audioChannelCount', 'audioChannelType',
                    'audioSampleRate', 'audioDisplayFormat', 'videoDisplayFormat'];
             if (mode === 'full') {
-                for (var k0 in src) { try { out[k0] = src[k0]; } catch (e0) {} }
+                for (var k0 in src) {
+                    var v0 = null;
+                    try { v0 = src[k0]; } catch (e0) { continue; }
+                    // 只拷可转换的原始值，函数/宿主对象会被 setSettings 判成 Illegal Parameter type
+                    var ty = typeof v0;
+                    if (ty === 'number' || ty === 'string' || ty === 'boolean') out[k0] = v0;
+                }
             }
             for (var i = 0; i < keys.length; i++) {
-                try { out[keys[i]] = src[keys[i]]; } catch (e1) {}
+                var v = null;
+                try { v = src[keys[i]]; } catch (e1) { continue; }
+                var t2 = typeof v;
+                if (t2 === 'number' || t2 === 'string' || t2 === 'boolean') out[keys[i]] = v;
             }
             return out;
         }
 
-        function note(name, f, err) {
-            attempts.push({
-                name: name,
-                width: f.width, height: f.height, fps: f.fps,
-                sizeOk: sizeOk(f), rateOk: rateOk(f),
-                err: err || ''
-            });
+        // 帧率的三种写法：秒/帧（Adobe 论坛里能跑的那个）、Time 对象、fps 数值
+        function setRate(obj, kind) {
+            try {
+                if (kind === 'sec') { obj.videoFrameRate = 1 / FPS; return ''; }
+                if (kind === 'fps') { obj.videoFrameRate = FPS; return ''; }
+                if (kind === 'time') {
+                    var t = frameTime();
+                    if (!t) return '拿不到 Time';
+                    obj.videoFrameRate = t;
+                    return '';
+                }
+            } catch (e) { return String(e); }
+            return '';
         }
 
-        // A. 直接改 getSettings() 返回的对象（部分版本只接受这种）
-        try {
-            var s0 = seq.getSettings();
-            var hard = '';
-            try { s0.videoFrameWidth = W; } catch (eA0) { hard += '[w]' + eA0 + ' '; }
-            try { s0.videoFrameHeight = H; } catch (eA1) { hard += '[h]' + eA1 + ' '; }
-            var tA = frameTime();
-            if (tA) { try { s0.videoFrameRate = tA; } catch (eA2) { hard += '[fps]' + eA2 + ' '; } }
-            var errA = hard;
-            if (!hard) { try { seq.setSettings(s0); } catch (eA3) { errA = String(eA3); } }
-            var fA = snap();
-            note('A 原对象直改', fA, errA);
-            if (done(fA)) return tlFmtResult(true, beforeFmt, fA, W, H, FPS, attempts);
-        } catch (eA9) { attempts.push({ name: 'A 原对象直改', err: '异常:' + eA9 }); }
+        var plans = [
+            { name: 'A1 原对象·帧率=秒/帧', base: 'native', rate: 'sec' },
+            { name: 'A2 原对象·帧率=Time', base: 'native', rate: 'time' },
+            { name: 'B1 全字段副本·帧率=秒/帧', base: 'full', rate: 'sec' },
+            { name: 'C1 最小字段·帧率=秒/帧', base: 'min', rate: 'sec' },
+            { name: 'C2 最小字段·帧率=Time', base: 'min', rate: 'time' },
+            { name: 'C3 最小字段·帧率=fps', base: 'min', rate: 'fps' },
+            { name: 'D 只改尺寸', base: 'min', rate: 'none' }
+        ];
 
-        // B. 全字段副本
-        try {
-            var sB = copy('full');
-            sB.videoFrameWidth = W;
-            sB.videoFrameHeight = H;
-            var tB = frameTime();
-            if (tB) sB.videoFrameRate = tB;
-            var errB = '';
-            try { seq.setSettings(sB); } catch (eB1) { errB = String(eB1); }
-            var fB = snap();
-            note('B 全字段副本', fB, errB);
-            if (done(fB)) return tlFmtResult(true, beforeFmt, fB, W, H, FPS, attempts);
-        } catch (eB9) { attempts.push({ name: 'B 全字段副本', err: '异常:' + eB9 }); }
-
-        // C. 最小字段副本（Illegal Parameter type 多半是多余字段/字段类型问题）
-        try {
-            var sC = copy('min');
-            sC.videoFrameWidth = W;
-            sC.videoFrameHeight = H;
-            var tC = frameTime();
-            if (tC) sC.videoFrameRate = tC;
-            var errC = '';
-            try { seq.setSettings(sC); } catch (eC1) { errC = String(eC1); }
-            var fC = snap();
-            note('C 最小字段副本', fC, errC);
-            if (done(fC)) return tlFmtResult(true, beforeFmt, fC, W, H, FPS, attempts);
-        } catch (eC9) { attempts.push({ name: 'C 最小字段副本', err: '异常:' + eC9 }); }
-
-        // D. 只改尺寸，不动帧率（PR 不允许改时基时至少把画面改对）
-        try {
-            var sD = copy('min');
-            sD.videoFrameWidth = W;
-            sD.videoFrameHeight = H;
-            var errD = '';
-            try { seq.setSettings(sD); } catch (eD1) { errD = String(eD1); }
-            var fD = snap();
-            note('D 只改尺寸', fD, errD);
-            if (done(fD)) return tlFmtResult(true, beforeFmt, fD, W, H, FPS, attempts);
-        } catch (eD9) { attempts.push({ name: 'D 只改尺寸', err: '异常:' + eD9 }); }
+        for (var pi = 0; pi < plans.length; pi++) {
+            var plan = plans[pi];
+            var errs = [];
+            try {
+                var obj = (plan.base === 'native') ? seq.getSettings() : copy(plan.base);
+                try { obj.videoFrameWidth = W; } catch (eW) { errs.push('宽:' + eW); }
+                try { obj.videoFrameHeight = H; } catch (eH) { errs.push('高:' + eH); }
+                if (plan.rate !== 'none') {
+                    var rErr = setRate(obj, plan.rate);
+                    if (rErr) errs.push('帧率:' + rErr);
+                }
+                var setErr = '';
+                if (!errs.length) {
+                    try { seq.setSettings(obj); } catch (eS) { setErr = String(eS); }
+                }
+                var f = snap();
+                attempts.push({
+                    name: plan.name,
+                    width: f.width, height: f.height, fps: f.fps,
+                    sizeOk: sizeOk(f), rateOk: rateOk(f),
+                    err: errs.join(' ') || setErr
+                });
+                if (done(f)) {
+                    return "OK:" + JSON.stringify({
+                        matched: true, before: beforeFmt, after: f,
+                        want: { width: W, height: H, fps: FPS },
+                        sizeOk: true, rateOk: true, attempts: attempts
+                    });
+                }
+            } catch (ePlan) {
+                attempts.push({ name: plan.name, err: '异常:' + ePlan });
+            }
+        }
 
         var fEnd = snap();
-        return tlFmtResult(false, beforeFmt, fEnd, W, H, FPS, attempts);
+        return "OK:" + JSON.stringify({
+            matched: false, before: beforeFmt, after: fEnd,
+            want: { width: W, height: H, fps: FPS },
+            sizeOk: sizeOk(fEnd), rateOk: rateOk(fEnd), attempts: attempts
+        });
     } catch (e) { return "ERR:" + e.toString(); }
 }
 
-function tlFmtResult(matched, beforeFmt, afterFmt, W, H, FPS, attempts) {
-    return "OK:" + JSON.stringify({
-        matched: !!matched,
-        before: beforeFmt,
-        after: afterFmt,
-        want: { width: W, height: H, fps: FPS },
-        sizeOk: Number(afterFmt.width) === W && Number(afterFmt.height) === H,
-        rateOk: !afterFmt.fps || Math.abs(Number(afterFmt.fps) - FPS) < 0.02,
-        attempts: attempts
-    });
-}
 
 // ==================== 时间线工具条（QE 版） ====================
 // 统一返回 "OK:{json}" / "ERR:消息"。

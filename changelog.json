@@ -4,6 +4,21 @@
   "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
   "versions": [
     {
+      "version": "1.50.18",
+      "date": "2026-12-14",
+      "title": "序列格式：直接改被拒时自动新建 25fps 序列并嵌套原序列",
+      "items": [
+        {
+          "kind": "feat",
+          "text": "「1080×1920·25」先试 7 种 setSettings 写法，全失败时自动用自带 25fps 预设新建 1080×1920 序列，并嵌套原序列、切过去"
+        },
+        {
+          "kind": "note",
+          "text": "备用方案会多一层嵌套；摊平复制会丢转场/效果，需另行确认"
+        }
+      ]
+    },
+    {
       "version": "1.50.17",
       "date": "2026-12-14",
       "title": "序列格式改法容错：Illegal Parameter type 时自动换写法",
