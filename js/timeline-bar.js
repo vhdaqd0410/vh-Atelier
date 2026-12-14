@@ -76,7 +76,36 @@
                 toast('✓ 已生效：' + line);
                 try { if (window.__vhLog && window.__vhLog.info) window.__vhLog.info('[序列格式] 已生效：' + line + '｜' + detail); } catch (e3) {}
             } else {
-                var why = '尺寸和帧率都没改成功';
+                // 直接改被 PR 拒绝 → 走备用方案：新建目标格式序列 + 把当前序列嵌进去
+                toast('PR 拒绝直接改格式，正在用备用方案（新建序列并嵌套，原序列不动）…');
+                call('tlRebuildToFormatStr()', function (r2) {
+                    if (!r2 || r2.indexOf('OK:') !== 0) {
+                        var m2 = String(r2 || '').replace(/^ERR:/, '') || '未知错误';
+                        toast('✗ 备用方案也失败：' + m2, true);
+                        try { if (window.__vhLog && window.__vhLog.err) window.__vhLog.err('[序列格式] 备用方案失败：' + m2); } catch (e5) {}
+                        return;
+                    }
+                    var d2 = null;
+                    try { d2 = JSON.parse(r2.slice(3)); } catch (e6) { d2 = null; }
+                    if (!d2) { toast('备用方案返回无法解析', true); return; }
+                    var f2 = d2.fmt || {};
+                    var ok2 = Number(f2.width) === 1080 && Number(f2.height) === 1920 &&
+                              Math.abs(Number(f2.fps) - 25) < 0.02;
+                    var l2 = '已新建「' + d2.name + '」' + (f2.width || '?') + '×' + (f2.height || '?') + ' ' + (f2.fps || '?') + 'fps';
+                    if (ok2) {
+                        toast('✓ ' + l2 + '，原序列已作为嵌套放入；原序列本身没改动');
+                        try {
+                            if (window.__vhLog && window.__vhLog.info) {
+                                window.__vhLog.info('[序列格式] 备用方案成功：' + JSON.stringify(d2));
+                            }
+                        } catch (e7) {}
+                    } else {
+                        toast('⚠ 新序列建出来了但格式不对：' + l2 + '｜请看运行日志', true);
+                        try { if (window.__vhLog && window.__vhLog.warn) window.__vhLog.warn('[序列格式] 备用方案格式不符 ' + JSON.stringify(d2)); } catch (e8) {}
+                    }
+                    refresh();
+                });
+                var why = '直接改被拒绝，已走备用方案';
                 if (d.sizeOk && !d.rateOk) why = '尺寸已改好，帧率没变（PR 不允许改时基）';
                 else if (!d.sizeOk && d.rateOk) why = '帧率已改，尺寸没变';
                 toast('⚠ ' + why + '：' + line, true);

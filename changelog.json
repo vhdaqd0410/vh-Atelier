@@ -4,6 +4,25 @@
  "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
  "versions": [
   {
+   "version": "1.82.41",
+   "date": "2026-12-14",
+   "title": "序列格式：直接改被拒时自动新建 25fps 序列并嵌套原序列",
+   "changes": [
+    {
+     "type": "feat",
+     "text": "「1080×1920·25」改为一次点击到位：先试 7 种 setSettings 写法（含帧率=秒/帧、Time、fps 三种写法），全失败时自动走备用方案"
+    },
+    {
+     "type": "feat",
+     "text": "备用方案：用 PR 自带「HD 1080p 25 fps」预设改帧尺寸生成 1080×1920/25 预设，createNewSequence 建新序列，再把当前序列整条嵌套进 V1 并切过去。原序列不被改动，效果/转场/关键帧全在嵌套里"
+    },
+    {
+     "type": "note",
+     "text": "备用方案的代价是多一层嵌套：新序列时间轴上是一条嵌套片段。若要摊平（逐片段复制），转场与效果带不过去，需要另外确认"
+    }
+   ]
+  },
+  {
    "version": "1.82.40",
    "date": "2026-12-14",
    "title": "序列格式改法容错：Illegal Parameter type 时自动换写法",
