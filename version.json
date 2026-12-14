@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "vh-ate",
   "displayName": "vh-Atelier A",
-  "version": "1.50.15",
-  "buildTime": "2026-12-02 11:52:29",
+  "version": "1.50.16",
+  "buildTime": "2026-12-14 10:42:50",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "打开超分面板时先解析当前工程结果目录，保证「导入已下载」按钮出现"
+  "notes": "时间线工具条：一键把序列改成 1080×1920 / 25fps"
 }

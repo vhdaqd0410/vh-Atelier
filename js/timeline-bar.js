@@ -49,6 +49,35 @@
         });
     }
 
+    // 一键把当前序列改成 1080×1920 / 25fps（点两次确认，改完回读校验）
+    function applySeqFormat() {
+        toast('正在修改序列格式…');
+        call('tlSeqFmtPayload = {width:1080,height:1920,fps:25}; tlSetSeqFormatStr()', function (r) {
+            if (!r || r.indexOf('OK:') !== 0) {
+                var m = String(r || '').replace(/^ERR:/, '') || '未知错误';
+                toast('✗ 改格式失败：' + m, true);
+                try { if (window.__vhLog && window.__vhLog.err) window.__vhLog.err('[序列格式] 失败：' + m + ' ｜ ' + String(r)); } catch (e) {}
+                return;
+            }
+            var d = null;
+            try { d = JSON.parse(r.slice(3)); } catch (e) { d = null; }
+            if (!d) { toast('✗ 改格式返回无法解析', true); return; }
+            var b = d.before || {}, a = d.after || {};
+            var msg = (b.width || '?') + '×' + (b.height || '?') + ' › ' + (a.width || '?') + '×' + (a.height || '?') +
+                      '　' + (b.fps || '?') + 'fps › ' + (a.fps || '?') + 'fps';
+            if (d.matched) {
+                toast('✓ ' + msg);
+                try { if (window.__vhLog && window.__vhLog.info) window.__vhLog.info('[序列格式] 已生效：' + msg); } catch (e2) {}
+            } else {
+                toast('⚠ 未生效：' + msg + (d.err ? '｜' + d.err : ''), true);
+                try {
+                    if (window.__vhLog && window.__vhLog.warn) window.__vhLog.warn('[序列格式] 未生效 ' + JSON.stringify(d));
+                } catch (e3) {}
+            }
+            refresh();
+        });
+    }
+
     // 状态显示
     function refresh() {
         var st = document.getElementById('tlStatusText');
@@ -65,6 +94,9 @@
             if (d.inSec >= 0 || d.outSec >= 0) {
                 parts.push('I/O ' + (d.inSec >= 0 ? d.inSec.toFixed(2) : '—') + ' ~ '
                     + (d.outSec >= 0 ? d.outSec.toFixed(2) : '—'));
+            }
+            if (d.fmt && d.fmt.width) {
+                parts.push(d.fmt.width + '×' + d.fmt.height + ' ' + (d.fmt.fps || '?') + 'fps');
             }
             // QE 不可用时，删效果/位置互换/清 I/O 会失效，这里明确提示
             if (d.qe === false) parts.push('⚠ QE 不可用（删效果/互换将失效）');
@@ -242,6 +274,28 @@
 
         // 另存分集工程：复制当前工程为多份（按集号命名）并逐个打开
         btn('tlSaveEp', '另存分集工程', '按指定集数复制当前工程，命名 <项目ID>-第N集，并自动打开', saveEpisodeProjects);
+
+        // 序列格式：一键 1080×1920 / 25fps（两次确认，避免误点把工程序列改了）
+        var fmtArmed = false, fmtTimer = null;
+        var fmtBtn = btn('tlSeqFmt', '1080×1920·25', '把当前序列改成 1080×1920 / 25fps（点两次确认，改完回读校验）',
+            function () {
+                if (!fmtArmed) {
+                    fmtArmed = true;
+                    fmtBtn.textContent = '再点确认改格式';
+                    toast('会把当前序列改成 1080×1920 / 25fps，再点一次确认');
+                    fmtTimer = setTimeout(function () {
+                        fmtArmed = false;
+                        fmtBtn.textContent = '1080×1920·25';
+                    }, 5000);
+                    return;
+                }
+                clearTimeout(fmtTimer);
+                fmtArmed = false;
+                fmtBtn.textContent = '1080×1920·25';
+                applySeqFormat();
+            });
+
+
 
         var sp = document.createElement('span');
         sp.className = 'tl-sep';
