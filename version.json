@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.88.0",
-  "buildTime": "2026-12-15 11:50:26",
+  "version": "1.89.0",
+  "buildTime": "2026-12-15 12:10:04",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "台词识别修连续括号；选中即出复制+翻译；工具条加多语言翻译"
+  "notes": "翻译改为流式+缓存：边出边显示，重复句秒出"
 }

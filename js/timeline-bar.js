@@ -220,15 +220,26 @@
             out.textContent = '翻译中…';
             go.disabled = true;
             var ai = window.__vhAiName;
+            var t0 = Date.now();
+            function tick() {
+                if (go.disabled) {
+                    out.textContent = '翻译中…（' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
+                    setTimeout(tick, 500);
+                }
+            }
             function fallback(note) {
+                out.textContent = 'AI 不通（' + note + '），改用免费接口…';
                 mmTranslate(text, target, function (err2, out2) {
                     go.disabled = false;
                     if (err2) { out.textContent = '翻译失败：AI 不可用（' + note + '），免费接口也失败（' + err2.message + '）'; return; }
                     out.textContent = out2 + '\n\n［保底：MyMemory 免费接口］';
                 });
             }
-            if (ai && typeof ai.freeTranslate === 'function' && ai.configured && ai.configured()) {
-                ai.freeTranslate(text, target).then(function (r) {
+            tick();
+            if (ai && typeof ai.freeTranslateFast === 'function' && ai.configured && ai.configured()) {
+                ai.freeTranslateFast(text, target, function (partial) {
+                    out.textContent = partial;   // 边出边显示
+                }).then(function (r) {
                     go.disabled = false;
                     out.textContent = r;
                 }).catch(function (e) { fallback((e && e.message) || '未知错误'); });

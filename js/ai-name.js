@@ -372,6 +372,104 @@
         return out.map(function (x) { return String(x == null ? '' : x).trim().replace(/^["'“”]|["'“”]$/g, ''); });
     }
 
+    // ---------- 翻译缓存（同一句第二次瞬间返回）----------
+    var TR_CACHE_KEY = 'vh_tr_cache_v1';
+    function trCacheGet(text, target) {
+        try {
+            var m = JSON.parse(localStorage.getItem(TR_CACHE_KEY) || '{}');
+            var k = target + '\u0001' + text;
+            return m[k] || '';
+        } catch (e) { return ''; }
+    }
+    function trCachePut(text, target, out) {
+        try {
+            var m = JSON.parse(localStorage.getItem(TR_CACHE_KEY) || '{}');
+            var k = target + '\u0001' + text;
+            m[k] = out;
+            var keys = Object.keys(m);
+            if (keys.length > 600) keys.slice(0, keys.length - 600).forEach(function (x) { delete m[x]; });
+            localStorage.setItem(TR_CACHE_KEY, JSON.stringify(m));
+        } catch (e) {}
+    }
+
+    // ---------- 流式翻译：边出边显示，首字出来就有反馈 ----------
+    function streamChat(bodyObj, onDelta) {
+        return new Promise(function (resolve, reject) {
+            var cfg = aiCfg();
+            var u;
+            try { u = new urlMod.URL(endpoint(cfg.base)); } catch (e) { reject(e); return; }
+            var mod = (u.protocol === 'https:') ? https : http;
+            var payload = JSON.stringify(Object.assign({}, bodyObj, { stream: true }));
+            var req = mod.request({
+                protocol: u.protocol, hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
+                path: u.pathname + (u.search || ''), method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + cfg.key,
+                    'Accept': 'text/event-stream',
+                    'Content-Length': Buffer.byteLength(payload)
+                }
+            }, function (res) {
+                if (res.statusCode >= 400) {
+                    var errBuf = '';
+                    res.on('data', function (c) { errBuf += c; });
+                    res.on('end', function () { reject(new Error('HTTP ' + res.statusCode + '：' + errBuf.slice(0, 160))); });
+                    return;
+                }
+                var out = '', buf = '';
+                res.setEncoding('utf8');
+                res.on('data', function (chunk) {
+                    buf += chunk;
+                    var lines = buf.split(/\r?\n/);
+                    buf = lines.pop();
+                    lines.forEach(function (line) {
+                        line = line.trim();
+                        if (!line || line.indexOf('data:') !== 0) return;
+                        var data = line.slice(5).trim();
+                        if (data === '[DONE]') return;
+                        try {
+                            var j = JSON.parse(data);
+                            var d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+                            if (d) { out += d; if (onDelta) onDelta(out); }
+                        } catch (e) {}
+                    });
+                });
+                res.on('end', function () {
+                    var txt = String(out || '').trim().replace(/^["'“”]|["'“”]$/g, '');
+                    if (!txt) reject(new Error('AI 没返回译文'));
+                    else resolve(txt);
+                });
+            });
+            req.on('error', reject);
+            req.setTimeout(120000, function () { try { req.destroy(new Error('请求超时')); } catch (e) {} });
+            req.write(payload);
+            req.end();
+        });
+    }
+
+    // 快速翻译：缓存 → 流式 AI（边出边显示）→ 抛错交给调用方兜底
+    async function freeTranslateFast(text, targetName, onDelta) {
+        var src = String(text || '').trim();
+        if (!src) throw new Error('内容为空');
+        var hit = trCacheGet(src, targetName);
+        if (hit) { if (onDelta) onDelta(hit); return hit; }
+        var cfg = aiCfg();
+        if (!cfg.base || !cfg.key || !cfg.model) throw new Error('AI 未配置');
+        // 提示词尽量短，减少首字延迟
+        var body = {
+            model: cfg.model,
+            messages: [
+                { role: 'system', content: '翻译成' + (targetName || '简体中文') + '，只输出译文。' },
+                { role: 'user', content: src }
+            ],
+            temperature: 0,
+            max_tokens: Math.min(1200, Math.max(120, src.length * 3))
+        };
+        var out = await streamChat(body, onDelta);
+        trCachePut(src, targetName, out);
+        return out;
+    }
+
     // 通用翻译：任意语言↔任意语言（目标用中文名，如「简体中文」「英文」「日文」）
     async function freeTranslate(text, targetName) {
         var cfg = aiCfg();
@@ -400,7 +498,7 @@
     }
 
     window.__vhAiName = { configured: configured, extract: extract, translate: translate,
-                          freeTranslate: freeTranslate,
+                          freeTranslate: freeTranslate, freeTranslateFast: freeTranslateFast,
                           translateBatch: translateBatch,
                           _showNameOf: showNameOf, _mergeRoles: mergeRoles };
 })();

@@ -1294,8 +1294,10 @@
                 else showTransBubble(out2, false);
             });
         }
-        if (ai && typeof ai.freeTranslate === 'function' && ai.configured && ai.configured()) {
-            ai.freeTranslate(src, target).then(function (r) {
+        if (ai && typeof ai.freeTranslateFast === 'function' && ai.configured && ai.configured()) {
+            ai.freeTranslateFast(src, target, function (partial) {
+                showTransBubble(partial, true);   // 边出边显示
+            }).then(function (r) {
                 showTransBubble(r, false);
             }).catch(fallback);
         } else {
