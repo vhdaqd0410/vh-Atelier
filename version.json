@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.85.0",
-  "buildTime": "2026-12-15 09:54:03",
+  "version": "1.85.1",
+  "buildTime": "2026-12-15 10:18:09",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "剧本阅读器新增「提取人名条」：一键导出角色/称号表"
+  "notes": "人名条只出 CSV，默认交付到桌面短剧剧本交付/<剧名>"
 }

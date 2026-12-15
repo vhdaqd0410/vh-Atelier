@@ -60,6 +60,7 @@ def main():
     chk("调用 py/name_extract.py", "name_extract.py" in code)
     chk("结果弹窗带「打开文件位置」", "打开文件位置" in code and "explorer.exe" in code)
     chk("用当前剧本路径 docxPath", "name_extract.py', '--file', docxPath" in code or "'--file', docxPath" in code)
+    chk("默认交付到桌面「短剧剧本交付」", "短剧剧本交付" in read(py))
 
     print("\n=== B. 真实解析 ===")
     tmp = tempfile.mkdtemp(prefix="nt-test-")
@@ -87,17 +88,21 @@ def main():
         d = json.loads(line.replace("RESULT:", "")) if line.startswith("RESULT:") else {}
         chk("解析成功", bool(d.get("ok")), (r.stdout or "")[-300:] + (r.stderr or "")[-200:])
         chars = d.get("chars") or []
-        names = [c["name"] for c in chars]
+        names = [(c.get("cn") or c.get("en") or "") for c in chars]
         chk("抓到主角 何飞", "何飞" in names, names)
         chk("抓到女主 李木子", "李木子" in names, names)
         chk("过滤群像「路人」", "路人" not in names, names)
         chk("过滤动作句「何飞踩着李父的手」", all("踩着" not in n for n in names), names)
-        lmz = next((c for c in chars if c["name"] == "李木子"), None)
+        lmz = next((c for c in chars if (c.get("cn") or c.get("en")) == "李木子"), None)
         chk("字幕卡给了称号", bool(lmz and lmz.get("title") == "首席设计师"), lmz)
         chk("首见集正确", bool(lmz and lmz.get("ep") == 1), lmz)
-        chk("产出三种文件", len(d.get("files") or []) >= 2, d.get("files"))
-        chk("txt 是「姓名 称号」格式", os.path.exists(os.path.join(out, "测试剧本_人名条.txt")) and
-            "李木子 首席设计师" in read(os.path.join(out, "测试剧本_人名条.txt")))
+        files = d.get("files") or []
+        chk("只产出一个 CSV", len(files) == 1 and files[0].lower().endswith(".csv"), files)
+        if files:
+            csv_text = read(files[0])
+            chk("表头是 序号/中文名/英文名", csv_text.splitlines()[0] == "序号,中文名,英文名",
+                csv_text.splitlines()[0] if csv_text else "")
+            chk("CSV 里有何飞与李木子", "何飞" in csv_text and "李木子" in csv_text)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

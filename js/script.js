@@ -657,7 +657,7 @@
         // 提取人名条：从当前剧本里抽角色 + 称号，产出 csv/txt/xlsx
         var nameBtn = document.createElement('button');
         nameBtn.textContent = '🏷 提取人名条';
-        nameBtn.title = '从这份剧本提取角色姓名与称号，生成 csv / txt / xlsx（AE 人名条批量用）';
+        nameBtn.title = '从这份剧本提取角色，生成「序号/中文名/英文名」的 CSV，放到桌面「短剧剧本交付\\<剧名>\\」';
         nameBtn.style.cssText = 'background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
         head.appendChild(nameBtn);
         var mailBtn = document.createElement('button');
