@@ -1237,23 +1237,110 @@
         return { selected: txt, speech: speech, role: role, dlg: dlg };
     }
 
-    // 只保留一个动作：复制选中。按钮做成小圆角胶囊，紧贴选区右端。
+    // 选区气泡：翻译结果
+    var transBubbleEl = null;
+    function hideTransBubble() { if (transBubbleEl) transBubbleEl.style.display = 'none'; }
+    function showTransBubble(content, busy) {
+        var rect = null;
+        try {
+            var s = window.getSelection();
+            if (s && s.rangeCount) rect = s.getRangeAt(0).getBoundingClientRect();
+        } catch (e) {}
+        if (!transBubbleEl) {
+            transBubbleEl = document.createElement('div');
+            transBubbleEl.style.cssText = 'position:fixed;z-index:10070;background:#1d2320;border:1px solid #2f4a3a;border-radius:7px;padding:8px 10px;color:#cfe8d8;font-size:12.5px;line-height:1.7;max-width:520px;box-shadow:0 8px 24px rgba(0,0,0,.6);';
+            var txt = document.createElement('div');
+            txt.className = 'tb-text';
+            txt.style.whiteSpace = 'pre-wrap';
+            transBubbleEl.appendChild(txt);
+            var bar = document.createElement('div');
+            bar.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:6px;';
+            var cp = document.createElement('button');
+            cp.textContent = '复制译文';
+            cp.style.cssText = 'background:#243024;color:#9fe0a8;border:1px solid #34503a;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:11px;';
+            cp.addEventListener('click', function () {
+                window.__copyText && window.__copyText(transBubbleEl.getAttribute('data-text') || '');
+            });
+            var cl = document.createElement('button');
+            cl.textContent = '关闭';
+            cl.style.cssText = 'background:#2a2a2a;color:#bbb;border:1px solid #444;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:11px;';
+            cl.addEventListener('click', hideTransBubble);
+            bar.appendChild(cp);
+            bar.appendChild(cl);
+            transBubbleEl.appendChild(bar);
+            document.body.appendChild(transBubbleEl);
+        }
+        var tEl = transBubbleEl.querySelector('.tb-text');
+        if (tEl) tEl.textContent = content;
+        transBubbleEl.setAttribute('data-text', busy ? '' : content);
+        if (rect) {
+            transBubbleEl.style.left = Math.max(8, Math.min(window.innerWidth - 540, rect.left)) + 'px';
+            transBubbleEl.style.top = Math.min(window.innerHeight - 120, rect.bottom + 8) + 'px';
+        }
+        transBubbleEl.style.display = '';
+    }
+
+    function translateSelection(text) {
+        var src = String(text || '').trim();
+        if (!src) return;
+        var isCn = /[\u4e00-\u9fff]/.test(src) && !/[A-Za-z]{3,}/.test(src);
+        var target = isCn ? '英文' : '简体中文';
+        closeSelMenu();
+        showTransBubble('翻译中…', true);
+        var ai = window.__vhAiName;
+        function fallback() {
+            myMemoryTranslate(src, function (err2, out2) {
+                if (err2 || !out2) showTransBubble('翻译失败：' + ((err2 && err2.message) || '接口不可用'), false);
+                else showTransBubble(out2, false);
+            });
+        }
+        if (ai && typeof ai.freeTranslate === 'function' && ai.configured && ai.configured()) {
+            ai.freeTranslate(src, target).then(function (r) {
+                showTransBubble(r, false);
+            }).catch(fallback);
+        } else {
+            fallback();
+        }
+    }
+
+    // 只要选中了内容就给「复制 + 翻译」两个按钮（不再要求必须落在台词行）
     function buildSelMenu(info) {
         var sel = String(info.selected || '').trim();
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'scr-quickcopy';
-        btn.innerHTML = '⎘ 复制';
-        btn.title = sel.length > 30 ? ('复制：' + sel.slice(0, 30) + '…') : ('复制：' + sel);
-        // mousedown 阻止默认，避免点击时把选区清掉
-        btn.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
-        btn.addEventListener('click', function (ev) {
+        var wrap = document.createElement('div');
+        wrap.className = 'scr-selmenu';
+        wrap.style.cssText += 'display:flex;gap:6px;padding:5px 6px;min-width:0;';
+
+        function mk(label, title) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'it';
+            b.textContent = label;
+            b.title = title || label;
+            b.style.cssText = 'width:auto;white-space:nowrap;';
+            b.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+            return b;
+        }
+
+        var copyBtn = mk('⎘ 复制', sel.length > 30 ? ('复制：' + sel.slice(0, 30) + '…') : ('复制：' + sel));
+        copyBtn.style.color = '#ffd76a';
+        copyBtn.addEventListener('click', function (ev) {
             ev.preventDefault();
             ev.stopPropagation();
             window.__copyText && window.__copyText(sel);
             closeSelMenu();
         });
-        return btn;
+
+        var trBtn = mk('译 翻译', '用 AI 翻译选中内容；AI 不可用时自动换免费接口');
+        trBtn.style.color = '#7fd68b';
+        trBtn.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            translateSelection(sel);
+        });
+
+        wrap.appendChild(copyBtn);
+        wrap.appendChild(trBtn);
+        return wrap;
     }
 
     // 在选区附近显示菜单
@@ -1333,7 +1420,7 @@
             if (selMenuEl && selMenuEl.contains(e.target)) return;   // 点菜单本身不重开
             setTimeout(function () {
                 var info = currentSelectionInfo();
-                if (info && info.dlg) showSelMenu();
+                if (info) showSelMenu();
                 else closeSelMenu();
             }, 0);
         });

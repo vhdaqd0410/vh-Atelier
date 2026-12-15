@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.87.0",
-  "buildTime": "2026-12-15 11:27:44",
+  "version": "1.88.0",
+  "buildTime": "2026-12-15 11:50:26",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "剧本：进度条/自动翻前两集/AI 提取时间字幕/打开位置修复"
+  "notes": "台词识别修连续括号；选中即出复制+翻译；工具条加多语言翻译"
 }

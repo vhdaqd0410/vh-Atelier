@@ -144,8 +144,8 @@ window.addEventListener('load',function(){setTimeout(function(){
             d = json.loads(m.group(1))
             if data is None:
                 data = d
-                chk('工具条有 7 个按钮（6 功能 + 诊断）', len(d['btns']) == 7, str(len(d['btns'])))
-                for want in ['删全部关键帧', '另存分集工程', '入点', '出点', '片段→I/O', '1080×1920·25', '诊断']:
+                chk('工具条有 8 个按钮（7 功能 + 诊断）', len(d['btns']) == 8, str(len(d['btns'])))
+                for want in ['删全部关键帧', '另存分集工程', '入点', '出点', '片段→I/O', '1080×1920·25', '🌐 翻译', '诊断']:
                     chk('有按钮「%s」' % want, want in d['btns'])
                 # 以下四项依赖 QE / 实现不完整，已按收尾决定移除
                 for gone in ['删全部效果', '解除嵌套', '位置互换', '清 I/O', '删当前关键帧']:

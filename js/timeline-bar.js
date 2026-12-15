@@ -119,6 +119,128 @@
         });
     }
 
+    // ===== 多语言翻译弹窗（AI 优先，MyMemory 保底）=====
+    var LANG_CODE = {
+        '简体中文': 'zh-CN', '繁体中文': 'zh-TW', '英文': 'en', '日文': 'ja', '韩文': 'ko',
+        '西班牙语': 'es', '法语': 'fr', '德语': 'de', '俄语': 'ru', '阿拉伯语': 'ar',
+        '葡萄牙语': 'pt', '意大利语': 'it', '泰语': 'th', '越南语': 'vi'
+    };
+
+    function mmTranslate(text, targetName, cb) {
+        var tgt = LANG_CODE[targetName] || 'zh-CN';
+        var src = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en';
+        if (src === tgt) src = (tgt === 'en' ? 'zh-CN' : 'en');
+        var url = 'https://api.mymemory.translated.net/get?q=' +
+            encodeURIComponent(String(text).slice(0, 480)) + '&langpair=' + src + '|' + tgt;
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.timeout = 15000;
+        xhr.onload = function () {
+            try {
+                var j = JSON.parse(xhr.responseText);
+                var out = j && j.responseData && j.responseData.translatedText;
+                if (out) cb(null, out); else cb(new Error('免费接口无译文'));
+            } catch (e) { cb(e); }
+        };
+        xhr.onerror = function () { cb(new Error('免费接口网络错误')); };
+        xhr.ontimeout = function () { cb(new Error('免费接口超时')); };
+        xhr.send();
+    }
+
+    function openTranslator() {
+        var ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:12050;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh;';
+
+        var box = document.createElement('div');
+        box.style.cssText = 'background:#161616;border:1px solid #3a3a3a;border-radius:8px;padding:14px 16px;width:min(92vw,620px);box-sizing:border-box;color:#ddd;font-size:12.5px;';
+
+        var hd = document.createElement('div');
+        hd.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:10px;';
+        var ti = document.createElement('div');
+        ti.textContent = '🌐 多语言翻译';
+        ti.style.cssText = 'font-size:13px;color:#fff;flex:1;';
+        hd.appendChild(ti);
+
+        var sel = document.createElement('select');
+        sel.style.cssText = 'width:120px;';
+        Object.keys(LANG_CODE).forEach(function (n) {
+            var o = document.createElement('option');
+            o.value = n;
+            o.textContent = n;
+            sel.appendChild(o);
+        });
+        sel.value = '简体中文';
+        hd.appendChild(sel);
+        box.appendChild(hd);
+
+        var ta = document.createElement('textarea');
+        ta.placeholder = '粘贴或输入要翻译的内容（若时间轴/阅读器里有选中文字，会自动带过来）';
+        ta.style.cssText = 'width:100%;height:110px;resize:vertical;background:#0f0f0f;color:#ddd;border:1px solid #333;border-radius:5px;padding:8px;font-size:12.5px;line-height:1.6;box-sizing:border-box;';
+        try {
+            var s = window.getSelection && window.getSelection().toString();
+            if (s && s.trim()) ta.value = s.trim();
+        } catch (e) {}
+        box.appendChild(ta);
+
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px;margin-top:10px;';
+        var go = document.createElement('button');
+        go.textContent = '翻译';
+        go.style.cssText = 'flex:1;background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:5px;padding:6px 0;cursor:pointer;font-size:12.5px;';
+        var cp = document.createElement('button');
+        cp.textContent = '复制结果';
+        cp.style.cssText = 'background:#2a2a2a;color:#ccc;border:1px solid #444;border-radius:5px;padding:6px 14px;cursor:pointer;font-size:12.5px;';
+        var cl = document.createElement('button');
+        cl.textContent = '关闭';
+        cl.style.cssText = 'background:#3a3a3a;color:#ddd;border:1px solid #4a4a4a;border-radius:5px;padding:6px 14px;cursor:pointer;font-size:12.5px;';
+        row.appendChild(go); row.appendChild(cp); row.appendChild(cl);
+        box.appendChild(row);
+
+        var out = document.createElement('div');
+        out.style.cssText = 'margin-top:10px;min-height:54px;max-height:34vh;overflow:auto;background:#101010;border:1px solid #2a2a2a;border-radius:5px;padding:8px;white-space:pre-wrap;line-height:1.7;color:#cfe8d8;';
+        out.textContent = '（结果会显示在这里）';
+        box.appendChild(out);
+
+        var tip = document.createElement('div');
+        tip.style.cssText = 'margin-top:6px;color:#7a7a7a;font-size:11px;';
+        tip.textContent = 'AI 不可用时自动改用 MyMemory 免费接口（单次限 480 字符，质量较弱）';
+        box.appendChild(tip);
+
+        function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
+        cl.addEventListener('click', close);
+        ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+        cp.addEventListener('click', function () {
+            try { window.__copyText && window.__copyText(out.textContent || ''); } catch (e) {}
+        });
+
+        go.addEventListener('click', function () {
+            var text = String(ta.value || '').trim();
+            if (!text) { out.textContent = '先输入或选中要翻译的内容'; return; }
+            var target = sel.value;
+            out.textContent = '翻译中…';
+            go.disabled = true;
+            var ai = window.__vhAiName;
+            function fallback(note) {
+                mmTranslate(text, target, function (err2, out2) {
+                    go.disabled = false;
+                    if (err2) { out.textContent = '翻译失败：AI 不可用（' + note + '），免费接口也失败（' + err2.message + '）'; return; }
+                    out.textContent = out2 + '\n\n［保底：MyMemory 免费接口］';
+                });
+            }
+            if (ai && typeof ai.freeTranslate === 'function' && ai.configured && ai.configured()) {
+                ai.freeTranslate(text, target).then(function (r) {
+                    go.disabled = false;
+                    out.textContent = r;
+                }).catch(function (e) { fallback((e && e.message) || '未知错误'); });
+            } else {
+                fallback('AI 未配置');
+            }
+        });
+
+        ov.appendChild(box);
+        document.body.appendChild(ov);
+    }
+
     // 状态显示
     function refresh() {
         var st = document.getElementById('tlStatusText');
@@ -359,6 +481,8 @@
         bar.appendChild(sp2);
 
         // 诊断：只读探测，排查用
+        btn('tlTranslate', '🌐 翻译', '多语言互译：调用 AI，AI 不通时用免费接口保底', openTranslator);
+
         btn('tlDiag', '诊断', '只读探测：打印序列/QE/组件/关键帧的真实结构，用于排查',
             function () {
                 toast('正在诊断…');

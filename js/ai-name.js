@@ -372,7 +372,35 @@
         return out.map(function (x) { return String(x == null ? '' : x).trim().replace(/^["'“”]|["'“”]$/g, ''); });
     }
 
+    // 通用翻译：任意语言↔任意语言（目标用中文名，如「简体中文」「英文」「日文」）
+    async function freeTranslate(text, targetName) {
+        var cfg = aiCfg();
+        if (!cfg.base || !cfg.key || !cfg.model) throw new Error('AI 未配置');
+        var src = String(text || '').trim();
+        if (!src) throw new Error('内容为空');
+        var body = {
+            model: cfg.model,
+            messages: [
+                { role: 'system', content: '你是专业翻译。把用户给的文本翻译成' + (targetName || '简体中文') +
+                    '。保留原有换行；如果是台词，保持口语自然。只输出译文，不要解释、不要引号、不要标注原文。' },
+                { role: 'user', content: src }
+            ],
+            stream: false,
+            temperature: 0.2
+        };
+        var j = await postJson(endpoint(cfg.base), {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + cfg.key,
+            'Accept': 'application/json'
+        }, JSON.stringify(body), 120000);
+        var c = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        var out = String(c || '').trim().replace(/^["'“”]|["'“”]$/g, '');
+        if (!out) throw new Error('AI 没返回译文');
+        return out;
+    }
+
     window.__vhAiName = { configured: configured, extract: extract, translate: translate,
+                          freeTranslate: freeTranslate,
                           translateBatch: translateBatch,
                           _showNameOf: showNameOf, _mergeRoles: mergeRoles };
 })();
