@@ -199,7 +199,9 @@
         base = base.replace(/^\s*【[^】]*】/, '');
         base = base.replace(/^\s*\d+\s*[-_.、]\s*/, '');
         base = base.replace(/[《》]/g, '').trim();
-        base = base.replace(/[\s_\-]*(最终版|剧本原文|剧本|原文|中英双语|中英|双语|中文|英文|英|修订|修复|定稿).*$/, '');
+        // 只剥结尾的标记词，避免把名字里的「英」当成英文前缀剥掉
+        base = base.replace(/[\s_\-]*(最终版|剧本原文|剧本|原文|中英双语|中英|双语|中文|英文|修订|修复|定稿)$/, '');
+        base = base.replace(/[\s_\-]*英$/, '');
         base = base.replace(/^[\s_-]+|[\s_-]+$/g, '');
         if (weakName(base)) base = nameFromPath(file) || base;
         return base || '未命名剧本';

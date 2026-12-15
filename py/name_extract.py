@@ -306,7 +306,9 @@ def show_name_of(path):
     base = re.sub(r"^\s*【[^】]*】", "", base)
     base = re.sub(r"^\s*\d+\s*[-_.、]\s*", "", base)
     base = base.replace("《", "").replace("》", "").strip()
-    base = re.sub(r"[\s_\-]*(最终版|剧本原文|剧本|原文|中英双语|中英|双语|中文|英文|英|修订|修复|定稿).*$", "", base)
+    # 只剥结尾的标记词，别把名字里的「英」当英文后缀剥掉
+    base = re.sub(r"[\s_\-]*(最终版|剧本原文|剧本|原文|中英双语|中英|双语|中文|英文|修订|修复|定稿)$", "", base)
+    base = re.sub(r"[\s_\-]*英$", "", base)
     base = base.strip(" _-")
     if not base or base.isdigit() or len(base) < 2:
         base = name_from_path(path) or base
