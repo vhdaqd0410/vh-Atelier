@@ -171,6 +171,16 @@
         });
         sel.value = '简体中文';
         hd.appendChild(sel);
+
+        var engSel = document.createElement('select');
+        engSel.style.cssText = 'width:104px;';
+        ['本地快速', 'AI 精细'].forEach(function (n) {
+            var o = document.createElement('option');
+            o.value = n;
+            o.textContent = n;
+            engSel.appendChild(o);
+        });
+        hd.appendChild(engSel);
         box.appendChild(hd);
 
         var ta = document.createElement('textarea');
@@ -236,10 +246,15 @@
                 });
             }
             tick();
+            var forceAI = (engSel.value === 'AI 精细');
+            if (forceAI && !(ai && ai.configured && ai.configured())) {
+                out.textContent = 'AI 未配置，只能用本地快速翻译';
+                forceAI = false;
+            }
             if (ai && typeof ai.freeTranslateFast === 'function' && ai.configured && ai.configured()) {
                 ai.freeTranslateFast(text, target, function (partial) {
                     out.textContent = partial;   // 边出边显示
-                }).then(function (r) {
+                }, forceAI).then(function (r) {
                     go.disabled = false;
                     out.textContent = r;
                 }).catch(function (e) { fallback((e && e.message) || '未知错误'); });

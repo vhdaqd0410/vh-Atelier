@@ -343,6 +343,15 @@
 
     // 批量翻译：一次把多条台词发过去，省请求数（前两集几十条也不至于太慢）
     async function translateBatch(texts) {
+        var arr0 = (texts || []).map(function (x) { return String(x || ''); });
+        var local = window.__vhLocalTr;
+        if (local && typeof local.translate === 'function' && arr0.length) {
+            try {
+                var to = /[\u4e00-\u9fff]/.test(arr0.join('')) && !/[A-Za-z]{3,}/.test(arr0[0]) ? 'en' : 'zh';
+                var outL = await local.translate(arr0, to);
+                if (Array.isArray(outL) && outL.length === arr0.length) return outL;
+            } catch (e) { /* 落到 AI */ }
+        }
         var cfg = aiCfg();
         if (!cfg.base || !cfg.key || !cfg.model) throw new Error('AI 未配置');
         var arr = (texts || []).map(function (x) { return String(x || ''); });
@@ -448,11 +457,24 @@
     }
 
     // 快速翻译：缓存 → 流式 AI（边出边显示）→ 抛错交给调用方兜底
-    async function freeTranslateFast(text, targetName, onDelta) {
+    async function freeTranslateFast(text, targetName, onDelta, forceAI) {
         var src = String(text || '').trim();
         if (!src) throw new Error('内容为空');
         var hit = trCacheGet(src, targetName);
         if (hit) { if (onDelta) onDelta(hit); return hit; }
+
+        // 本地离线模型优先（中文/英文这对最常用，0.3~1.5 秒，不联网）
+        var local = forceAI ? null : window.__vhLocalTr;
+        var tn = String(targetName || '');
+        if (local && typeof local.translateOne === 'function' &&
+            (tn === '简体中文' || tn === '中文' || tn === '英文')) {
+            try {
+                var to = (tn === '英文') ? 'en' : 'zh';
+                var outL = await local.translateOne(src, to);
+                if (outL) { trCachePut(src, targetName, outL); if (onDelta) onDelta(outL); return outL; }
+            } catch (e) { /* 本地不可用 → 继续走 AI */ }
+        }
+
         var cfg = aiCfg();
         if (!cfg.base || !cfg.key || !cfg.model) throw new Error('AI 未配置');
         // 提示词尽量短，减少首字延迟

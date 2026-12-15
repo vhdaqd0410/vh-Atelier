@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.89.0",
-  "buildTime": "2026-12-15 12:10:04",
+  "version": "1.90.0",
+  "buildTime": "2026-12-15 14:58:10",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "翻译改为流式+缓存：边出边显示，重复句秒出"
+  "notes": "本地离线翻译引擎：热态 0.2~0.6 秒/句，不联网"
 }
