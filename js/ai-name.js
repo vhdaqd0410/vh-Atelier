@@ -122,22 +122,43 @@
     }
 
     var SYS = [
-        '你是短剧剧本的角色整理助手。用户会给你一段剧本原文。',
-        '任务：找出这段里出现的「有具体名字的角色」，输出 JSON 数组，元素形如 {"cn":"中文名","en":"英文名"}。',
-        '规则：',
-        '1) 只收有名字的角色；路人、宾客、司机、机长、士兵、店员、群演、众人、其他角色等泛称一律不收。',
-        '2) 中文剧本：cn 填中文名，en 留空；若原文同时给出英文名（如「艾娃 Ava」），两个都填。',
-        '3) 英文剧本：en 填英文名（保持原文写法），cn 留空；若原文给了中文译名，两个都填。',
-        '4) 不要输出解释、不要 Markdown 代码块，只输出 JSON 数组本身。',
-        '5) 数组里不要重复。'
+        '你是短剧剧本的整理助手。用户会给你一段剧本原文。请输出一个 JSON 对象：',
+        '{"roles":[{"cn":"中文名","en":"英文名"}], "subtitles":[{"text":"字幕内容","ep":集数,"scene":"场景号"}]}',
+        '',
+        '【roles：角色】',
+        '1) 只收有具体名字的角色；路人、宾客、司机、机长、士兵、店员、群演、众人、守卫、医生等泛称一律不收。',
+        '2) 中文剧本：cn 填中文名，en 留空；原文同时给出英文名（如「艾娃 Ava」）时两个都填。',
+        '3) 英文剧本：en 填英文名（保持原文写法），cn 留空；原文给了中文译名时两个都填。',
+        '4) 同一角色不要重复。',
+        '',
+        '【subtitles：时间过渡字幕】',
+        '5) 只收「独立的时间过渡/活动标题」字幕，例如：字幕：三年后 / 添加字幕：三个月后 / 字幕浮现"次日清晨" /',
+        '   中央淡出字幕：与此同时 / TITLE: THREE YEARS LATER / SUPER: NEXT MORNING / Meanwhile / The next day。',
+        '6) 不要收人物介绍字幕（人名条，如「字幕：某某，某集团总裁」）、不要收台词里的内容、不要收画面内文字（手机屏、告示牌、文件）。',
+        '7) text 保留原文（中英双语就都写进去，用 / 分隔）；ep 填所在集数（不知道就留空）；scene 填所在场景号（如 12-3，不知道就留空）。',
+        '',
+        '只输出 JSON 对象，不要解释、不要 Markdown 代码块。没有对应内容时给空数组。'
     ].join('\n');
 
-    function parseJsonArray(text) {
+    function parsePayload(text) {
         var s = String(text || '').trim();
         s = s.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+        // 先试对象
+        var oi = s.indexOf('{'), oj = s.lastIndexOf('}');
+        if (oi >= 0 && oj > oi) {
+            try {
+                var obj = JSON.parse(s.slice(oi, oj + 1));
+                if (obj && typeof obj === 'object') {
+                    return { roles: Array.isArray(obj.roles) ? obj.roles : [], subtitles: Array.isArray(obj.subtitles) ? obj.subtitles : [] };
+                }
+            } catch (e) {}
+        }
+        // 兼容只返回数组的老格式（当角色用）
         var i = s.indexOf('['), j = s.lastIndexOf(']');
-        if (i < 0 || j <= i) return null;
-        try { return JSON.parse(s.slice(i, j + 1)); } catch (e) { return null; }
+        if (i >= 0 && j > i) {
+            try { return { roles: JSON.parse(s.slice(i, j + 1)), subtitles: [] }; } catch (e) {}
+        }
+        return null;
     }
 
     async function extractOnce(text, cfg) {
@@ -156,9 +177,9 @@
             'Accept': 'application/json'
         }, JSON.stringify(body), 180000);
         var content = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-        var arr = parseJsonArray(content);
-        if (!arr) throw new Error('AI 返回不是 JSON 数组：' + String(content || '').slice(0, 120));
-        return arr;
+        var payload = parsePayload(content);
+        if (!payload) throw new Error('AI 返回不是合法 JSON：' + String(content || '').slice(0, 120));
+        return payload;
     }
 
     function mergeRoles(all) {
@@ -192,6 +213,35 @@
             if (s && !/^\d+$/.test(s) && /[\u4e00-\u9fffA-Za-z]/.test(s)) return s;
         }
         return '';
+    }
+
+    function mergeSubs(all) {
+        var seen = {}, out = [];
+        all.forEach(function (s) {
+            if (!s) return;
+            var text = String(s.text || s['字幕内容'] || '').trim();
+            if (!text) return;
+            var ep = s.ep != null ? String(s.ep) : '';
+            var key = text + '|' + ep;
+            if (seen[key]) return;
+            seen[key] = 1;
+            out.push({ text: text, ep: ep, scene: String(s.scene || '') });
+        });
+        return out;
+    }
+
+    function writeSubsCsv(subs, show, dir) {
+        try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+        var file = path.join(dir, show + '_时间字幕.csv');
+        var lines = ['序号,字幕,集数,场景'];
+        subs.forEach(function (s, i) {
+            lines.push([i + 1, s.text, s.ep, s.scene].map(function (x) {
+                var v = String(x == null ? '' : x);
+                return /[,"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+            }).join(','));
+        });
+        fs.writeFileSync(file, '\ufeff' + lines.join('\r\n'), 'utf8');
+        return file;
     }
 
     function showNameOf(file) {
@@ -243,22 +293,86 @@
             var lines = await readScriptLines(docxPath);
             if (!lines.length) throw new Error('剧本读出来是空的');
             var chunks = chunkLines(lines);
-            var all = [];
+            var allRoles = [], allSubs = [];
             for (var i = 0; i < chunks.length; i++) {
                 if (onProgress) onProgress(i, chunks.length);
-                var arr = await extractOnce(chunks[i], cfg);
-                all = all.concat(arr);
+                var payload = await extractOnce(chunks[i], cfg);
+                allRoles = allRoles.concat(payload.roles || []);
+                allSubs = allSubs.concat(payload.subtitles || []);
             }
-            var roles = mergeRoles(all);
-            if (!roles.length) throw new Error('AI 没识别出角色');
+            var roles = mergeRoles(allRoles);
+            var subs = mergeSubs(allSubs);
+            if (!roles.length && !subs.length) throw new Error('AI 没识别出角色或字幕');
             var show = showNameOf(docxPath);
             var dir = deliveryDir(show);
-            var file = writeCsv(roles, show, dir);
-            done(null, { roles: roles, outDir: dir, files: [file], count: roles.length, chunks: chunks.length, show: show });
+            var files = [];
+            if (roles.length) files.push(writeCsv(roles, show, dir));
+            if (subs.length) files.push(writeSubsCsv(subs, show, dir));
+            done(null, {
+                roles: roles, subs: subs, outDir: dir, files: files,
+                count: roles.length, subCount: subs.length, chunks: chunks.length, show: show
+            });
         } catch (e) {
             done(e);
         }
     }
 
-    window.__vhAiName = { configured: configured, extract: extract, _showNameOf: showNameOf, _mergeRoles: mergeRoles };
+    // 单句台词翻译（优先用同一个 AI；失败时调用方自己退回旧接口）
+    async function translate(text) {
+        var cfg = aiCfg();
+        if (!cfg.base || !cfg.key || !cfg.model) throw new Error('AI 未配置');
+        var body = {
+            model: cfg.model,
+            messages: [
+                { role: 'system', content: '你是短剧字幕译者。把用户给的英文台词翻成自然、口语化的简体中文。只输出译文本身，不要引号、不要解释、不要标注。' },
+                { role: 'user', content: String(text || '') }
+            ],
+            stream: false,
+            temperature: 0.3
+        };
+        var j = await postJson(endpoint(cfg.base), {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + cfg.key,
+            'Accept': 'application/json'
+        }, JSON.stringify(body), 60000);
+        var c = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        var out = String(c || '').trim().replace(/^["'“”]|["'“”]$/g, '');
+        if (!out) throw new Error('AI 没返回译文');
+        return out;
+    }
+
+    // 批量翻译：一次把多条台词发过去，省请求数（前两集几十条也不至于太慢）
+    async function translateBatch(texts) {
+        var cfg = aiCfg();
+        if (!cfg.base || !cfg.key || !cfg.model) throw new Error('AI 未配置');
+        var arr = (texts || []).map(function (x) { return String(x || ''); });
+        if (!arr.length) return [];
+        var body = {
+            model: cfg.model,
+            messages: [
+                { role: 'system', content: '你是短剧字幕译者。用户会给你一个 JSON 字符串数组，每项是一句英文台词。'
+                    + '请逐条翻成自然、口语化的简体中文，返回**同长度的 JSON 字符串数组**，顺序一致。'
+                    + '不要输出解释、不要 Markdown，只输出数组。' },
+                { role: 'user', content: JSON.stringify(arr) }
+            ],
+            stream: false,
+            temperature: 0.3
+        };
+        var j = await postJson(endpoint(cfg.base), {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + cfg.key,
+            'Accept': 'application/json'
+        }, JSON.stringify(body), 180000);
+        var c = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        var s = String(c || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+        var i = s.indexOf('['), k = s.lastIndexOf(']');
+        if (i < 0 || k <= i) throw new Error('批量翻译返回不是数组');
+        var out = JSON.parse(s.slice(i, k + 1));
+        if (!Array.isArray(out)) throw new Error('批量翻译返回不是数组');
+        return out.map(function (x) { return String(x == null ? '' : x).trim().replace(/^["'“”]|["'“”]$/g, ''); });
+    }
+
+    window.__vhAiName = { configured: configured, extract: extract, translate: translate,
+                          translateBatch: translateBatch,
+                          _showNameOf: showNameOf, _mergeRoles: mergeRoles };
 })();

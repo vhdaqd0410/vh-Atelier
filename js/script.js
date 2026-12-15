@@ -660,6 +660,23 @@
         nameBtn.title = '从这份剧本提取角色，生成「序号/中文名/英文名」的 CSV，放到桌面「短剧剧本交付\\<剧名>\\」';
         nameBtn.style.cssText = 'background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
         head.appendChild(nameBtn);
+        // 进度条：翻译/AI 提取时显示，比一行小字更容易看见
+        var progWrap = document.createElement('div');
+        progWrap.style.cssText = 'display:none;height:4px;background:#2a2a2a;margin:6px 0 0;border-radius:2px;overflow:hidden;';
+        var progFill = document.createElement('div');
+        progFill.style.cssText = 'height:100%;width:0;background:#537d96;transition:width .25s;';
+        progWrap.appendChild(progFill);
+        if (head.parentNode) head.parentNode.insertBefore(progWrap, head.nextSibling);
+        function setProg(pct, text) {
+            if (text !== undefined && transState) transState.textContent = text;
+            if (pct === null) {
+                progWrap.style.display = 'none';
+                progFill.style.width = '0';
+                return;
+            }
+            progWrap.style.display = '';
+            progFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        }
         var mailBtn = document.createElement('button');
         mailBtn.textContent = '📮';
         mailBtn.title = '设置翻译邮箱（MyMemory 提额 10 倍）';
@@ -725,6 +742,8 @@
             var _nLn = Object.keys(lineTransMap).length;
             if (_nEp || _nLn) transState.textContent = '（缓存 ' + _nEp + ' 集 / ' + _nLn + ' 句）';
         } catch (e) {}
+        // 打开剧本默认补翻前两集（有缓存就跳过，没英文台词就跳过）
+        setTimeout(function () { try { autoTranslateFirstTwo(); } catch (e) {} }, 900);
 
     // ---------- 翻译缓存持久化 ----------
     // 按剧本文件路径分文件存，避免 localStorage 5MB 限制。
@@ -819,19 +838,30 @@
             return t;
         }
         function isEnglish(s) { return /[A-Za-z]{3,}/.test(s); }
+        // 先用插件里已接入的 AI 翻（质量好、不怕限流），失败再退回 MyMemory
         function translateLine(text, cb) {
-            var U = window.__vhUtils || {};
-            var url = (U.myMemoryUrl ? U.myMemoryUrl(text) :
-                'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en%7Czh-CN');
+            var ai = window.__vhAiName;
+            if (ai && typeof ai.translate === 'function' && ai.configured && ai.configured()) {
+                ai.translate(text).then(function (zh) {
+                    cb(null, zh);
+                }).catch(function () {
+                    myMemoryTranslate(text, cb);
+                });
+                return;
+            }
+            myMemoryTranslate(text, cb);
+        }
+
+        function myMemoryTranslate(text, cb) {
+            var url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en%7Czh-CN';
             var xhr = new XMLHttpRequest();
             xhr.open('GET', url, true);
             xhr.timeout = 15000;
-            xhr.onreadystatechange = function () {
-                if (xhr.readyState !== 4) return;
+            xhr.onload = function () {
                 try {
                     var j = JSON.parse(xhr.responseText);
                     var out = j && j.responseData && j.responseData.translatedText;
-                    cb(null, out || '');
+                    if (out) cb(null, out); else cb(new Error('无译文'));
                 } catch (e) { cb(e); }
             };
             xhr.onerror = function () { cb(new Error('网络错误')); };
@@ -1411,47 +1441,129 @@
         });
 
         // 整集翻译
+        function collectTargets(ep) {
+            var targets = [];
+            epLines(ep).forEach(function (x) {
+                if (x.type !== 'dialogue') return;
+                var en = extractEnglish(x.text);
+                if (en && isEnglish(en)) targets.push(x.text);
+            });
+            return targets;
+        }
+
+        function translateEpisode(ep, onDone, label) {
+            var key = ep ? String(ep) : 'all';
+            if (transMap['__' + key]) { if (onDone) onDone(0); return; }
+            var targets = collectTargets(ep);
+            if (!targets.length) { if (onDone) onDone(0); return; }
+            translating = true;
+            transBtn.disabled = true;
+            var results = {}, okCount = 0;
+            var ai = window.__vhAiName;
+            var useAI = !!(ai && typeof ai.translateBatch === 'function' && ai.configured && ai.configured());
+
+            function finish() {
+                translating = false;
+                transBtn.disabled = false;
+                if (!okCount) {
+                    setProg(null, '翻译失败：接口没返回内容（检查「AI 助手」里的接口/密钥）');
+                    if (onDone) onDone(-1);
+                    return;
+                }
+                transMap['__' + key] = results;
+                saveTransCache();
+                if (String(curEp || 'all') === key) { curEpKey = key; render(); }
+                if (onDone) onDone(okCount);
+            }
+
+            // AI：每批 12 条，失败的那批退回逐条（MyMemory）
+            if (useAI) {
+                var BATCH = 12, idx = 0;
+                (function nextBatch() {
+                    if (idx >= targets.length) { finish(); return; }
+                    var slice = targets.slice(idx, idx + BATCH);
+                    var texts = slice.map(function (x) { return extractEnglish(x); });
+                    setProg(3 + (idx / targets.length) * 92, (label || '翻译') + ' ' + Math.min(idx + BATCH, targets.length) + '/' + targets.length);
+                    ai.translateBatch(texts).then(function (arr) {
+                        for (var k = 0; k < slice.length; k++) {
+                            var zh = arr[k] || '';
+                            results[slice[k]] = zh;
+                            if (zh) okCount++;
+                        }
+                        idx += BATCH;
+                        setTimeout(nextBatch, 120);
+                    }).catch(function () {
+                        // 批量失败：这批逐条走旧通道
+                        var k2 = 0;
+                        (function one() {
+                            if (k2 >= slice.length) { idx += BATCH; setTimeout(nextBatch, 120); return; }
+                            var line = slice[k2];
+                            k2++;
+                            translateLine(extractEnglish(line), function (err, zh) {
+                                if (!err && zh) { results[line] = zh; okCount++; } else { results[line] = ''; }
+                                setTimeout(one, 200);
+                            });
+                        })();
+                    });
+                })();
+                return;
+            }
+
+            var i2 = 0;
+            (function next() {
+                if (i2 >= targets.length) { finish(); return; }
+                var line = targets[i2];
+                i2++;
+                setProg(3 + (i2 / targets.length) * 92, (label || '翻译') + ' ' + i2 + '/' + targets.length);
+                translateLine(extractEnglish(line), function (err, zh) {
+                    if (!err && zh) { results[line] = zh; okCount++; } else { results[line] = ''; }
+                    setTimeout(next, 200);
+                });
+            })();
+        }
+
         function doTranslate() {
             if (translating) return;
             var key = curEp ? String(curEp) : 'all';
             if (transMap['__' + key]) {
                 curEpKey = key;
                 render();
-                transState.textContent = '（已翻译，读自本地缓存）';
+                setProg(null, '（已翻译，读自本地缓存）');
                 return;
             }
-            var targets = [];
-            epLines(curEp).forEach(function (x) {
-                if (x.type !== 'dialogue') return;
-                var en = extractEnglish(x.text);
-                if (en && isEnglish(en)) targets.push(x.text);
+            var n0 = collectTargets(curEp).length;
+            if (!n0) { setProg(null, '该范围没有可翻译的英文台词'); return; }
+            translateEpisode(curEp, function (n) {
+                if (n < 0) return;
+                setProg(100, '已翻译 ' + n + ' 条（已保存）');
+                setTimeout(function () { setProg(null); }, 1500);
             });
-            if (targets.length === 0) { transState.textContent = '该范围没有可翻译的英文台词'; return; }
-            translating = true;
-            transBtn.disabled = true;
-            transState.textContent = '翻译中 0/' + targets.length + '…';
-            var i = 0;
-            var results = {};
-            function next() {
-                if (i >= targets.length) {
-                    transMap['__' + key] = results;
-                    translating = false;
-                    transBtn.disabled = false;
-                    transState.textContent = '已翻译 ' + targets.length + ' 条（已保存）';
-                    curEpKey = key;
-                    saveTransCache();     // 落盘，下次打开直接可用
-                    render();
+        }
+
+        // 打开剧本时默认补翻前两集（已缓存就跳过）
+        function autoTranslateFirstTwo() {
+            var want = [];
+            [1, 2].forEach(function (ep) {
+                if (transMap['__' + ep]) return;
+                if (!epLines(ep).length) return;
+                if (!collectTargets(ep).length) return;
+                want.push(ep);
+            });
+            if (!want.length) return;
+            (function nextEp(idx) {
+                if (idx >= want.length) {
+                    setProg(100, '前两集已自动翻译');
+                    setTimeout(function () { setProg(null); }, 1600);
                     return;
                 }
-                var line = targets[i];
-                i++;
-                transState.textContent = '翻译中 ' + i + '/' + targets.length + '…';
-                translateLine(extractEnglish(line), function (err, zh) {
-                    results[line] = (err || !zh) ? '' : zh;
-                    setTimeout(next, 200);
-                });
-            }
-            next();
+                var ep = want[idx];
+                translateEpisode(ep, function (n) {
+                    if (n < 0) { setProg(null); return; }
+                    if (n === 0) { nextEp(idx + 1); return; }
+                    if (String(curEp || '') === String(ep) || (!curEp && ep === 1)) { curEpKey = String(ep); render(); }
+                    nextEp(idx + 1);
+                }, '自动翻译第 ' + ep + ' 集');
+            })(0);
         }
 
         // 清除翻译：第一下待确认，4 秒内再点才真删，避免误删
@@ -1487,6 +1599,21 @@
             clearTransCache();
         });
         // ===== 提取人名条 =====
+        function revealPath(file, dir) {
+            try {
+                if (file && fs.existsSync(file)) {
+                    child_process.exec('explorer.exe /select,"' + String(file).replace(/"/g, '') + '"');
+                    return true;
+                }
+                var d = dir || (file ? path.dirname(file) : '');
+                if (d && fs.existsSync(d)) {
+                    child_process.exec('explorer.exe "' + String(d).replace(/"/g, '') + '"');
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+
         function _tagModal(info) {
             var ov = document.createElement('div');
             ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:1300;display:flex;align-items:center;justify-content:center;';
@@ -1494,7 +1621,8 @@
             box.style.cssText = 'background:#161616;border:1px solid #3a3a3a;border-radius:8px;padding:14px 16px;width:min(90vw,520px);box-sizing:border-box;color:#ddd;font-size:12px;line-height:1.7;';
             var h = document.createElement('div');
             h.style.cssText = 'font-size:13px;color:#fff;margin-bottom:8px;';
-            h.textContent = '🏷 人名条已生成：' + info.count + ' 个角色';
+            h.textContent = '🏷 已生成：' + info.count + ' 个角色' +
+                (info.subCount ? ('  ·  ' + info.subCount + ' 条时间字幕') : '');
             box.appendChild(h);
             var list = document.createElement('div');
             list.style.cssText = 'max-height:44vh;overflow:auto;background:#101010;border:1px solid #2a2a2a;border-radius:4px;padding:8px;font-family:Consolas,monospace;font-size:11px;';
@@ -1521,11 +1649,10 @@
             openBtn.textContent = '📂 打开文件位置';
             openBtn.style.cssText = 'background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:4px;padding:5px 14px;cursor:pointer;font-size:12px;';
             openBtn.addEventListener('click', function () {
-                try {
-                    var target = (info.files && info.files[0]) || '';
-                    if (target) child_process.spawn('explorer.exe', ['/select,' + target]);
-                    else child_process.spawn('explorer.exe', [info.outDir]);
-                } catch (e) {}
+                var target = (info.files && info.files[0]) || '';
+                if (!revealPath(target, info.outDir)) {
+                    transState.textContent = '打不开位置：' + (target || info.outDir || '路径为空');
+                }
             });
             var copyBtn = document.createElement('button');
             copyBtn.textContent = '复制路径';
@@ -1575,15 +1702,17 @@
             var useAI = !!(ai && typeof ai.configured === 'function' && ai.configured());
             if (!useAI) { localExtractNameTags(); return; }
             nameBtn.disabled = true;
-            transState.textContent = 'AI 提取中…';
+            setProg(2, 'AI 读取剧本…');
             ai.extract(docxPath, function (i, n) {
-                transState.textContent = 'AI 提取中 ' + (i + 1) + '/' + n + '…';
+                setProg(5 + ((i + 1) / Math.max(1, n)) * 90, 'AI 提取中 ' + (i + 1) + '/' + n + ' 段…');
             }, function (err, res) {
                 nameBtn.disabled = false;
                 if (!err && res) {
-                    transState.textContent = '人名条：' + res.count + ' 个角色（AI）';
+                    setProg(100, '完成：' + res.count + ' 个角色' + (res.subCount ? '、' + res.subCount + ' 条时间字幕' : ''));
+                    setTimeout(function () { setProg(null); }, 1500);
                     _tagModal({
                         count: res.count,
+                        subCount: res.subCount || 0,
                         chars: (res.roles || []).map(function (r) { return { name: r.cn || r.en, en: r.en, title: '' }; }),
                         outDir: res.outDir,
                         files: res.files
@@ -1591,7 +1720,7 @@
                     return;
                 }
                 // AI 不通就退回本地规则，别让她卡在这儿
-                transState.textContent = 'AI 提取失败（' + ((err && err.message) || err) + '），改用本地解析…';
+                setProg(null, 'AI 提取失败（' + ((err && err.message) || err) + '），改用本地解析…');
                 localExtractNameTags();
             });
         }
