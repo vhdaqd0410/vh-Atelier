@@ -288,13 +288,29 @@ def parse(path):
     return keep[:40]
 
 
+def name_from_path(file_path):
+    parts = re.split(r"[\\/]", os.path.abspath(file_path))
+    for seg in reversed(parts[:-1]):
+        m = re.search(r"《([^》]+)》", seg or "")
+        if m and m.group(1).strip():
+            return m.group(1).strip()
+    for seg in reversed(parts[:-1]):
+        s = re.sub(r"^\d+[-_]?", "", seg or "").replace("《", "").replace("》", "").strip()
+        if s and not s.isdigit() and re.search(r"[\u4e00-\u9fffA-Za-z]", s):
+            return s
+    return ""
+
+
 def show_name_of(path):
     base = os.path.splitext(os.path.basename(path))[0]
     base = re.sub(r"^\s*【[^】]*】", "", base)
     base = re.sub(r"^\s*\d+\s*[-_.、]\s*", "", base)
     base = base.replace("《", "").replace("》", "").strip()
     base = re.sub(r"[\s_\-]*(最终版|剧本原文|剧本|原文|中英双语|中英|双语|中文|英文|英|修订|修复|定稿).*$", "", base)
-    return (base.strip(" _-") or "未命名剧本")
+    base = base.strip(" _-")
+    if not base or base.isdigit() or len(base) < 2:
+        base = name_from_path(path) or base
+    return base or "未命名剧本"
 
 
 def delivery_dir(showname):

@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.85.1",
-  "buildTime": "2026-12-15 10:18:09",
+  "version": "1.86.0",
+  "buildTime": "2026-12-15 10:53:31",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "人名条只出 CSV，默认交付到桌面短剧剧本交付/<剧名>"
+  "notes": "提取人名条改为 AI 优先（复用 AI 助手配置），失败自动退回本地解析"
 }

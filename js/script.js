@@ -1547,13 +1547,13 @@
             document.body.appendChild(ov);
         }
 
-        function extractNameTags() {
+        function localExtractNameTags() {
             var py = findPython();
             if (!py) { transState.textContent = '找不到 Python'; return; }
             var script = path.join(extRoot, 'py', 'name_extract.py');
             if (!fs.existsSync(script)) { transState.textContent = '缺少 py/name_extract.py'; return; }
             nameBtn.disabled = true;
-            transState.textContent = '提取人名条中…';
+            transState.textContent = '本地提取中…';
             child_process.execFile(py, [script, '--file', docxPath], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
                 function (err, stdout, stderr) {
                     nameBtn.disabled = false;
@@ -1568,6 +1568,32 @@
                     transState.textContent = '人名条：' + info.count + ' 个角色';
                     _tagModal(info);
                 });
+        }
+
+        function extractNameTags() {
+            var ai = window.__vhAiName;
+            var useAI = !!(ai && typeof ai.configured === 'function' && ai.configured());
+            if (!useAI) { localExtractNameTags(); return; }
+            nameBtn.disabled = true;
+            transState.textContent = 'AI 提取中…';
+            ai.extract(docxPath, function (i, n) {
+                transState.textContent = 'AI 提取中 ' + (i + 1) + '/' + n + '…';
+            }, function (err, res) {
+                nameBtn.disabled = false;
+                if (!err && res) {
+                    transState.textContent = '人名条：' + res.count + ' 个角色（AI）';
+                    _tagModal({
+                        count: res.count,
+                        chars: (res.roles || []).map(function (r) { return { name: r.cn || r.en, en: r.en, title: '' }; }),
+                        outDir: res.outDir,
+                        files: res.files
+                    });
+                    return;
+                }
+                // AI 不通就退回本地规则，别让她卡在这儿
+                transState.textContent = 'AI 提取失败（' + ((err && err.message) || err) + '），改用本地解析…';
+                localExtractNameTags();
+            });
         }
 
         nameBtn.addEventListener('click', extractNameTags);
