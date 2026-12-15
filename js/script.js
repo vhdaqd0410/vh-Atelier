@@ -654,6 +654,12 @@
         clearTransBtn.title = '清除这个剧本的本地翻译缓存（点两次确认）';
         clearTransBtn.style.cssText = 'background:#3a2626;color:#e08a8a;border:1px solid #5a2a2a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
         head.appendChild(clearTransBtn);
+        // 提取人名条：从当前剧本里抽角色 + 称号，产出 csv/txt/xlsx
+        var nameBtn = document.createElement('button');
+        nameBtn.textContent = '🏷 提取人名条';
+        nameBtn.title = '从这份剧本提取角色姓名与称号，生成 csv / txt / xlsx（AE 人名条批量用）';
+        nameBtn.style.cssText = 'background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
+        head.appendChild(nameBtn);
         var mailBtn = document.createElement('button');
         mailBtn.textContent = '📮';
         mailBtn.title = '设置翻译邮箱（MyMemory 提额 10 倍）';
@@ -1480,6 +1486,91 @@
             clearTransBtn.textContent = '🗑 清除翻译';
             clearTransCache();
         });
+        // ===== 提取人名条 =====
+        function _tagModal(info) {
+            var ov = document.createElement('div');
+            ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:1300;display:flex;align-items:center;justify-content:center;';
+            var box = document.createElement('div');
+            box.style.cssText = 'background:#161616;border:1px solid #3a3a3a;border-radius:8px;padding:14px 16px;width:min(90vw,520px);box-sizing:border-box;color:#ddd;font-size:12px;line-height:1.7;';
+            var h = document.createElement('div');
+            h.style.cssText = 'font-size:13px;color:#fff;margin-bottom:8px;';
+            h.textContent = '🏷 人名条已生成：' + info.count + ' 个角色';
+            box.appendChild(h);
+            var list = document.createElement('div');
+            list.style.cssText = 'max-height:44vh;overflow:auto;background:#101010;border:1px solid #2a2a2a;border-radius:4px;padding:8px;font-family:Consolas,monospace;font-size:11px;';
+            (info.chars || []).forEach(function (c) {
+                var row = document.createElement('div');
+                row.textContent = c.name + (c.en && c.en !== c.name ? '  ' + c.en : '') + (c.title ? '  ·  ' + c.title : '');
+                list.appendChild(row);
+            });
+            if ((info.chars || []).length < info.count) {
+                var more = document.createElement('div');
+                more.style.color = '#777';
+                more.textContent = '……其余 ' + (info.count - info.chars.length) + ' 个见文件';
+                list.appendChild(more);
+            }
+            box.appendChild(list);
+            var pathLine = document.createElement('div');
+            pathLine.style.cssText = 'margin-top:8px;color:#8a8a8a;word-break:break-all;';
+            pathLine.textContent = '输出目录：' + info.outDir;
+            box.appendChild(pathLine);
+
+            var foot = document.createElement('div');
+            foot.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px;';
+            var openBtn = document.createElement('button');
+            openBtn.textContent = '📂 打开文件位置';
+            openBtn.style.cssText = 'background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:4px;padding:5px 14px;cursor:pointer;font-size:12px;';
+            openBtn.addEventListener('click', function () {
+                try {
+                    var target = (info.files && info.files[0]) || '';
+                    if (target) child_process.spawn('explorer.exe', ['/select,' + target]);
+                    else child_process.spawn('explorer.exe', [info.outDir]);
+                } catch (e) {}
+            });
+            var copyBtn = document.createElement('button');
+            copyBtn.textContent = '复制路径';
+            copyBtn.style.cssText = 'background:#2a2a2a;color:#ccc;border:1px solid #444;border-radius:4px;padding:5px 12px;cursor:pointer;font-size:12px;';
+            copyBtn.addEventListener('click', function () {
+                try { window.__copyText && window.__copyText(info.outDir); } catch (e) {}
+            });
+            var closeBtn = document.createElement('button');
+            closeBtn.textContent = '关闭';
+            closeBtn.style.cssText = 'background:#3a3a3a;color:#ddd;border:1px solid #4a4a4a;border-radius:4px;padding:5px 16px;cursor:pointer;font-size:12px;';
+            function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
+            closeBtn.addEventListener('click', close);
+            ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+            foot.appendChild(openBtn);
+            foot.appendChild(copyBtn);
+            foot.appendChild(closeBtn);
+            box.appendChild(foot);
+            ov.appendChild(box);
+            document.body.appendChild(ov);
+        }
+
+        function extractNameTags() {
+            var py = findPython();
+            if (!py) { transState.textContent = '找不到 Python'; return; }
+            var script = path.join(extRoot, 'py', 'name_extract.py');
+            if (!fs.existsSync(script)) { transState.textContent = '缺少 py/name_extract.py'; return; }
+            nameBtn.disabled = true;
+            transState.textContent = '提取人名条中…';
+            child_process.execFile(py, [script, '--file', docxPath], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+                function (err, stdout, stderr) {
+                    nameBtn.disabled = false;
+                    var line = String(stdout || '').trim().split(/\r?\n/).pop() || '';
+                    var info = null;
+                    try { info = JSON.parse(line.replace(/^RESULT:/, '')); } catch (e) {}
+                    if (!info || !info.ok) {
+                        var msg = (info && info.error) || String(stderr || err || '提取失败').slice(0, 200);
+                        transState.textContent = '提取失败：' + msg;
+                        return;
+                    }
+                    transState.textContent = '人名条：' + info.count + ' 个角色';
+                    _tagModal(info);
+                });
+        }
+
+        nameBtn.addEventListener('click', extractNameTags);
         transBtn.addEventListener('click', doTranslate);
         mailBtn.addEventListener('click', function () {
             var U = window.__vhUtils || {};

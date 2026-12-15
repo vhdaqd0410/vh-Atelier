@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.84.0",
-  "buildTime": "2026-12-14 16:49:49",
+  "version": "1.85.0",
+  "buildTime": "2026-12-15 09:54:03",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "换音色接入 v2 引擎，参数全开放并逐项说明"
+  "notes": "剧本阅读器新增「提取人名条」：一键导出角色/称号表"
 }

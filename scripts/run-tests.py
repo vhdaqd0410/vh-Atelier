@@ -53,6 +53,7 @@ JOBS = [
     ("test-enhance-unique.py", "python", True, "超分结果落盘：同名文件顺延 _2/_3，绝不覆盖旧文件", None),
     ("test-enhance-preview-import.js", "node", True, "超分：结果预览 + 已下载未导入的补导入；字幕语言联动模型；扒歌红果快捷方式", None),
     ("test-voiceconv.py", "python", True, "换音色面板：接线/引擎探测（端到端需 VH_VCV_E2E=1）", None),
+    ("test-name-tags.py", "python", True, "剧本阅读器：提取人名条（按钮/弹窗/角色与称号解析）", None),
     ("test-en-shared.js", "node", True, "公共模块：序列选择 + 时间轴区间读取（两面板共用）", None),
     ("test-localsub.js", "node", True, "本地去字幕：处理完导入素材箱 + 截帧框选区域", None),
     ("test-ame-channel.js", "node", True, "AME 队列通道：选了 AME 必须真入队（防误走 PR 直渲）", None),
