@@ -1,0 +1,675 @@
+// vh-Atelier：音频工坊（audio.cpp）——独立面板，不改动现有声音板块
+// 引擎：外部 audio.cpp 发行包（audiocpp_server.exe），HTTP API 在本机端口
+// 交互沿用插件习惯：波形、时间轴抓取、拖拽进时间轴、插入时间轴
+(function () {
+    'use strict';
+
+    var fs = require('fs');
+    var path = require('path');
+    var os = require('os');
+    var http = require('http');
+    var cp = require('child_process');
+
+    var cs = (typeof CSInterface !== 'undefined') ? new CSInterface() : null;
+    var extRoot = '';
+    try { extRoot = cs ? cs.getSystemPath(SystemPath.EXTENSION) : path.resolve(__dirname, '..'); }
+    catch (e) { extRoot = path.resolve(__dirname, '..'); }
+
+    var PKG_KEY = 'vh_ac_pkg_v1';
+    var PORT = 8080;
+    var DEFAULT_PKG = 'F:\\OH-WorkSpace\\audio-v0.9.7-bin-windows-x64-cuda12.4';
+
+    var state = {
+        pkg: '', running: false, models: [], packs: [], specs: [], selectedPkg: '', selectedModel: '',
+        voiceWav: '', outWav: '', jobs: {}, speaking: false
+    };
+
+    // ---------- 小工具 ----------
+    function el(tag, css, text) {
+        var n = document.createElement(tag);
+        if (css) n.style.cssText = css;
+        if (text != null) n.textContent = text;
+        return n;
+    }
+    function card(title) {
+        var c = el('div', 'background:var(--bg-soft,#141414);border:1px solid var(--line,#2a2a2a);border-radius:8px;padding:10px 12px;margin-top:8px;');
+        if (title) {
+            var h = el('h2', 'font-size:12px;margin:0 0 8px;color:#e8ecf4;font-weight:600;', title);
+            c.appendChild(h);
+        }
+        return c;
+    }
+    function row(css) { return el('div', 'display:flex;gap:8px;align-items:center;' + (css || '')); }
+    function btn(label, css, fn) {
+        var b = el('button', 'border-radius:5px;padding:4px 10px;cursor:pointer;font-size:11.5px;border:1px solid #3a4a5a;background:#1e2a33;color:#cfe0ee;' + (css || ''), label);
+        if (fn) b.addEventListener('click', fn);
+        return b;
+    }
+    function hint(text, css) { return el('div', 'font-size:10.5px;color:#8a8a8a;line-height:1.6;margin-top:4px;' + (css || ''), text); }
+
+    function log(msg, type) {
+        try {
+            if (!window.__vhLog) return;
+            if (type === 'err') window.__vhLog.err('[audiocpp] ' + msg);
+            else if (type === 'warn') window.__vhLog.warn('[audiocpp] ' + msg);
+            else window.__vhLog.info('[audiocpp] ' + msg);
+        } catch (e) {}
+        try {
+            if (state.logBox) {
+                var line = el('div', 'color:' + (type === 'err' ? '#f2879a' : type === 'ok' ? '#78d98a' : '#9aa4b2') + ';', msg);
+                state.logBox.appendChild(line);
+                state.logBox.scrollTop = state.logBox.scrollHeight;
+            }
+        } catch (e2) {}
+    }
+
+    function api(method, pathname, body, timeoutMs) {
+        return new Promise(function (resolve, reject) {
+            var data = body == null ? null : Buffer.from(JSON.stringify(body), 'utf8');
+            var req = http.request({
+                host: '127.0.0.1', port: PORT, path: pathname, method: method,
+                headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}
+            }, function (res) {
+                var chunks = [];
+                res.on('data', function (c) { chunks.push(c); });
+                res.on('end', function () {
+                    resolve({ status: res.statusCode, buf: Buffer.concat(chunks), headers: res.headers });
+                });
+            });
+            req.on('error', reject);
+            req.setTimeout(timeoutMs || 30000, function () { try { req.destroy(new Error('请求超时')); } catch (e) {} });
+            if (data) req.write(data);
+            req.end();
+        });
+    }
+    async function apiJson(method, pathname, body, timeoutMs) {
+        var r = await api(method, pathname, body, timeoutMs);
+        var txt = r.buf.toString('utf8');
+        var j = null;
+        try { j = JSON.parse(txt); } catch (e) {}
+        if (r.status >= 400) throw new Error('HTTP ' + r.status + '：' + (txt.slice(0, 200) || ''));
+        return j;
+    }
+
+    function pkgOf() {
+        try { return state.pkg || localStorage.getItem(PKG_KEY) || DEFAULT_PKG; } catch (e) { return DEFAULT_PKG; }
+    }
+    function serverExe() { return path.join(pkgOf(), 'audiocpp_server.exe'); }
+
+    // 模型说明（中文，按 family；优劣势来自模型本身的定位）
+    var NOTES = {
+        cosyvoice3: { use: '中文/多语种零样本 TTS 与克隆', pro: '中文自然度好、跨语种、支持指令控制', con: '包体大（Q8 约 1GB+），首次加载慢' },
+        breeze_tts: { use: '中英 TTS / 克隆 / 声音设计', pro: '你已在用 Breeze，音色熟悉、有 Q4 小包', con: '多语种弱，情绪控制有限' },
+        m5_tts: { use: '轻量中英克隆（50M）', pro: '极小极快，适合批量短句', con: '相似度与表现力不如大模型' },
+        glm_tts: { use: '中英 TTS/克隆', pro: '中文表现稳', con: '生态资料少' },
+        index_tts2: { use: '中英日西阿 TTS/克隆 + 情绪控制', pro: '情感表达强', con: '显存占用偏高' },
+        fish_audio: { use: '中英 TTS/克隆（流式）', pro: '音色像、支持批量', con: '包体大' },
+        qwen3_tts: { use: '多语种 TTS/克隆/声音设计', pro: '语言多、可控性强', con: '0.6B/1.7B 体积不小' },
+        moshi: { use: '语音对话', pro: '低延迟', con: '非配音用途' },
+        seed_vc: { use: '换音色（语音转换）', pro: '你现在用的就是它；能保留语气节奏', con: '需要参考音干净；长音频慢' },
+        bs_roformer: { use: '人声/伴奏分离（含多轨）', pro: '分离质量显著好于 spleeter', con: '吃显存，处理慢' },
+        mossformer2: { use: '语音增强/分离', pro: '降噪去混响强', con: '需按场景调' },
+        whisper: { use: '语音识别（多语种）', pro: '稳、生态成熟', con: '长音频慢；标点一般' },
+        crisperwhisper: { use: '高精度逐字识别', pro: '字准、带时间戳', con: '更慢' },
+        cohere_asr2: { use: '多语种识别（14 语言）', pro: '词级时间戳、支持对齐', con: '包体大' },
+        sensevoice: { use: '中英日韩识别', pro: '快、中文好', con: '语种少' },
+        fun_asr_nano: { use: '中文识别（FunASR）', pro: '中文准、轻', con: '多语种弱' }
+    };
+    function noteOf(family) {
+        var k = String(family || '').toLowerCase();
+        for (var key in NOTES) {
+            if (k.indexOf(key) >= 0) return NOTES[key];
+        }
+        return { use: '', pro: '', con: '' };
+    }
+
+    // ---------- 引擎 ----------
+    function setEngine(text, type) {
+        if (!state.engineText) return;
+        state.engineText.textContent = text;
+        state.engineText.style.color = type === 'ok' ? '#7fd68b' : type === 'err' ? '#f2879a' : '#c8cdd6';
+        if (state.engineDot) state.engineDot.style.background = type === 'ok' ? '#78d98a' : type === 'err' ? '#f2879a' : '#8a8a8a';
+    }
+
+    async function checkHealth() {
+        try {
+            var j = await apiJson('GET', '/health', null, 1500);
+            state.running = !!(j && j.status === 'ok');
+            setEngine(state.running ? ('运行中 · ' + (j.backend || '') + ' · v' + (j.version || '') + ' · 已装模型 ' + (j.models || 0)) : '未启动', state.running ? 'ok' : '');
+            return state.running;
+        } catch (e) {
+            state.running = false;
+            setEngine('未启动（点「启动服务」）', '');
+            return false;
+        }
+    }
+
+    function startServer() {
+        var pkg = pkgOf();
+        var exe = serverExe();
+        if (!fs.existsSync(exe)) { setEngine('找不到 audiocpp_server.exe：' + exe, 'err'); return; }
+        setEngine('启动中…（首次加载 CUDA 可能要几秒）', '');
+        try {
+            var logPath = path.join(pkg, 'logs', 'pr_panel.log');
+            try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); } catch (e) {}
+            var out = fs.openSync(logPath, 'a');
+            var env = Object.assign({}, process.env, {
+                AUDIOCPP_HF_BASE_URL: 'https://hf-mirror.com',
+                HF_ENDPOINT: 'https://hf-mirror.com',
+                AUDIOCPP_HF_XET: '0'
+            });
+            var child = cp.spawn(exe, ['--ui', '--ui-management', '--backend', 'cuda', '--port', String(PORT)],
+                { cwd: pkg, env: env, detached: true, stdio: ['ignore', out, out], windowsHide: true });
+            child.unref();
+        } catch (e) {
+            setEngine('启动失败：' + e.message, 'err');
+            return;
+        }
+        var tries = 0;
+        var timer = setInterval(async function () {
+            tries++;
+            if (await checkHealth()) {
+                clearInterval(timer);
+                refreshModels();
+                refreshInstalled();
+                log('服务已就绪', 'ok');
+            } else if (tries > 40) {
+                clearInterval(timer);
+                setEngine('启动超时（看 logs/pr_panel.log）', 'err');
+            }
+        }, 500);
+    }
+
+    function stopServer() {
+        try {
+            cp.exec('taskkill /IM audiocpp_server.exe /F', function () {});
+        } catch (e) {}
+        state.running = false;
+        setEngine('已停止', '');
+    }
+
+    // ---------- 模型库 ----------
+    function loadSpecs() {
+        var dir = path.join(pkgOf(), 'model_specs');
+        var out = [];
+        try {
+            fs.readdirSync(dir).forEach(function (f) {
+                if (!/\.json$/i.test(f)) return;
+                try {
+                    var j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+                    if (j && j.family) out.push(j);
+                } catch (e) {}
+            });
+        } catch (e) {}
+        out.sort(function (a, b) { return String(a.family).localeCompare(String(b.family)); });
+        return out;
+    }
+
+    async function refreshInstalled() {
+        try {
+            var j = await apiJson('GET', '/v1/models?include_session_options=true', null, 8000);
+            state.models = (j && j.data) || [];
+        } catch (e) { state.models = []; }
+        try {
+            var s = await apiJson('GET', '/v1/ui/models/package-sizes', null, 30000);
+            state.packs = ((s && s.data) || []).filter(function (x) { return x.installed; });
+        } catch (e2) {
+            if (!state.packs.length) state.packs = [];
+        }
+    }
+
+    function specOf(family) {
+        return (state.specs || []).filter(function (s) { return s.family === family; })[0] || null;
+    }
+
+    function modelInstalled(family) {
+        return state.models.some(function (m) {
+            return String(m.id || '').toLowerCase().indexOf(String(family || '').toLowerCase()) === 0 ||
+                String(m.family || '') === family;
+        });
+    }
+
+    function renderCatalog() {
+        if (!state.catalogBox) return;
+        state.catalogBox.innerHTML = '';
+        var kw = (state.searchInput && state.searchInput.value || '').trim().toLowerCase();
+        var filter = state.filterSel ? state.filterSel.value : 'tts';
+        var list = state.specs.filter(function (s) {
+            var tasks = (s.tasks || []).join(' ');
+            if (filter === 'tts' && !/tts|clone/.test(tasks)) return false;
+            if (filter === 'vc' && !/vc/.test(tasks)) return false;
+            if (filter === 'asr' && !/asr|align/.test(tasks)) return false;
+            if (filter === 'sep' && !/sep/.test(tasks)) return false;
+            if (filter === 'music' && !/music|sfx|midi/.test(tasks)) return false;
+            if (!kw) return true;
+            var hay = (s.family + ' ' + (s.display_name || '') + ' ' + (s.description || '')).toLowerCase();
+            return hay.indexOf(kw) >= 0;
+        });
+        if (!list.length) { state.catalogBox.appendChild(hint('没有匹配的模型')); return; }
+
+        list.slice(0, 60).forEach(function (s) {
+            var c = el('div', 'border:1px solid #2a2a2a;border-radius:6px;padding:8px 9px;margin-top:6px;background:#111;');
+            var head = row('');
+            head.appendChild(el('b', 'font-size:12px;color:#dfe8f2;', s.display_name || s.family));
+            head.appendChild(el('span', 'font-size:10px;color:#8ec4e0;', (s.tasks || []).join('/')));
+            if (modelInstalled(s.family)) head.appendChild(el('span', 'font-size:10px;color:#7fd68b;margin-left:auto;', '已安装'));
+            c.appendChild(head);
+            var langs = (s.languages || []).slice(0, 8).join(',');
+            if (langs) c.appendChild(el('div', 'font-size:10px;color:#7a7a7a;margin-top:2px;', '语言：' + langs + ((s.languages || []).length > 8 ? ' …' : '')));
+
+            var note = noteOf(s.family);
+            if (note.use) c.appendChild(el('div', 'font-size:10.5px;color:#b9c6d4;margin-top:3px;', '用途：' + note.use));
+            if (note.pro) c.appendChild(el('div', 'font-size:10.5px;color:#7fd68b;margin-top:2px;', '优势：' + note.pro));
+            if (note.con) c.appendChild(el('div', 'font-size:10.5px;color:#e6c469;margin-top:2px;', '代价：' + note.con));
+
+            // 包（精度）列表
+            var packs = s.packages || [];
+            packs.forEach(function (pk) {
+                var r2 = row('margin-top:5px;');
+                r2.appendChild(el('span', 'font-size:10.5px;color:#9aa4b2;', (pk.precision || pk.format || '').toUpperCase()));
+                var st = state.jobs[pk.id];
+                var info = el('span', 'font-size:10px;color:#7a7a7a;', st ? st : '');
+                var dl = btn('下载', '', function () {
+                    installPackage(pk.id);
+                });
+                dl.style.padding = '2px 8px';
+                dl.style.fontSize = '10.5px';
+                r2.appendChild(dl);
+                r2.appendChild(info);
+                c.appendChild(r2);
+            });
+            state.catalogBox.appendChild(c);
+        });
+    }
+
+    async function installPackage(id) {
+        try {
+            await apiJson('POST', '/v1/ui/models/install', { id: id }, 15000);
+            log('开始下载：' + id, 'ok');
+            state.jobs[id] = '排队中…';
+            renderCatalog();
+            pollInstall(id);
+        } catch (e) {
+            log('下载失败：' + e.message, 'err');
+            state.jobs[id] = '失败';
+            renderCatalog();
+        }
+    }
+
+    function pollInstall(id) {
+        var timer = setInterval(async function () {
+            try {
+                var j = await apiJson('GET', '/v1/ui/models/install-status', null, 8000);
+                var item = (j && j.data || []).filter(function (x) { return x.id === id; })[0];
+                if (!item) return;
+                var MB = function (n) { return (Number(n || 0) / 1048576).toFixed(0); };
+                if (item.state === 'running' || item.state === 'queued') {
+                    state.jobs[id] = item.state + ' ' + (item.progress_percent || 0) + '%（' + MB(item.downloaded_bytes) + '/' + MB(item.total_bytes) + 'MB）';
+                } else if (item.state === 'done' || item.state === 'installed' || item.exit_code === 0) {
+                    state.jobs[id] = '已安装';
+                    clearInterval(timer);
+                    refreshInstalled();
+                    log('模型已就绪：' + id, 'ok');
+                } else {
+                    state.jobs[id] = item.state + (item.message ? '：' + item.message : '');
+                    clearInterval(timer);
+                }
+                renderCatalog();
+                renderModelPick();
+            } catch (e) {}
+        }, 1500);
+    }
+
+    // ---------- 生成 ----------
+    function renderModelPick() {
+        if (!state.modelSel) return;
+        var cur = state.modelSel.value;
+        state.modelSel.innerHTML = '';
+        var usable = (state.packs || []).filter(function (m) {
+            var spec = specOf(m.package && m.package.family);
+            var tasks = (spec && spec.tasks || []).join(' ');
+            return /tts|clone/.test(tasks) || !tasks;
+        });
+        if (!usable.length) {
+            var o = document.createElement('option');
+            o.value = '';
+            o.textContent = '还没有已安装的 TTS/克隆模型';
+            state.modelSel.appendChild(o);
+            return;
+        }
+        usable.forEach(function (m) {
+            var o = document.createElement('option');
+            o.value = m.id;
+            var fam = (m.package && m.package.family) || m.family || m.id;
+            o.textContent = fam + ' · ' + (m.id.replace(fam + '_', '') || m.id);
+            state.modelSel.appendChild(o);
+        });
+        if (cur) state.modelSel.value = cur;
+        if (!state.modelSel.value && usable.length) state.modelSel.value = usable[0].id;
+    }
+
+    function mountWave(box, file, h) {
+        if (!box) return;
+        box.innerHTML = '';
+        if (!window.vhWave || !file) return;
+        try { window.__acWave = window.vhWave.mount(box, file, { height: h || 56 }); } catch (e) {}
+    }
+
+    async function ensureLoaded(modelId) {
+        try {
+            await apiJson('POST', '/v1/models/load', { package_id: modelId }, 120000);
+            return true;
+        } catch (e) {
+            try {
+                await apiJson('POST', '/v1/models/load', { id: modelId }, 120000);
+                return true;
+            } catch (e2) {
+                log('加载模型失败：' + e2.message, 'err');
+                return false;
+            }
+        }
+    }
+
+    async function doSpeak() {
+        if (state.speaking) return;
+        var modelId = state.modelSel && state.modelSel.value;
+        var text = (state.textArea && state.textArea.value || '').trim();
+        if (!modelId) { setStatus('先下载并选择一个模型', 'err'); return; }
+        if (!text) { setStatus('先输入要合成的文本', 'err'); return; }
+        if (!(await checkHealth())) { setStatus('服务未启动', 'err'); return; }
+
+        // 先按包信息加载模型（audio.cpp 要求 id+path+family）
+        var pack = (state.packs || []).filter(function (x) { return x.id === modelId; })[0];
+        var lt = pack && pack.load_target;
+        if (lt && lt.model_path) {
+            try {
+                setStatus('加载模型…');
+                await apiJson('POST', '/v1/models/load',
+                    { id: modelId, path: lt.model_path, family: lt.family }, 300000);
+            } catch (eL) {
+                setStatus('模型加载失败：' + eL.message, 'err');
+                return;
+            }
+        }
+
+        state.speaking = true;
+        if (state.genBtn) state.genBtn.disabled = true;
+        setStatus('加载模型并合成中…');
+        var t0 = Date.now();
+        var tick = setInterval(function () { setStatus('合成中… 已用 ' + Math.round((Date.now() - t0) / 1000) + ' 秒'); }, 500);
+        try {
+            var body = {
+                model: modelId,
+                input: text,
+                response_format: 'wav',
+                options: {}
+            };
+            // 只有模型声明了 speed 才传，否则会 400
+            var fam = (pack && pack.package && pack.package.family) || '';
+            var spec = specOf(fam);
+            var reqOpts = (spec && spec.options && spec.options.request) || [];
+            var hasSpeed = reqOpts.some(function (o) { return o.name === 'speed'; });
+            if (hasSpeed && state.speedInput) body.options.speed = Number(state.speedInput.value || 1);
+            if (state.voiceWav && fs.existsSync(state.voiceWav)) {
+                body.voice_ref = state.voiceWav;
+                var rt = (state.refTextInput && state.refTextInput.value || '').trim();
+                if (rt) body.reference_text = rt;
+            }
+            var r = await api('POST', '/v1/audio/speech', body, 600000);
+            if (r.status >= 400) {
+                var msg = r.buf.toString('utf8').slice(0, 300);
+                throw new Error('HTTP ' + r.status + '：' + msg);
+            }
+            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'out');
+            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+            var out = path.join(outDir, 'ac_' + stamp + '.wav');
+            fs.writeFileSync(out, r.buf);
+            state.outWav = out;
+            mountWave(state.outWave, out, 60);
+            var rtf = r.headers['x-audiocpp-rtf'];
+            setStatus('完成：' + path.basename(out) + (rtf ? '（RTF ' + rtf + '）' : ''), 'ok');
+            log('合成完成 ' + path.basename(out) + ' 用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's', 'ok');
+        } catch (e) {
+            setStatus('合成失败：' + e.message, 'err');
+            log('合成失败：' + e.message, 'err');
+        } finally {
+            clearInterval(tick);
+            state.speaking = false;
+            if (state.genBtn) state.genBtn.disabled = false;
+        }
+    }
+
+    function setStatus(msg, type) {
+        if (!state.statusText) return;
+        state.statusText.textContent = msg;
+        state.statusText.style.color = type === 'ok' ? '#7fd68b' : type === 'err' ? '#f2879a' : '#c8cdd6';
+    }
+
+    // ---------- 时间轴：抓取参考音 / 插入 / 拖拽 ----------
+    function grabFromTimeline() {
+        cs.evalScript('vcGetSelectedClipStr()', function (r) {
+            var d = null;
+            try { d = JSON.parse(r); } catch (e) {}
+            if (!d || !d.clip) { setStatus('先在时间轴选中一个音频块', 'err'); return; }
+            var c = d.clip;
+            var ff = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
+            if (!fs.existsSync(ff)) { setStatus('FFmpeg 缺失', 'err'); return; }
+            var dur = Math.max(0.3, Math.min(30, (c.outPoint - c.inPoint)));
+            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'in');
+            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var out = path.join(outDir, 'ref_' + Date.now() + '.wav');
+            setStatus('从时间轴抓取参考音…');
+            cp.execFile(ff, ['-y', '-hide_banner', '-loglevel', 'error', '-ss', String(c.inPoint), '-t', String(dur), '-i', c.mediaPath,
+                '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'pcm_s16le', out], { timeout: 120000 }, function (err) {
+                if (err || !fs.existsSync(out)) { setStatus('抓取失败', 'err'); return; }
+                state.voiceWav = out;
+                mountWave(state.voiceWave, out, 52);
+                setStatus('参考音已就绪（' + dur.toFixed(1) + 's）', 'ok');
+            });
+        });
+    }
+
+    function pickVoiceFile() {
+        try {
+            var input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'audio/*,.wav,.mp3,.m4a,.flac';
+            input.onchange = function () {
+                if (!input.files || !input.files[0]) return;
+                state.voiceWav = input.files[0].path;
+                mountWave(state.voiceWave, state.voiceWav, 52);
+                setStatus('参考音：' + input.files[0].name, 'ok');
+            };
+            input.click();
+        } catch (e) {}
+    }
+
+    function insertToTimeline() {
+        if (!state.outWav || !fs.existsSync(state.outWav)) { setStatus('还没有合成结果', 'err'); return; }
+        cs.evalScript('vcGetAudioTracks()', function (r) {
+            var d = null;
+            try { d = JSON.parse(r); } catch (e) {}
+            var idx = 0;
+            if (d && d.tracks && d.tracks.length > 1) idx = 1;   // 默认 A2，避开对白
+            cs.evalScript('vcGetPlayerPosition()', function (r2) {
+                var sec = 0;
+                try { var p = JSON.parse(r2); if (p && typeof p.positionSec === 'number') sec = p.positionSec; } catch (e) {}
+                var payload = { wavPath: state.outWav, trackIndex: idx, positionSec: sec, colorLabel: 3 };
+                cs.evalScript('vcInsertPayload = ' + JSON.stringify(payload) + ';', function () {
+                    cs.evalScript('vcInsertToTimelineStr()', function (r3) {
+                        var ok = false;
+                        try { ok = JSON.parse(r3).ok; } catch (e) {}
+                        setStatus(ok ? ('已插入 A' + (idx + 1) + ' @ ' + sec.toFixed(2) + 's') : ('插入失败：' + r3), ok ? 'ok' : 'err');
+                    });
+                });
+            });
+        });
+    }
+
+    function makeDraggable(node, filePath) {
+        if (!node) return;
+        node.setAttribute('draggable', 'true');
+        node.addEventListener('dragstart', function (ev) {
+            try {
+                ev.dataTransfer.setData('com.adobe.cep.dnd.file.0', filePath);
+                ev.dataTransfer.setData('text/plain', filePath);
+                ev.dataTransfer.effectAllowed = 'copy';
+                ev.dataTransfer.dropEffect = 'copy';
+            } catch (e) {}
+        });
+        Array.prototype.forEach.call(node.querySelectorAll('canvas,span,svg,div'), function (c) {
+            if (/BUTTON|INPUT|SELECT/.test(c.tagName)) return;
+            c.setAttribute('draggable', 'true');
+            c.style.userSelect = 'none';
+        });
+    }
+
+    // ---------- 组装界面 ----------
+    function build() {
+        var root = document.getElementById('panel-audiocpp');
+        if (!root || root.__built) return;
+        root.__built = true;
+        root.innerHTML = '';
+        state.pkg = pkgOf();
+
+        // 引擎卡
+        var c0 = card('引擎（audio.cpp）');
+        var er = row('');
+        state.engineDot = el('span', 'width:8px;height:8px;border-radius:50%;background:#8a8a8a;flex:0 0 auto;');
+        state.engineText = el('span', 'font-size:11.5px;color:#c8cdd6;flex:1;', '未启动');
+        er.appendChild(state.engineDot);
+        er.appendChild(state.engineText);
+        er.appendChild(btn('启动服务', '', startServer));
+        er.appendChild(btn('停止', '', stopServer));
+        er.appendChild(btn('打开 WebUI', 'background:#22303a;border-color:#2f4a5d;color:#8ec4e0;', function () {
+            cp.exec('start "" "http://127.0.0.1:' + PORT + '/"');
+        }));
+        c0.appendChild(er);
+        state.pkgInput = document.createElement('input');
+        state.pkgInput.type = 'text';
+        state.pkgInput.value = state.pkg;
+        state.pkgInput.style.cssText = 'width:100%;margin-top:8px;font-size:11px;padding:4px 6px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        c0.appendChild(state.pkgInput);
+        var pr = row('margin-top:6px;');
+        pr.appendChild(btn('保存路径', '', function () {
+            state.pkg = state.pkgInput.value.trim();
+            try { localStorage.setItem(PKG_KEY, state.pkg); } catch (e) {}
+            state.specs = loadSpecs();
+            renderCatalog();
+            checkHealth();
+            setEngine('路径已保存：' + state.pkg, '');
+        }));
+        pr.appendChild(hint('目录里应有 audiocpp_server.exe 与 model_specs/', 'flex:1;margin-top:0;'));
+        c0.appendChild(pr);
+        root.appendChild(c0);
+
+        // 模型库
+        var c1 = card('模型库（按需下载）');
+        var fr = row('');
+        state.searchInput = document.createElement('input');
+        state.searchInput.placeholder = '搜模型（如 cosyvoice / whisper / roformer）';
+        state.searchInput.style.cssText = 'flex:1;font-size:11px;padding:4px 6px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        state.searchInput.addEventListener('input', renderCatalog);
+        fr.appendChild(state.searchInput);
+        state.filterSel = document.createElement('select');
+        state.filterSel.style.cssText = 'font-size:11px;padding:4px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        [['tts', 'TTS/克隆'], ['vc', '换音色'], ['asr', '识别'], ['sep', '分离'], ['music', '音乐/音效'], ['all', '全部']].forEach(function (x) {
+            var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; state.filterSel.appendChild(o);
+        });
+        state.filterSel.addEventListener('change', renderCatalog);
+        fr.appendChild(state.filterSel);
+        c1.appendChild(fr);
+        c1.appendChild(hint('下载走 audio.cpp 自带模型管理器（hf-mirror），进度在下面显示；已安装的模型会标绿。'));
+        state.catalogBox = el('div', 'max-height:300px;overflow:auto;margin-top:4px;');
+        c1.appendChild(state.catalogBox);
+        root.appendChild(c1);
+
+        // 生成
+        var c2 = card('生成（TTS / 克隆）');
+        var mr = row('');
+        state.modelSel = document.createElement('select');
+        state.modelSel.style.cssText = 'flex:1;font-size:11px;padding:4px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        mr.appendChild(state.modelSel);
+        mr.appendChild(btn('刷新', 'padding:3px 8px;', async function () {
+            await refreshInstalled();
+            renderModelPick();
+        }));
+        c2.appendChild(mr);
+
+        state.textArea = document.createElement('textarea');
+        state.textArea.placeholder = '要合成的文本（中文/英文；克隆模型会按参考音的音色念）';
+        state.textArea.style.cssText = 'width:100%;height:88px;margin-top:8px;font-size:12px;line-height:1.6;padding:6px;background:#0f0f0f;border:1px solid #333;color:#ddd;border-radius:4px;box-sizing:border-box;';
+        c2.appendChild(state.textArea);
+
+        var vr = row('margin-top:8px;');
+        vr.appendChild(btn('读取时间轴选中', '', grabFromTimeline));
+        vr.appendChild(btn('选本地文件…', '', pickVoiceFile));
+        vr.appendChild(el('span', 'flex:1;'));
+        var sp = document.createElement('input');
+        sp.type = 'number'; sp.value = '1'; sp.step = '0.05'; sp.min = '0.5'; sp.max = '2';
+        sp.style.cssText = 'width:56px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        vr.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '语速'));
+        vr.appendChild(sp);
+        state.speedInput = sp;
+        c2.appendChild(vr);
+
+        state.voiceWave = el('div', 'margin-top:6px;');
+        c2.appendChild(state.voiceWave);
+
+        state.refTextInput = document.createElement('input');
+        state.refTextInput.type = 'text';
+        state.refTextInput.placeholder = '参考音文本（可选；M5-TTS 这类克隆模型必填）';
+        state.refTextInput.style.cssText = 'width:100%;margin-top:6px;font-size:11px;padding:4px 6px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;box-sizing:border-box;';
+        c2.appendChild(state.refTextInput);
+        c2.appendChild(hint('参考音：克隆模型用；建议 5~20 秒干净人声（可从时间轴抓取，自动裁到 ≤30 秒）。参考音文本就是这段参考音「说了什么」，部分模型（如 M5-TTS）必填。'));
+
+        var gr = row('margin-top:8px;');
+        state.genBtn = btn('▶ 生成', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 16px;font-size:12px;', doSpeak);
+        gr.appendChild(state.genBtn);
+        state.statusText = el('span', 'font-size:11px;color:#c8cdd6;flex:1;', '待命');
+        gr.appendChild(state.statusText);
+        c2.appendChild(gr);
+
+        state.outWave = el('div', 'margin-top:8px;');
+        c2.appendChild(state.outWave);
+        var ir = row('margin-top:8px;');
+        ir.appendChild(btn('⬇ 插入时间轴', '', insertToTimeline));
+        ir.appendChild(btn('📥 导入素材箱', '', function () {
+            if (!state.outWav) return;
+            cs.evalScript('vcImportToBinPayload = ' + JSON.stringify([state.outWav]) + ';', function () {
+                cs.evalScript('vcImportToBinStr("音频工坊")', function (r) {
+                    var ok = false; try { ok = JSON.parse(r).ok; } catch (e) {}
+                    setStatus(ok ? '已导入素材箱「音频工坊」' : ('导入失败：' + r), ok ? 'ok' : 'err');
+                });
+            });
+        }));
+        ir.appendChild(hint('提示：结果波形也能直接拖进时间轴（和语音克隆一样）', 'flex:1;margin-top:0;'));
+        c2.appendChild(ir);
+        root.appendChild(c2);
+
+        // 日志
+        var c3 = card('运行日志');
+        state.logBox = el('div', 'max-height:120px;overflow:auto;font-family:Consolas,monospace;font-size:10.5px;line-height:1.6;');
+        c3.appendChild(state.logBox);
+        root.appendChild(c3);
+
+        state.specs = loadSpecs();
+        renderCatalog();
+        checkHealth().then(function (ok) { if (ok) { refreshInstalled().then(renderModelPick); } });
+    }
+
+    function init() {
+        build();
+        var tab = document.querySelector('[data-tab="audiocpp"]');
+        if (tab) {
+            tab.addEventListener('click', function () {
+                if (!state.specs.length) { state.specs = loadSpecs(); renderCatalog(); }
+                checkHealth();
+            });
+        }
+        window.__acOnShow = function () { build(); checkHealth(); };
+    }
+
+    init();
+})();

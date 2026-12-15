@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.90.0",
-  "buildTime": "2026-12-15 14:58:10",
+  "version": "1.91.0",
+  "buildTime": "2026-12-15 17:38:59",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "本地离线翻译引擎：热态 0.2~0.6 秒/句，不联网"
+  "notes": "新增「音频工坊」独立面板（audio.cpp）：模型按需下载 + TTS/克隆 + 时间轴联动"
 }
