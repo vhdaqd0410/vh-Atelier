@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.94.2",
-  "buildTime": "2026-12-16 12:00:35",
+  "version": "1.94.3",
+  "buildTime": "2026-12-16 12:52:46",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "创造声音：拖动即实时试听 + 参数平滑"
+  "notes": "创造声音：修复场景素材解析 + 声场文案随分类变化"
 }

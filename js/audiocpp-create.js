@@ -9,7 +9,8 @@
     // 与大羽「创造声音」一致的分类与场景
     var CATS = [
         {
-            label: '环境音', scenes: [
+            label: '环境音', axis: { fw: '远处 · 微风', fs: '远处 · 强风', nw: '近身 · 微风', ns: '近身 · 强风' }, hint: '拖动改变风力与距离',
+            scenes: [
                 { name: '风与气流', base: 'wind-soft', detail: 'wind-gust', air: 'wind-storm' },
                 { name: '城市环境', base: 'city-air', detail: 'city-people', air: 'city-traffic' },
                 { name: '雨天', base: 'rain-1', detail: 'rain-2', air: 'windowrain-1' },
@@ -20,11 +21,12 @@
                 { name: '篝火燃烧', base: 'fire-1', detail: 'fire-2', air: 'fire-1' }
             ]
         },
-        { label: '车辆', scenes: [{ name: '车辆通过', base: 'carpass-1', detail: 'motopass-1', air: 'wetpass-1' }] },
-        { label: '脚步', scenes: [{ name: '脚步', base: 'concrete-1', detail: 'gravel-1', air: 'sand15-1' }] },
-        { label: '衣物摩擦', scenes: [{ name: '衣物摩擦', base: 'cotton-1', detail: 'leather-1', air: 'nylon-1' }] },
-        { label: '门与开关', scenes: [{ name: '门与开关', base: 'door-1', detail: 'knock-1', air: 'keys-1' }] },
-        { label: '日常拟音', scenes: [
+        { label: '车辆', axis: { fw: '远处 · 缓行', fs: '远处 · 疾驰', nw: '近身 · 缓行', ns: '近身 · 呼啸' }, hint: '拖动改变车流远近与速度感', scenes: [{ name: '车辆通过', base: 'carpass-1', detail: 'motopass-1', air: 'wetpass-1' }] },
+        { label: '脚步', axis: { fw: '远处 · 轻步', fs: '远处 · 重步', nw: '近身 · 轻步', ns: '近身 · 重踏' }, hint: '拖动改变脚步远近与力度', scenes: [{ name: '脚步', base: 'concrete-1', detail: 'gravel-1', air: 'sand15-1' }] },
+        { label: '衣物摩擦', axis: { fw: '远处 · 轻擦', fs: '远处 · 用力', nw: '近身 · 轻擦', ns: '近身 · 剧烈' }, hint: '拖动改变摩擦远近与力度', scenes: [{ name: '衣物摩擦', base: 'cotton-1', detail: 'leather-1', air: 'nylon-1' }] },
+        { label: '门与开关', axis: { fw: '远处 · 轻掩', fs: '远处 · 摔门', nw: '近身 · 轻掩', ns: '近身 · 摔门' }, hint: '拖动改变开关远近与力度', scenes: [{ name: '门与开关', base: 'door-1', detail: 'knock-1', air: 'keys-1' }] },
+        { label: '日常拟音', axis: { fw: '远处 · 轻放', fs: '远处 · 重放', nw: '近身 · 轻放', ns: '近身 · 重放' }, hint: '拖动改变远近与动作幅度',
+            scenes: [
             { name: '杯碟碰撞', base: 'glass-1', detail: 'clink-1', air: 'cafe-1' },
             { name: '鼠标键盘', base: 'mouse-1', detail: 'mouse-2', air: 'cafe-2' },
             { name: '相机快门', base: 'camera-1', detail: 'camera-2', air: 'camera-3' },
@@ -32,7 +34,8 @@
             { name: '铃声', base: 'bell-1', detail: 'bell-2', air: 'cafe-1' },
             { name: '冰块', base: 'ice-1', detail: 'glass-3', air: 'cafe-2' }
         ] },
-        { label: '碰撞与转场', scenes: [
+        { label: '碰撞与转场', axis: { fw: '远处 · 轻碰', fs: '远处 · 重击', nw: '近身 · 轻碰', ns: '近身 · 重击' }, hint: '拖动改变冲击远近与强度',
+            scenes: [
             { name: '呼啸转场', base: 'whoosh-1', detail: 'whoosh-2', air: 'whoosh-3' },
             { name: '木头撞击', base: 'wood15-1', detail: 'wood15-2', air: 'wood15-3' }
         ] }
@@ -167,11 +170,19 @@
         var pad = el('div', 'position:relative;height:132px;border-radius:7px;overflow:hidden;cursor:crosshair;background:radial-gradient(120% 90% at 50% 100%,#3a2216 0%,#241a14 55%,#151a20 100%);user-select:none;');
         var glow = el('div', 'position:absolute;width:10px;height:10px;border-radius:50%;background:#e08a3a;box-shadow:0 0 10px #e08a3a;transform:translate(-50%,-50%);left:50%;top:50%;pointer-events:none;');
         pad.appendChild(glow);
-        [['left:6px;top:4px;', '远处 · 微风'], ['right:6px;top:4px;', '远处 · 强风'], ['left:6px;bottom:4px;', '近身 · 微风'], ['right:6px;bottom:4px;', '近身 · 强风']].forEach(function (p) {
-            pad.appendChild(el('span', 'position:absolute;' + p[0] + 'font-size:9.5px;color:#8a7a6a;', p[1]));
+        var axisLabels = [['left:6px;top:4px;', 'fw'], ['right:6px;top:4px;', 'fs'], ['left:6px;bottom:4px;', 'nw'], ['right:6px;bottom:4px;', 'ns']].map(function (p) {
+            var n = el('span', 'position:absolute;' + p[0] + 'font-size:9.5px;color:#8a7a6a;', '');
+            pad.appendChild(n);
+            return { node: n, key: p[1] };
         });
+        var padHint = el('div', 'font-size:9.5px;color:#8a7a6a;margin-top:4px;text-align:center;', '拖动改变环境 · 拖动即实时试听');
         padWrap.appendChild(pad);
-        padWrap.appendChild(el('div', 'font-size:9.5px;color:#8a7a6a;margin-top:4px;text-align:center;', '拖动改变环境 · 拖动即实时试听'));
+        padWrap.appendChild(padHint);
+        function applyAxisText() {
+            var ax = state.cat.axis || { fw: '远处 · 弱', fs: '远处 · 强', nw: '近身 · 弱', ns: '近身 · 强' };
+            axisLabels.forEach(function (it) { it.node.textContent = ax[it.key] || ''; });
+            padHint.textContent = (state.cat.hint || '拖动改变环境') + ' · 拖动即实时试听';
+        }
 
         function setXY(ev) {
             var r = pad.getBoundingClientRect();
@@ -187,8 +198,19 @@
         window.addEventListener('mousemove', function (e) { if (dragging) setXY(e); });
         window.addEventListener('mouseup', function () { dragging = false; });
 
+        // 关键：库里按前缀分组（rain-1/rain-2 → rain），场景里写的是具体文件名或前缀
+        function groupFiles(key) {
+            if (!key) return [];
+            var arr = lib.map[key];
+            if (arr && arr.length) return arr;
+            var m = String(key).match(/^(.*?)-\d+$/);
+            if (m && lib.map[m[1]]) return lib.map[m[1]];
+            if (lib.map[key + '-1']) return lib.map[key + '-1'];
+            return [];
+        }
+
         function pickFile(keyKey, idx) {
-            var arr = lib.map[keyKey] || [];
+            var arr = groupFiles(keyKey);
             if (!arr.length) return '';
             return arr[idx % arr.length];
         }
@@ -208,7 +230,7 @@
             CATS.forEach(function (c) {
                 var b = el('button', 'font-size:10.5px;padding:3px 8px;border-radius:4px;border:1px solid #2a313d;background:#12161d;color:#9fb0c8;cursor:pointer;', c.label);
                 if (c === state.cat) { b.style.background = '#2a2018'; b.style.color = '#e0b070'; }
-                b.onclick = function () { state.cat = c; renderCats(); renderList(); };
+                b.onclick = function () { state.cat = c; renderCats(); renderList(); applyAxisText(); };
                 chipRow.appendChild(b);
             });
         }
@@ -236,7 +258,7 @@
             vol.oninput = function () { state.vol[key] = Number(vol.value) / 100; applyLive(); };
             var sw = el('button', 'font-size:9.5px;padding:2px 6px;border-radius:4px;border:1px solid #2a313d;background:#12161d;color:#9fb0c8;cursor:pointer;', '换');
             sw.onclick = function () {
-                var arr = lib.map[(state.scene || {})[key]] || [];
+                var arr = groupFiles((state.scene || {})[key]);
                 if (!arr.length) return;
                 var cur = arr.indexOf(state.files[key]);
                 state.files[key] = arr[(cur + 1) % arr.length];
@@ -444,7 +466,7 @@
         btnPlay.onclick = function () { togglePlay(); };
         btnRec.onclick = function () { rec ? stopRec() : startRec(); };
 
-        renderCats(); renderList(); applyScene(CATS[0].scenes[0]); renderHist();
+        renderCats(); renderList(); applyAxisText(); applyScene(CATS[0].scenes[0]); renderHist();
 
         return {
             destroy: function () {

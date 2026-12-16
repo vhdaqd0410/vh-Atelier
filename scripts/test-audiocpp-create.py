@@ -84,6 +84,16 @@ window.addEventListener('load', function () {
       fire('mousedown', r.left + r.width * 0.3, r.top + r.height * 0.7);
       fire('mousemove', r.left + r.width * 0.75, r.top + r.height * 0.25);
       fire('mouseup', r.left + r.width * 0.75, r.top + r.height * 0.25);
+      // 点「雨天」场景，验证素材能解析出来（不是空）
+      var nodes = host.querySelectorAll('div');
+      var rain = Array.prototype.filter.call(nodes, function (d) { return d.textContent === '雨天'; })[0];
+      if (rain) rain.click();
+      out.afterRain = host.textContent.indexOf('rain-1.wav') >= 0;
+      out.emptyLayer = host.textContent.indexOf('（无）') >= 0;
+      // 切到「车辆」，验证二维轴文案跟着变
+      var car = Array.prototype.filter.call(host.querySelectorAll('button'), function (b) { return b.textContent === '车辆'; })[0];
+      if (car) car.click();
+      out.carAxis = host.textContent.indexOf('疾驰') >= 0;
     } catch (e) { out.fatal = e.message; }
     setTimeout(function () {
       out.liveText = document.getElementById('host').textContent.indexOf('实时试听') >= 0;
@@ -120,6 +130,9 @@ if not (d.get('detailWeak', {}).get('gain', 1) < d.get('detailStrong', {}).get('
 if not d.get('pad'): fails.append('缺少二维声场区')
 txt = d.get('text') or ''
 if not d.get('liveText'): fails.append('拖动后没有进入实时试听状态')
+if not d.get('afterRain'): fails.append('雨天场景没解析到素材（rain-1.wav 未出现）')
+if d.get('emptyLayer'): fails.append('有声音层显示「（无）」')
+if not d.get('carAxis'): fails.append('切到「车辆」后二维轴文案没变（应为疾驰/缓行）')
 for need in ('环境音', '风与气流', '雨天', '篝火燃烧', '主体', '细节', '氛围'):
     if need not in txt: fails.append('缺少「%s」' % need)
 print('near/far cutoff:', round(near.get('cutoff') or 0), round(far.get('cutoff') or 0))
