@@ -74,9 +74,22 @@ window.addEventListener('load', function () {
       out.text = host.textContent.slice(0, 600);
       out.pad = !!host.querySelector('div[style*="crosshair"]');
       out.buttons = host.querySelectorAll('button').length;
+      // 模拟在声场上按下并拖动，验证「拖动即实时试听」
+      var pad = host.querySelector('div[style*="crosshair"]');
+      var r = pad.getBoundingClientRect();
+      function fire(type, x, y) {
+        var ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+        (type === 'mousedown' ? pad : window).dispatchEvent(ev);
+      }
+      fire('mousedown', r.left + r.width * 0.3, r.top + r.height * 0.7);
+      fire('mousemove', r.left + r.width * 0.75, r.top + r.height * 0.25);
+      fire('mouseup', r.left + r.width * 0.75, r.top + r.height * 0.25);
     } catch (e) { out.fatal = e.message; }
-    var pre = document.createElement('pre'); pre.id = '__probe';
-    pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+    setTimeout(function () {
+      out.liveText = document.getElementById('host').textContent.indexOf('实时试听') >= 0;
+      var pre = document.createElement('pre'); pre.id = '__probe';
+      pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+    }, 700);
   }, 300);
 });
 </script></body></html>'''
@@ -106,6 +119,7 @@ if not (weak.get('gain', 0) < strong.get('gain', 1)): fails.append('强度越高
 if not (d.get('detailWeak', {}).get('gain', 1) < d.get('detailStrong', {}).get('gain', 0)): fails.append('细节层应随强度渐入')
 if not d.get('pad'): fails.append('缺少二维声场区')
 txt = d.get('text') or ''
+if not d.get('liveText'): fails.append('拖动后没有进入实时试听状态')
 for need in ('环境音', '风与气流', '雨天', '篝火燃烧', '主体', '细节', '氛围'):
     if need not in txt: fails.append('缺少「%s」' % need)
 print('near/far cutoff:', round(near.get('cutoff') or 0), round(far.get('cutoff') or 0))

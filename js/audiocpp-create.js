@@ -171,7 +171,7 @@
             pad.appendChild(el('span', 'position:absolute;' + p[0] + 'font-size:9.5px;color:#8a7a6a;', p[1]));
         });
         padWrap.appendChild(pad);
-        padWrap.appendChild(el('div', 'font-size:9.5px;color:#8a7a6a;margin-top:4px;text-align:center;', '拖动改变环境'));
+        padWrap.appendChild(el('div', 'font-size:9.5px;color:#8a7a6a;margin-top:4px;text-align:center;', '拖动改变环境 · 拖动即实时试听'));
 
         function setXY(ev) {
             var r = pad.getBoundingClientRect();
@@ -179,6 +179,7 @@
             state.y = Math.max(0, Math.min(1, 1 - (ev.clientY - r.top) / r.height));
             glow.style.left = (state.x * 100) + '%';
             glow.style.top = ((1 - state.y) * 100) + '%';
+            autoPreview();
             applyLive();
         }
         var dragging = false;
@@ -198,7 +199,8 @@
             state.files.detail = pickFile(sc.detail, 0);
             state.files.air = pickFile(sc.air, 0);
             renderRecipe();
-            if (state.playing) { stopAll(); togglePlay(); }
+            if (playing) { stopAll(); togglePlay(true); }
+            else if (previewOn) { clearTimeout(previewTimer); previewTimer = setTimeout(function () { togglePlay(true); }, 80); }
         }
 
         function renderCats() {
@@ -287,12 +289,25 @@
         }
         function applyLive() {
             if (!built) return;
+            var a = ensureAC();
+            var now = a.currentTime;
             ['base', 'detail', 'air'].forEach(function (k) {
                 var p = mapParams(state.x, state.y, k);
-                if (nodes.gain[k]) nodes.gain[k].gain.value = p.gain * state.vol[k];
-                if (nodes.filt[k]) nodes.filt[k].frequency.value = p.cutoff;
-                if (nodes.wet[k]) nodes.wet[k].gain.value = p.wet;
+                if (nodes.gain[k]) nodes.gain[k].gain.setTargetAtTime(Math.max(0.0001, p.gain * state.vol[k]), now, 0.04);
+                if (nodes.filt[k]) nodes.filt[k].frequency.setTargetAtTime(p.cutoff, now, 0.04);
+                if (nodes.wet[k]) nodes.wet[k].gain.setTargetAtTime(p.wet, now, 0.06);
             });
+        }
+
+        // 拖动即听：第一次拖动后自动开始预览，无需先点试听
+        var previewOn = false, previewTimer = null;
+        function autoPreview() {
+            if (previewOn || playing) return;
+            previewOn = true;
+            clearTimeout(previewTimer);
+            previewTimer = setTimeout(function () {
+                if (!playing && state.files.base) togglePlay(true);
+            }, 120);
         }
         function startSource(k) {
             var f = state.files[k];
@@ -313,14 +328,16 @@
                 if (nodes.src[k]) { try { nodes.src[k].stop(); } catch (e) {} nodes.src[k] = null; }
             });
             playing = false; btnPlay.textContent = '▶ 试听';
+            previewOn = false;
         }
-        async function togglePlay() {
+        async function togglePlay(silent) {
             if (playing) { stopAll(); stat.textContent = ''; return; }
             if (!state.files.base) { stat.textContent = '先选一个场景'; return; }
             buildLive();
             await ensureAC().resume();
             await startSource('base'); await startSource('detail'); await startSource('air');
-            playing = true; btnPlay.textContent = '■ 停止'; stat.textContent = '试听中';
+            playing = true; btnPlay.textContent = '■ 停止';
+            stat.textContent = silent ? '实时试听中：拖动声场听变化' : '试听中';
             applyLive();
         }
 
