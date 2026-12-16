@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.93.0",
-  "buildTime": "2026-12-16 11:13:26",
+  "version": "1.94.0",
+  "buildTime": "2026-12-16 11:17:33",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "音频工坊：生成音效（Stable Audio）+ 生成音乐（ACE-Step）"
+  "notes": "音频工坊：创造声音（二维声场+配方+60秒录制）"
 }

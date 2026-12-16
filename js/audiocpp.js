@@ -968,6 +968,35 @@
         return c;
     }
 
+    // ---------- 创造声音（二维声场 + 配方 + 录制） ----------
+    function buildCreateCard() {
+        var c = card('⑤ 创造声音（二维声场 · 分层配方 · 录制）');
+        c.appendChild(hint('从左栏选素材 → 拖二维声场（左右=远近，上下=强弱）→ 试听 → 录最多 60 秒，导出即成品。素材来自你的音效库索引。'));
+        var box = el('div', 'margin-top:6px;');
+        c.appendChild(box);
+        var stateC = { mounted: null };
+        var b = btn('打开创造声音', 'background:#1e2a3a;border-color:#2a3a5d;color:#8ec4e0;padding:6px 14px;font-size:12px;', function () {
+            if (!window.__acCreate) { box.appendChild(hint('模块未加载：js/audiocpp-create.js 缺失', 'color:#f2879a;')); return; }
+            if (stateC.mounted) return;
+            try {
+                stateC.mounted = window.__acCreate.mount(box, {
+                    collectDir: path.join(extRoot, 'collect'),
+                    outDir: path.join(extRoot, 'collect', 'audiocpp', 'creations'),
+                    log: log,
+                    insert: function (f) {
+                        refreshPlayhead();
+                        setTimeout(function () { insertAudioFile(f, 2, state.playheadSec || 0); }, 150);
+                    }
+                });
+                b.style.display = 'none';
+            } catch (e) {
+                box.appendChild(hint('打开失败：' + e.message, 'color:#f2879a;'));
+            }
+        });
+        c.appendChild(b);
+        return c;
+    }
+
     // ---------- 生成 ----------
     function renderModelPick() {
         if (!state.modelSel) return;
@@ -1220,6 +1249,9 @@
 
         // ④ 生成音乐
         root.appendChild(buildMusicCard());
+
+        // ⑤ 创造声音
+        root.appendChild(buildCreateCard());
 
         // 模型库（折叠）
         var _f1 = fold('模型库', false, '按需下载 · 已装模型会在列表里标绿');
