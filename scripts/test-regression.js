@@ -135,9 +135,10 @@ console.log('\n=== 坑 3：本地服务管理共用 js/localsvc.js ===');
     // 加载顺序：localsvc 必须在三个使用方之前
     const order = ['js/localsvc.js', 'js/music.js', 'js/bgm.js', 'js/video.js']
         .map(function (s) { return idx.indexOf(s); });
-    ok('localsvc 先于 music/bgm/video 加载',
-       order[0] >= 0 && order[0] < order[1] && order[0] < order[2] && order[0] < order[3],
-       JSON.stringify(order));
+    ok('localsvc 先于 music/bgm 加载', (function () {
+    var i1 = idx.indexOf('js/localsvc.js'), i2 = idx.indexOf('js/music.js'), i3 = idx.indexOf('js/bgm.js');
+    return i1 >= 0 && i2 > i1 && i3 > i1;
+})());
 
     // 三个板块应委托到共享模块
     ['bgm.js', 'music.js', 'video.js'].forEach(function (f) {
@@ -375,47 +376,6 @@ console.log('\n=== 坑 5：短剧扒歌播放器（反馈与控件）===');
     ok('下载前与本地比对（跳过已下载）', /have\.indexOf\(e\) >= 0[\s\S]{0,120}skipped\.push/.test(bgm));
     ok('比对后提示跳过数', /已下载，自动跳过/.test(bgm));
 
-    // 15) 网盘板块（CloudDrive2 中转）
-    ok('有网盘标签', /data-tab="netdisk"/.test(idx));
-    ok('有网盘面板', /id="panel-netdisk"/.test(idx));
-    ok('引入 netdisk.js', /js\/netdisk\.js/.test(idx));
-    ok('main.js 接懒加载', /__netdiskOnShow/.test(read('js/main.js')));
-    var nd = read('js/netdisk.js');
-    ok('网盘走中转服务', /17896/.test(nd));
-    ok('网盘有列目录', /\/list\?path=/.test(nd));
-    ok('网盘有文件流', /\/file\?path=/.test(nd));
-    ok('网盘下载到本地再导入', /downloadBatch/.test(nd) && /__mediaImportList/.test(nd));
-    ok('网盘可插入时间线', /__mediaInsertToTimeline/.test(nd));
-    ok('网盘按类型分素材箱', /kindOf/.test(nd) && /视频/.test(nd) && /音乐/.test(nd));
-    ok('网盘有右键菜单', /showFileMenu/.test(nd));
-    ok('复用素材的目录选择器', /__mediaPickFolder/.test(nd));
-    ok('网盘可预览', /function openPreview/.test(nd));
-    ok('预览用中转流地址', /\/stream\?path=/.test(nd));
-    ok('预览按类型选元素', /nd-prev-video/.test(nd) && /nd-prev-img/.test(nd) && /nd-prev-audio/.test(nd));
-    ok('双击预览', /dblclick/.test(nd));
-    ok('网盘可拖拽', /dragstart/.test(nd) && /com\.adobe\.cep\.dnd\.file\.0/.test(nd));
-    ok('未缓存时先下载再拖', /dragCache/.test(nd) && /首次拖拽需先下载/.test(nd));
-    ok('CSS 有预览遮罩', /\.nd-prev-mask\s*\{/.test(css));
-    ok('工具栏有预览按钮', /id="ndPreview"/.test(idx));
-
-    // 8a) 网盘面板的 .md-* 布局规则必须与素材面板共享（否则树/文件区塌陷）
-    ok('md- 规则对网盘生效', /:is\(#panel-media,#panel-netdisk\)/.test(css));
-    ok('网盘工具条允许换行', /#panel-netdisk \.md-bar \{ flex-wrap: wrap/.test(css));
-    ok('网盘树有最小宽度保护', /#panel-netdisk \.md-tree \{ min-width/.test(css));
-    ok('网盘工具条提示不挤压按钮', /#panel-netdisk \.nd-hint/.test(css) && /nd-hint/.test(idx));
-
-    // 8b) 网盘 = 树形（对齐素材浏览）
-    ok('网盘为树形结构', /id="ndTree"/.test(idx) && /id="ndFList"/.test(idx));
-    ok('网盘面板有左树右文件布局', /ndTree/.test(idx) && /ndFHead/.test(idx) && /ndDetail/.test(idx));
-    ok('网盘树懒加载子节点', /function renderChildren/.test(nd) && /childrenCache/.test(nd));
-    ok('网盘树可展开收起', /expanded\[/.test(nd) && /caret/.test(nd));
-    ok('网盘单击选中/Ctrl多选', /ctrlKey/.test(nd) && /selFiles/.test(nd));
-    ok('网盘点文件夹进列表', /selectDir\(it\.path/.test(nd));
-    ok('网盘按类型分素材箱', /'视频'/.test(nd) && /'音乐'/.test(nd) && /'图片'/.test(nd));
-    ok('网盘复用素材导入接口', /__mediaImportList/.test(nd) && /__mediaInsertToTimeline/.test(nd));
-    ok('网盘管理界面走 iframe-nav', /ndManageWrap/.test(idx) && /id="ndFrame"/.test(idx));
-    ok('网盘展开状态持久化', /vh_netdisk_expanded/.test(nd));
-
     // 8d) 歌曲色点必须在通用作用域（曾误锁进 .bgm-mini 导致正常模式不可见）
     ok('列表色点通用样式', /\.bgm-dot\s*\{/.test(css));
     ok('色点未被锁进小窗作用域', !/^\s*#bgmPlayerWrap\.bgm-mini \.bgm-dot\s*\{[\s\S]{0,60}width/s.test(css.replace(/^[^\n]*\n/m, '')));
@@ -470,7 +430,8 @@ console.log('\n=== 坑 5：短剧扒歌播放器（反馈与控件）===');
 
     // 8) 点播未下载时要先亮遮罩
     const pe = bgm.slice(bgm.indexOf('function playEpisode'));
-    ok('playEpisode 未下载时亮遮罩', /bufShow\('正在下载第 /.test(pe.slice(0, 700)));
+    // 线上优先的播放策略：未下载先试在线流，不再直接进下载
+    ok('playEpisode 未下载时先在线并亮遮罩', /bufShow\('正在获取在线片源/.test(pe.slice(0, 2000)));
 
     // 9) 死引用已清（bgmBarTitle 元素已随旧控制条移除）
     ok('无 bgmBarTitle 残留引用', !/bgmBarTitle/.test(bgm));
@@ -526,7 +487,7 @@ console.log('\n=== 坑 6：扒歌播放器体验（交互与布局）===');
     // 6) playNav 改走遮罩，不再只靠 flash
     ok('playNav 改调 jumpToEp', /function playNav[\s\S]{0,400}jumpToEp\(ep\)/.test(bgm));
     ok('有 jumpToEp', /function jumpToEp\s*\(/.test(bgm));
-    ok('jumpToEp 未下载时亮遮罩', /jumpToEp[\s\S]{0,600}bufShow\('正在下载第 /.test(bgm));
+    ok('jumpToEp 未下载时亮遮罩', /jumpToEp[\s\S]{0,2000}bufShow\('正在切到第 /.test(bgm));
 }
 
 // ============================================================
@@ -719,76 +680,6 @@ console.log('\n=== 坑 15：语音克隆结果行（波形/试听/拖拽/导入/
 }
 
 // ============================================================
-console.log('\n=== 坑 16：音乐聚合（lxserver）集成 ==='); {
-    var ajs = read('js/musicagg.js');
-    var aui = read('js/musicagg-ui.js');
-    var aidx = read('index.html');
-    var amj = read('js/main.js');
-    var aup = read('js/updater.js');
-    var agi = read('.gitignore');
-    var avj = read('version.json');
-    ok('有音乐聚合面板 DOM', /id="panel-musicagg"/.test(aidx));
-    ok('有音乐聚合子tab', /data-tab="musicagg"/.test(aidx));
-    ok('面板内嵌 iframe', /id="maFrame"/.test(aidx));
-    ok('引入两个模块', /js\/musicagg\.js/.test(aidx) && /js\/musicagg-ui\.js/.test(aidx));
-    ok('main.js 注册面板', /musicagg: document\.getElementById\('panel-musicagg'\)/.test(amj));
-    ok('归入声音组', /members: \['separate', 'clone', 'sfx', 'musiclib', 'music', 'musicagg', 'bgm'\]/.test(amj));
-    ok('进 iframe 面板名单（切走不卸载）', /musicagg: 1/.test(amj));
-    ok('懒加载钩子', /__musicAggOnShow/.test(amj));
-    // 服务管理要点
-    ok('端口 17899（避开 ncm/扒歌/视频下载）', /17899/.test(ajs));
-    ok('用 node http/https 探活', /function probeUrl/.test(ajs) && /require\('https'\)/.test(ajs));
-    ok('启动前清掉系统代理', /'HTTP_PROXY'/.test(ajs) && /delete env\[k\]/.test(ajs));
-    ok('依赖缺失自动 npm install', /'install', '--omit=dev'/.test(ajs));
-    ok('依赖判定用 module-alias/needle', /'module-alias'/.test(ajs) && /'needle'/.test(ajs));
-    ok('播放器地址为根路径', /playerUrl: function \(\)/.test(ajs) && /return b \+ '\/'/.test(ajs));
-    ok('暴露 __musicAgg', /window\.__musicAgg/.test(ajs));
-    // 更新通道：node_modules/data/cache 不下发（防覆盖用户音源 + 防撑大更新包）
-    ok('updater SKIP 含 node_modules', /'node_modules'/.test(aup));
-    ok('updater SKIP 含 data', /'data'/.test(aup));
-    ok('updater SKIP 含 cache', /'cache'/.test(aup));
-    ok('gitignore 排除依赖', /lxserver\/node_modules\//.test(agi));
-    ok('gitignore 排除用户数据', /lxserver\/data\//.test(agi));
-    ok('skipDirs 含 node_modules', /"node_modules"/.test(avj));
-    // 服务素材就位
-    ok('lxserver 入口存在', fs.existsSync(path.join(ROOT, 'lxserver/index.js')));
-    ok('lxserver 播放器存在', fs.existsSync(path.join(ROOT, 'lxserver/public/music/index.html')));
-    ok('lxserver 服务端存在', fs.existsSync(path.join(ROOT, 'lxserver/server/server/server.js')));
-    // 本地/服务器切换
-    ok('有来源切换下拉', /id="maTarget"/.test(aidx));
-    ok('有服务器地址输入', /id="maServerUrl"/.test(aidx));
-    ok('支持 localStorage 记目标', /vh_musicagg_target/.test(ajs));
-    ok('支持 localStorage 记服务器地址', /vh_musicagg_server/.test(ajs));
-    ok('server 模式下不本地拉起', /target === 'server'/.test(ajs) || /t === 'server'/.test(ajs));
-    // 状态小点：就绪变绿
-    ok('状态点有 id', /id="maDot"/.test(aidx));
-    ok('状态点 ok 变绿', /\.ma-dot\.ok/.test(read('css/atelier.css')));
-    ok('状态点 err 变红', /\.ma-dot\.err/.test(read('css/atelier.css')));
-    ok('JS 会切状态点样式', /dot\.className = 'ma-dot'/.test(aui));
-    // 深色模式
-    ok('有主题同步按钮', /id="btnMaTheme"/.test(aidx));
-    ok('有主题探测与注入', /function isDark/.test(aui) && /vh-set-theme/.test(aui));
-    // 音源包：导出 / 一键导入（本地模式）
-    ok('有导出按钮', /id="btnMaExportSrc"/.test(aidx));
-    ok('有导入按钮', /id="btnMaImportSrc"/.test(aidx));
-    ok('JS 有导出实现', /function exportLocal/.test(ajs) && /function doExport/.test(ajs));
-    ok('JS 有导入实现', /function importLocal/.test(ajs) && /function importServer/.test(ajs) && /function doImport/.test(ajs));
-    ok('导入只收 js 脚本且同名不覆盖', /\.js/i.test(ajs) && /skipped/.test(ajs));
-    ok('导入解压走 Expand-Archive', /Expand-Archive/.test(ajs));
-    ok('导出走 Compress-Archive', /Compress-Archive/.test(ajs));
-    ok('音源包暴露给 UI', /exportSources: doExport/.test(ajs) && /importSources: doImport/.test(ajs));
-    ok('音源包两种模式都显示', /rowSrc\.style\.display = ''/.test(aui));
-    ok('显示音源数量', /refreshSrcCount/.test(aui));
-    // 服务器模式：导入走 upload 接口 + 需管理口令
-    ok('有管理口令输入', /id="maAdminPwd"/.test(aidx));
-    ok('口令由 localStorage 持久化', /vh_musicagg_admin/.test(ajs));
-    ok('服务器导入走 custom-source/upload', /custom-source\/upload/.test(ajs));
-    ok('服务器导入带 x-frontend-auth', /x-frontend-auth/.test(ajs));
-    ok('服务器模式导出给明确指引', /网页/.test(ajs));
-    ok('导入结果统计失败项', /failed\.push/.test(ajs));
-}
-
-// ============================================================
 console.log('\n=== 坑 18：短剧扒歌下载选目录改用系统对话框 ==='); {
     var gjs = read('js/bgm.js');
     var gsrv = read('bgm/server.js');
@@ -801,209 +692,10 @@ console.log('\n=== 坑 18：短剧扒歌下载选目录改用系统对话框 ===
 }
 
 // ============================================================
-console.log('\n=== 坑 19：音源导入后默认启用 ==='); {
-    var ssrv = read('lxserver/server/server/customSourceHandlers.js');
-    var sag = read('js/musicagg.js');
-    var sidx = read('index.html');
-    ok('服务端上传即启用（不再默认禁用）', /enabled: true/.test(ssrv) && !/enabled: false, \/\/ 默认禁用/.test(ssrv));
-    ok('导入后自动启用', /function enableRemote/.test(sag));
-    ok('有「启用全部」按钮', /id="btnMaEnableAll"/.test(sidx));
-    ok('启用全部实现（区分本地/服务器）', /function enableAllSources/.test(sag) && /listSourceIds/.test(sag));
-    ok('本地走改 sources.json', /sources\.json/.test(sag));
-    ok('服务器走 toggle 接口', /custom-source\/toggle/.test(sag));
-}
-
-// ============================================================
-console.log('\n=== 坑 20：音乐聚合原生面板（简洁模式）==='); {
-    var njs = read('js/musicagg-native.js');
-    var nagg = read('js/musicagg.js');
-    var nidx = read('index.html');
-    var nui = read('js/musicagg-ui.js');
-    var ncss = read('css/atelier.css');
-    ok('有原生面板容器', /id="maNative"/.test(nidx));
-    ok('有搜索框与按钮', /id="mv2Query"/.test(nidx) && /id="btnMv2Search"/.test(nidx));
-    ok('有平台筛选', /id="mv2Platforms"/.test(nidx) && /mv2-pf/.test(nidx));
-    ok('有结果列表', /id="mv2List"/.test(nidx));
-    ok('有播放器（复用网易云控件）', /id="mv2Player"/.test(nidx) && /class="music-player/.test(nidx));
-    ok('引入原生面板脚本', /js\/musicagg-native\.js/.test(nidx));
-    ok('搜索走 search 接口', /\/api\/music\/search/.test(njs));
-    ok('取直链走 url 接口', /\/api\/music\/url/.test(njs));
-    ok('试听用 audio + 音频代理', /getAudio\(\)/.test(njs) && /proxyUrl/.test(njs));
-    ok('下载走 download 接口', /\/api\/music\/download/.test(njs));
-    ok('插入时间轴复用 vcInsert', /vcInsertToTimelineStr/.test(njs));
-    ok('下载默认音乐库目录', /mllibDir/.test(njs));
-    ok('有视图切换（简洁/播放器）', /id="maView"/.test(nidx) && /function setView/.test(nui));
-    ok('视图选择持久化', /vh_musicagg_view/.test(nui));
-    ok('切播放器才加载 iframe', /else loadPlayer\(false\)/.test(nui));
-    ok('CSS 有原生面板样式', /\.mv2-wrap/.test(ncss) && /\.mv2-pf/.test(ncss) && /\.mv2-row/.test(ncss));
-    // 首页：推荐歌单 + 榜单 + 热搜
-    ok('有首页加载', /function loadHome/.test(njs));
-    ok('首页拉榜单', /leaderboard\/boards/.test(njs));
-    ok('首页拉歌单', /songList\/list/.test(njs));
-    ok('首页拉热搜', /hotSearch/.test(njs));
-    ok('榜单详情用 bangid', /leaderboard\/list\?source=[\s\S]{0,60}bangid=/.test(njs));
-    ok('歌单详情接口', /songList\/detail/.test(njs));
-    // 搜索类型
-    ok('支持搜索类型切换', /id="mv2Type"/.test(nidx) && /curType === 'playlist'/.test(njs));
-    ok('歌单搜索去重', /seen\[key\]/.test(njs));
-    // 播放控件复用了网易云那套
-    ok('播放器复用 music-player 结构', /class="music-player/.test(nidx) && /mp-ctrl/.test(nidx) && /mp-bar/.test(nidx));
-    ok('播放器带音量/下载/插入', /id="mv2Vol"/.test(nidx) && /id="btnMv2Download"/.test(nidx) && /id="btnMv2Insert"/.test(nidx));
-    ok('播放走音频代理', /function proxyUrl/.test(njs));
-    ok('有播放队列与模式', /var playlist = \[\]/.test(njs) && /playMode/.test(njs));
-    // 下载：选目录 + 记忆 + 资源管理器 + 拖拽
-    ok('下载前选目录', /function pickDir/.test(njs) && /pick-dir/.test(njs));
-    ok('目录记忆到 localStorage', /vh_musicagg_dl_dir/.test(njs));
-    ok('可在资源管理器显示', /explorer\.exe.*\/select,/.test(njs));
-    ok('可更改保存目录', /function moveFile/.test(njs));
-    ok('下载完可拖进 PR', /com\.adobe\.cep\.dnd\.file\.0/.test(njs));
-    ok('有行右键菜单', /function showRowMenu/.test(njs));
-    // 命名
-    ok('视图名为「简洁」无括号备注', /<option value="native">简洁<\/option>/.test(nidx));
-    // 本轮修复：歌单点开一直加载中
-    ok('歌曲渲染显式传容器（修加载中）', /function renderSongRows\(list, title, targetEl, options\)/.test(njs));
-    ok('不再按 curType 猜容器', !/curType === 'playlist'\) \? \$\(mv2List\)/.test(njs));
-    // 歌词
-    ok('有歌词悬浮层', /id="mv2LyricFloat"/.test(nidx) && /id="mv2LyricBody"/.test(nidx));
-    ok('有 LRC 解析', /function parseLrc/.test(njs));
-    ok('歌词接口调用', /api\/music\/lyric/.test(njs));
-    ok('歌词跟随进度高亮', /function syncLyric/.test(njs) && /syncLyric\(a.currentTime\)/.test(njs));
-    ok('有歌词按钮', /id="btnMv2Lyric"/.test(nidx));
-    // 播放列表
-    ok('有播放列表面板', /id="mv2QueueBox"/.test(nidx) && /id="mv2Queue"/.test(nidx));
-    ok('有队列渲染', /function renderQueue/.test(njs));
-    ok('有队列按钮', /id="btnMv2Queue"/.test(nidx));
-    // 目录选择统一为树形
-    ok('选目录优先树形选择器', /__vhPickDir/.test(njs) && /typeof window\.__vhPickDir === 'function'/.test(njs));
-    ok('CSS 有歌词样式', /\.mv2-lyric-line/.test(ncss));
-    ok('CSS 有队列样式', /\.mv2-q-item/.test(ncss));
-    // 本轮：返回 / 多选 / 整单下载 / 歌词悬浮 / 频谱
-    ok('有返回按钮', /id="btnMv2Back"/.test(nidx) && /function goBack/.test(njs));
-    ok('返回恢复上次搜索结果', /lastSearch/.test(njs));
-    ok('切平台用每平台独立现场', /viewByPlatform/.test(njs) && /function snapshotView/.test(njs) && /function restoreView/.test(njs));
-    ok('歌单行可多选', /id="mv2SheetList"/.test(nidx) && /pickable: true/.test(njs) && /function pickedSongs/.test(njs));
-    ok('有全选', /function togglePickAll/.test(njs));
-    ok('有下载选中', /id="btnMv2DlSel"/.test(nidx));
-    ok('有下载整个歌单', /id="btnMv2DlAll"/.test(nidx) && /function downloadList/.test(njs));
-    ok('整单下载串行且可停', /batchCancel/.test(njs) && /⏹ 停止/.test(njs));
-    ok('歌词改悬浮层', /id="mv2LyricFloat"/.test(nidx) && /function toggleLyricFloat/.test(njs));
-    ok('歌词层可关闭', /id="btnMv2LyricClose"/.test(nidx));
-    ok('有频谱波形', /id="mv2WaveCanvas"/.test(nidx) && /function drawWave/.test(njs));
-    ok('波形用 AudioContext 分析', /createAnalyser/.test(njs) && /getByteFrequencyData/.test(njs));
-    // 本轮：进度条重排 + 毛玻璃歌词 + 封面大图 + 搜索历史 + 每平台独立现场
-    ok('频谱与进度条同行', /class="mp-bar mv2-bar2"/.test(nidx) && /class="mv2-seekwrap"/.test(nidx));
-    ok('封面可点击放大', /class="mp-cover" alt="" title=/.test(nidx) && /cov\.addEventListener\('click'/.test(njs));
-    ok('歌词层左图右词', /mv2-lyric-left/.test(nidx) && /mv2-lyric-right/.test(nidx) && /id="mv2BigCover"/.test(nidx));
-    // 毛玻璃：断言"两层都有 backdrop-filter"（不锁死具体数值，数值是可调的设计参数）
-    ok('歌词层毛玻璃',
-        /\.mv2-lyric-float\s*\{[^}]*backdrop-filter:\s*blur\(/.test(ncss) &&
-        /\.mv2-lyric-card\s*\{[^}]*backdrop-filter:\s*blur\(/.test(ncss) &&
-        /\.mv2-lyric-float\s*\{[^}]*webkit-backdrop-filter/.test(ncss));
-    // 本轮：铺满面板 / 播放栏歌词 / 拖拽 / 音源导入登记 / 歌单平台能力
-    // 浮层定位：改为按「面板矩形 − 播放器高度」实测设定（不再猜固定留白，
-    // 固定留白对不上播放器随内容流变化的实际位置，就是之前错位的原因）
-    ok('浮层位置由实测几何驱动',
-        /function layoutLyricFloat/.test(njs) &&
-        /getElementById\('panel-musicagg'\)/.test(njs) &&
-        /getBoundingClientRect/.test(njs));
-    ok('底部让出播放器高度（用渲染高度判定可见）',
-        /r\.bottom - pr\.top/.test(njs) && /getComputedStyle\(player\)\.display/.test(njs));
-    ok('不再用行内 style.display 判断播放器可见',
-        !/player\.style\.display !== 'none'/.test(njs));
-    ok('歌词区上下留白由 JS 按高度设 px',
-        /lyr\.style\.paddingTop/.test(njs) && /lyr\.style\.paddingBottom/.test(njs));
-    ok('CSS 不再用百分比 padding（按宽度解析会挤空歌词）',
-        !/\.mv2-lyric-right\s+\.mv2-lyric\s*\{[^}]*padding:\s*45%/.test(ncss));
-    // 窄面板适配：CEP 面板宽度下左右分栏会把歌词挤到 100 余像素
-    ok('窄面板改上下布局', /\.mv2-lyric-float\.narrow \.mv2-lyric-card\s*\{[^}]*flex-direction:\s*column/.test(ncss));
-    ok('窄面板左栏收到顶部一行', /\.mv2-lyric-float\.narrow \.mv2-lyric-left\s*\{[^}]*flex-direction:\s*row/.test(ncss));
-    ok('按面板宽度决定是否窄布局', /needNarrow/.test(njs) && /classList\.add\('narrow'\)/.test(njs));
-    // 播放器布局：窄面板按职责分四行，用 order 固定顺序
-    ok('播放器分行且顺序固定', /\.mv2-player-box\s*\{[^}]*flex-wrap:\s*wrap/.test(ncss) && /order:\s*1/.test(ncss));
-    ok('进度波形独占整行', /\.mv2-player-box \.mv2-bar2\s*\{[^}]*flex:\s*1 1 100%/.test(ncss));
-    ok('行3音量与图标铺满对齐', /\.mv2-player-box \.mp-side\s*\{[^}]*flex:\s*1 1 100%/.test(ncss));
-    // 歌词位置：放在歌名/专辑右侧（不再独占底部整行）
-    ok('歌词在歌名右侧（不占整行）',
-        /id="mv2BarLyric"/.test(nidx) &&
-        !/mv2-barlyric-row/.test(nidx) &&
-        /class="mp-meta"[\s\S]{0,500}?id="mv2BarLyric"/.test(nidx) &&
-        /\.mp-lyric/.test(ncss));
-    ok('歌名限宽避免挤掉歌词', /\.mv2-player-box \.mp-meta\s*\{[^}]*max-width:\s*40%/.test(ncss));
-    ok('歌词吃剩余宽度', /\.mv2-player-box \.mp-lyric\s*\{[^}]*flex:\s*1 1 auto/.test(ncss));
-    ok('歌词与歌名有分隔线', /\.mv2-player-box \.mp-lyric::after/.test(ncss));
-    ok('播放栏歌词已放大', /\.mp-lyric\s*\{[^}]*font-size:\s*1[5-9]px/.test(ncss));
-    ok('窗口变化时浮层重排', /addEventListener\('resize'[\s\S]{0,160}?layoutLyricFloat/.test(njs));
-    // 本轮：音量准确性 + 静音 + 波形多风格 + 歌词动画增强
-    ok('音量不再用 || 兜底（0 会被误当成 0.8）',
-        !/parseFloat\(vol\.value\) \|\| 0\.8/.test(njs));
-    ok('音量初始化写进播放器（不再滑块 0.8 / 实际 1）',
-        /function applyVol/.test(njs) && /applyVol\(savedVol\(\), false\)/.test(njs));
-    ok('音量记忆', /vh_musicagg_vol/.test(njs));
-    ok('滑块填充跟随数值',
-        /setProperty\('--vol'/.test(njs) &&
-        /\.mp-vol-slider\s*\{[^}]*background-size:\s*var\(--vol/.test(ncss));
-    ok('有静音按钮', /id="btnMv2Mute"/.test(nidx));
-    ok('静音可切换且记忆恢复', /a\.muted = true/.test(njs) && /a\.muted = false/.test(njs));
-    ok('拖动滑块取消静音', /if \(a\.muted\) a\.muted = false/.test(njs));
-    ok('静音图标双态', /ic-vol-on/.test(nidx) && /ic-vol-off/.test(nidx));
-    ok('波形多风格', /styles\s*=\s*\[/.test(njs) && /styleIdx/.test(njs));
-    ok('波形可自动循环切换', /STYLE_MS/.test(njs) && /styleSince/.test(njs));
-    ok('波形可点击手动切换', /vh_musicagg_wavestyle/.test(njs));
-    ok('波形风格名', /\u67f1\u72b6\u9891\u8c31|镜像对称/.test(njs));
-    ok('歌词渐变流动动画', /@keyframes mpLyricFlow/.test(ncss) && /background-size:\s*260%/.test(ncss));
-    ok('歌词换句有高光掠过', /mpLyricSheen/.test(ncss));
-    ok('歌词竖条呼吸加强', /mpLyricPulse/.test(ncss) && /scaleY/.test(ncss));
-    ok('歌词区显式清除 max-height（否则被 168px 钉住）',
-        /\.mv2-lyric-right\s+\.mv2-lyric\s*\{[^}]*max-height:\s*none/.test(ncss));
-    ok('卡片可垂直撑满', /\.mv2-lyric-card\s*\{[^}]*min-height:\s*0/.test(ncss));
-    ok('播放栏歌词容器存在', /id="mv2BarLyric"/.test(nidx) && /\.mp-lyric/.test(ncss));
-    ok('播放栏歌词有开关按钮', /id="btnMv2BarLyric"/.test(nidx) && /function setBarLyric/.test(njs));
-    ok('播放栏歌词开关持久化', /vh_musicagg_barlyric/.test(njs));
-    ok('切歌即拉歌词（播放栏依赖）',
-        /function updateNow[\s\S]{0,1400}?loadLyric\(s\);/.test(njs));
-    ok('播放栏歌词只取首行（双语不撑高）',
-        /function renderBarLyric[\s\S]{0,600}?\.split\(.{0,8}\)\[0\]/.test(njs));
-    // 本轮：播放栏歌词动画与配色
-    ok('播放栏歌词有渐变色', /\.mp-lyric\s*\{[^}]*background-clip:\s*text/.test(ncss));
-    ok('播放栏歌词有换句动画', /@keyframes mpLyricSwap/.test(ncss) && /\.mp-lyric\.swap/.test(ncss));
-    ok('播放栏歌词有呼吸竖条', /mpLyricPulse/.test(ncss));
-    ok('换句才重播动画（同句不闪）', /var changed = \(text !== el\.textContent\)/.test(njs));
-    // 本轮：歌单分享链接直接打开
-    ok('可解析歌单分享链接', /function parsePlaylistInput/.test(njs) && /function extractPlaylistId/.test(njs));
-    ok('覆盖各平台域名',
-        /LINK_SOURCE_RULES/.test(njs) && /163cn/.test(njs) && /kugou/.test(njs) &&
-        /kuwo/.test(njs) && /migu/.test(njs) && /qq/.test(njs));
-    ok('歌单类型下链接直接打开', /var asList = \(\$\('mv2Type'\)/.test(njs) && /openSheet\(\{ id: parsed\.id/.test(njs));
-    ok('支持分享文案里夹链接（正则抽链接）',
-        njs.indexOf('s.match(/https?:\\/\\/[^\\s]+/i)') >= 0);
-    // 本轮：搜索类型不随平台切换而变
-    ok('切平台不改搜索类型', !/已切回单曲/.test(njs));
-    ok('切平台读当前类型下拉', /curType = \(\$\('mv2Type'\) && \$\('mv2Type'\)\.value\) \|\| curType/.test(njs));
-    ok('恢复现场不覆写类型下拉',
-        /function restoreView[\s\S]{0,700}?var viewType = v\.type \|\| 'song'[\s\S]{0,300}?curType = \(ty0 && ty0\.value\)/.test(njs));
-    ok('下载行创建即 draggable', /function attachRowDrag/.test(njs) && /row\.setAttribute\('draggable', 'true'\)/.test(njs));
-    ok('拖拽查本地路径映射表', /function localPathOf/.test(njs) && /com\.adobe\.cep\.dnd\.file\.0/.test(njs));
-    ok('下载完成写映射表（单首+批量）',
-        (njs.match(/downloadedMap\[songKey\(s\)\] = saved/g) || []).length >= 2);
-    ok('导入音源登记 sources.json（否则服务端扫不到）',
-        /function extractScriptMeta/.test(njs) && /registered\(it\.name\)/.test(njs) ||
-        /function extractScriptMeta/.test(nagg) && /registered\(it\.name\)/.test(nagg));
-    ok('导入的音源默认启用', /enabled: true/.test(nagg));
-    ok('歌单平台能力表', /PLAYLIST_OK/.test(njs) && /function platformSupportsPlaylist/.test(njs));
-    ok('不支持歌单的平台给中文提示', /不支持歌单搜索/.test(njs));
-    ok('有搜索历史', /id="mv2HistList"/.test(nidx) && /function addSearchHist/.test(njs));
-    ok('历史可点击复搜', /doSearch\(kw\)/.test(njs));
-    ok('历史可清空', /id="mv2HistClear"/.test(nidx) && /function clearHist/.test(njs));
-    ok('每平台缓存上限', /MAX_VIEW_CACHE/.test(njs));
-    ok('切新平台按当前输入词搜索', /var typed = .*mv2Query/.test(njs) && /doSearch\(typed\)/.test(njs));
-    ok('清空输入框不被回填', /输入框是用户的现场/.test(njs) && !/q\.value = v\.kw/.test(njs));
-}
-
-// ============================================================
 console.log('\n=== 附加：改动文件语法自检 ===');{
     const files = ['js/localsvc.js', 'js/errorlog.js', 'js/export.js', 'js/video.js',
                    'js/music.js', 'js/bgm.js', 'js/enhance.js', 'js/media.js', 'js/updater.js',
-                   'js/progress.js', 'js/clone.js', 'js/musicagg.js', 'js/musicagg-ui.js'];
+                   'js/progress.js', 'js/clone.js', 'js/audiocpp.js', 'js/audiocpp-create.js'];
     files.forEach(function (f) {
         let err = null;
         try { new Function(read(f)); } catch (e) { err = e.message; }

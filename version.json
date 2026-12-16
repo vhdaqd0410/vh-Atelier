@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.96.0",
-  "buildTime": "2026-12-16 14:23:43",
+  "version": "1.96.1",
+  "buildTime": "2026-12-16 15:03:35",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "人名条支持名字+称号（CSV 称号列 + TXT 成对）"
+  "notes": "清理过期测试断言 + 修 changelog items"
 }
