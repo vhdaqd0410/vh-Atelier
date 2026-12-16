@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.94.0",
-  "buildTime": "2026-12-16 11:17:33",
+  "version": "1.94.1",
+  "buildTime": "2026-12-16 11:34:53",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "音频工坊：创造声音（二维声场+配方+60秒录制）"
+  "notes": "修引擎选择/模型误判 + 创造声音改用它自带分类素材"
 }

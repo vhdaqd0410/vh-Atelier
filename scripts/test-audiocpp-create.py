@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""创造声音模块测试：声场参数映射（纯函数）+ 面板真实渲染（素材分类/声场/配方）
+"""创造声音模块测试：声场参数映射（纯函数）+ 面板渲染（大羽分类/场景/配方）
 
 运行：python scripts/test-audiocpp-create.py
 """
@@ -19,26 +19,27 @@ if not chrome:
 
 js = open(os.path.join(D, 'js', 'audiocpp-create.js'), encoding='utf-8').read()
 
-INDEX = [
-    {"name": "city-air.wav", "fullPath": "D:/sfx/city-air.wav"},
-    {"name": "rain-heavy.wav", "fullPath": "D:/sfx/rain-heavy.wav"},
-    {"name": "forest-birds.wav", "fullPath": "D:/sfx/forest-birds.wav"},
-    {"name": "footstep-concrete.wav", "fullPath": "D:/sfx/footstep-concrete.wav"},
-    {"name": "door-creak.wav", "fullPath": "D:/sfx/door-creak.wav"},
-    {"name": "impact-boom.wav", "fullPath": "D:/sfx/impact-boom.wav"},
-    {"name": "cloth-rustle.wav", "fullPath": "D:/sfx/cloth-rustle.wav"},
-    {"name": "kitchen-cup.wav", "fullPath": "D:/sfx/kitchen-cup.wav"},
-]
+FILES = ["wind-soft.wav", "wind-gust.wav", "wind-storm.wav", "city-air.wav", "city-people.wav", "city-traffic.wav",
+         "rain-1.wav", "rain-2.wav", "windowrain-1.wav", "forest-1.wav", "forest-2.wav", "night-1.wav", "night-2.wav",
+         "sea-1.wav", "sea-2.wav", "river-1.wav", "river-2.wav", "fire-1.wav", "fire-2.wav",
+         "carpass-1.wav", "motopass-1.wav", "wetpass-1.wav", "concrete-1.wav", "gravel-1.wav", "sand15-1.wav",
+         "cotton-1.wav", "leather-1.wav", "nylon-1.wav", "door-1.wav", "knock-1.wav", "keys-1.wav",
+         "glass-1.wav", "clink-1.wav", "cafe-1.wav", "mouse-1.wav", "mouse-2.wav", "camera-1.wav", "camera-2.wav",
+         "camera-3.wav", "waterpour-1.wav", "bell-1.wav", "bell-2.wav", "ice-1.wav", "whoosh-1.wav", "whoosh-2.wav",
+         "whoosh-3.wav", "wood15-1.wav", "wood15-2.wav", "wood15-3.wav"]
 
 STUB = r"""
 <script>
 window.__errs = [];
 window.onerror = function(m){ window.__errs.push(String(m)); };
-var IDX = __INDEX__;
+var FILES = __FILES__;
 var FS = {
-  readFileSync: function (p) { if (String(p).indexOf('index.json') >= 0) return JSON.stringify(IDX); throw new Error('no'); },
+  readdirSync: function (p) {
+    if (String(p).indexOf('sound-design') >= 0) return FILES.slice();
+    return ['sound-design-test'];
+  },
   existsSync: function () { return true; },
-  mkdirSync: function () {}, writeFileSync: function () {}
+  mkdirSync: function () {}, writeFileSync: function () {}, readFileSync: function () { throw new Error('x'); }
 };
 window.require = function (n) {
   if (n === 'fs') return FS;
@@ -47,10 +48,11 @@ window.require = function (n) {
     basename: function (p) { return String(p).split(/[\\/]/).pop(); },
     dirname: function (p) { return String(p).replace(/[\\/][^\\/]*$/, ''); }
   };
+  if (n === 'os') return {};
   return {};
 };
 </script>
-""".replace('__INDEX__', json.dumps(INDEX, ensure_ascii=False))
+""".replace('__FILES__', json.dumps(FILES))
 
 TPL = r'''<!DOCTYPE html><html><head><meta charset="utf-8">
 <style>body{margin:0;background:#0f1115;color:#e8ecf4;font:12px/1.6 "Microsoft YaHei",sans-serif}
@@ -64,18 +66,14 @@ window.addEventListener('load', function () {
     var out = { errs: window.__errs };
     try {
       var m = window.__acCreate.mapParams;
-      out.near = m(0.05, 0.5, 'base');
-      out.far = m(0.95, 0.5, 'base');
-      out.weak = m(0.5, 0.0, 'base');
-      out.strong = m(0.5, 1.0, 'base');
-      out.detailWeak = m(0.5, 0.0, 'detail');
-      out.detailStrong = m(0.5, 1.0, 'detail');
-      window.__acCreate.mount(document.getElementById('host'), { collectDir: 'C:/ext/collect', outDir: 'C:/ext/collect/audiocpp/creations', log: function () {}, insert: function () {} });
+      out.near = m(0.05, 0.5, 'base'); out.far = m(0.95, 0.5, 'base');
+      out.weak = m(0.5, 0.0, 'base'); out.strong = m(0.5, 1.0, 'base');
+      out.detailWeak = m(0.5, 0.0, 'detail'); out.detailStrong = m(0.5, 1.0, 'detail');
+      window.__acCreate.mount(document.getElementById('host'), { outDir: 'C:/ext/collect/audiocpp/creations', log: function(){}, insert: function(){} });
       var host = document.getElementById('host');
-      out.cats = host.querySelectorAll('button').length;
-      out.text = host.textContent.slice(0, 400);
+      out.text = host.textContent.slice(0, 600);
       out.pad = !!host.querySelector('div[style*="crosshair"]');
-      out.layers = (host.textContent.indexOf('主体') >= 0) && (host.textContent.indexOf('细节') >= 0) && (host.textContent.indexOf('氛围') >= 0);
+      out.buttons = host.querySelectorAll('button').length;
     } catch (e) { out.fatal = e.message; }
     var pre = document.createElement('pre'); pre.id = '__probe';
     pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
@@ -107,10 +105,10 @@ if not (near.get('wet', 1) < far.get('wet', 0)): fails.append('远处混响应�
 if not (weak.get('gain', 0) < strong.get('gain', 1)): fails.append('强度越高音量应越大')
 if not (d.get('detailWeak', {}).get('gain', 1) < d.get('detailStrong', {}).get('gain', 0)): fails.append('细节层应随强度渐入')
 if not d.get('pad'): fails.append('缺少二维声场区')
-if not d.get('layers'): fails.append('缺少三层配方（主体/细节/氛围）')
-if '环境音' not in (d.get('text') or ''): fails.append('缺少分类标签')
-print('near/far cutoff:', round((near.get('cutoff') or 0)), round((far.get('cutoff') or 0)),
-      '| gain:', round((near.get('gain') or 0), 2), round((far.get('gain') or 0), 2))
+txt = d.get('text') or ''
+for need in ('环境音', '风与气流', '雨天', '篝火燃烧', '主体', '细节', '氛围'):
+    if need not in txt: fails.append('缺少「%s」' % need)
+print('near/far cutoff:', round(near.get('cutoff') or 0), round(far.get('cutoff') or 0))
 if fails:
     print('[FAIL] ' + ' | '.join(fails)); sys.exit(1)
-print('[OK] 创造声音：声场映射单调 + 面板渲染正常')
+print('[OK] 创造声音：大羽分类/场景 + 声场映射 + 三层配方 均正常')

@@ -31,9 +31,15 @@
                 if (!fs.existsSync(path.join(full, 'audiocpp_server.exe'))) return;
                 var m = n.match(/^audio-v([\d.]+)/);
                 var ver = m ? m[1].split('.').map(Number) : [0];
-                if (!bestVer || ver[0] > bestVer[0] || (ver[0] === bestVer[0] && (ver[1] || 0) > (bestVer[1] || 0))) {
-                    bestVer = ver; best = full;
+                var newer = false;
+                if (!bestVer) newer = true;
+                else {
+                    for (var k = 0; k < Math.max(ver.length, bestVer.length); k++) {
+                        var va = ver[k] || 0, vb = bestVer[k] || 0;
+                        if (va !== vb) { newer = va > vb; break; }
+                    }
                 }
+                if (newer) { bestVer = ver; best = full; }
             });
         });
         return best;
@@ -127,7 +133,19 @@
     }
 
     function pkgOf() {
-        try { return state.pkg || localStorage.getItem(PKG_KEY) || DEFAULT_PKG; } catch (e) { return DEFAULT_PKG; }
+        var saved = '';
+        try { saved = state.pkg || localStorage.getItem(PKG_KEY) || ''; } catch (e) {}
+        var best = autoPkg();
+        var hasDbs = function (p) { try { return !!p && fs.existsSync(path.join(p, 'model_specs', 'dbs.json')); } catch (e) { return false; } };
+        if (!saved) return best || DEFAULT_PKG;
+        if (!fs.existsSync(path.join(saved, 'audiocpp_server.exe'))) return best || saved;
+        if (!hasDbs(saved) && hasDbs(best)) {
+            try { localStorage.setItem(PKG_KEY, best); } catch (e) {}
+            state.pkg = best;
+            log('已切到支持三轨分离的新版 audio.cpp：' + path.basename(best), 'warn');
+            return best;
+        }
+        return saved;
     }
     function serverExe() { return path.join(pkgOf(), 'audiocpp_server.exe'); }
 
@@ -470,7 +488,7 @@
         var cli = path.join(pkg, 'audiocpp_cli.exe');
         if (!fs.existsSync(cli)) { setSepStatus('找不到 audiocpp_cli.exe：' + cli, 'err'); return; }
         var model = dbsModelPath();
-        if (!fs.existsSync(model)) {
+        if (!modelReady(model, 1)) {
             setSepStatus('正在下载三轨模型（约 4MB）…');
             state.sepRunning = true;
             msDownload('DBS-GGUF/dbs-tiger-dnr-f32.gguf', model, function (err) {
@@ -509,7 +527,11 @@
                     else delete found[k];
                 });
                 if (!Object.keys(found).length) {
-                    setSepStatus('拆分失败：' + (err && err.message || (txt.slice(-160) || '无输出')), 'err');
+                    var msg = txt || ((err && err.message) || '无输出');
+                    if (msg.indexOf('unsupported model family') >= 0) {
+                        msg = '当前 audio.cpp 版本不支持三轨分离（DBS）。面板已尽量切到 0.9.8+，若仍报错请把「引擎路径」指到含 model_specs/dbs.json 的新版目录';
+                    }
+                    setSepStatus('拆分失败：' + msg.slice(-220), 'err');
                     log('拆分失败 ' + txt.slice(-300), 'err');
                     return;
                 }
@@ -622,6 +644,16 @@
 
     function sfxModelPath() { return path.join(pkgOf(), 'models', SFX_REL.split('/').join(path.sep)); }
 
+    // 只有「存在且够大」才算已下载：防止下到一半（0 字节）被误判
+    function modelReady(p, minMB) {
+        try {
+            if (!fs.existsSync(p)) return false;
+            var sz = fs.statSync(p).size;
+            if (sz < (minMB || 1) * 1048576) { try { fs.unlinkSync(p); } catch (e) {} return false; }
+            return true;
+        } catch (e) { return false; }
+    }
+
     function setSfxStatus(msg, type) {
         if (!state.sfxStatus) return;
         state.sfxStatus.textContent = msg;
@@ -646,7 +678,7 @@
 
     function ensureSfxModel(cb) {
         var m = sfxModelPath();
-        if (fs.existsSync(m)) { cb(null, m); return; }
+        if (modelReady(m, 200)) { cb(null, m); return; }
         setSfxStatus('首次使用：下载音效模型（1.6GB，只需一次）…');
         msDownload(SFX_REL, m, function (err) { cb(err, m); }, function (done, total) {
             setSfxStatus('下载音效模型 ' + (total ? Math.round(done * 100 / total) : 0) + '%（' + Math.round(done / 1048576) + ' / ' + Math.round(total / 1048576) + 'MB）');
@@ -834,7 +866,7 @@
 
     function ensureAceModel(cb) {
         var m = aceModelPath();
-        if (fs.existsSync(m)) { cb(null, m); return; }
+        if (modelReady(m, 1000)) { cb(null, m); return; }
         setMusicStatus('首次使用：下载 ACE-Step 模型（5.9GB，只需一次）…');
         msDownload(ACE_REL, m, function (err) { cb(err, m); }, function (done, total) {
             setMusicStatus('下载 ACE-Step ' + (total ? Math.round(done * 100 / total) : 0) + '%（' + Math.round(done / 1048576) + ' / ' + Math.round(total / 1048576) + 'MB）');
