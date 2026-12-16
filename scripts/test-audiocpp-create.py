@@ -10,6 +10,18 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 D = os.path.dirname(_HERE) if os.path.basename(_HERE).lower() == 'scripts' else _HERE
 assert os.path.isfile(os.path.join(D, 'index.html')), '插件目录不对: ' + D
 
+# A. 静态：录制按拖动节奏（不自动播放），离线渲染尊重 on 标记
+SRC = open(os.path.join(D, 'js', 'audiocpp-create.js'), encoding='utf-8').read()
+static_fails = []
+if '不自动播放' not in SRC:
+    static_fails.append('缺少「不自动播放」逻辑')
+if 'rec.on' not in SRC:
+    static_fails.append('录制拖动状态 rec.on 未使用')
+if 'linearRampToValueAtTime(on ?' not in SRC:
+    static_fails.append('离线渲染没有按 on 标记静音')
+if 'on: false' not in SRC:
+    static_fails.append('停止录制时没有补静音尾巴')
+
 CHROME = [r'C:\Program Files\Google\Chrome\Application\chrome.exe',
           r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
           r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe']
@@ -119,7 +131,7 @@ m = re.search(r'<pre id="__probe">([\s\S]*?)</pre>', r.stdout or '')
 if not m:
     print('[FAIL] 无探针输出'); print((r.stdout or '')[:600]); sys.exit(1)
 d = json.loads(m.group(1))
-fails = []
+fails = list(static_fails)
 if d.get('errs'): fails.append('JS 报错: ' + '; '.join(d['errs'][:2]))
 if d.get('fatal'): fails.append('mount 抛错: ' + d['fatal'])
 near, far = d.get('near') or {}, d.get('far') or {}

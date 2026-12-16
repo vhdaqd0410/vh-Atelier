@@ -200,13 +200,17 @@
             state.y = Math.max(0, Math.min(1, 1 - (ev.clientY - r.top) / r.height));
             glow.style.left = (state.x * 100) + '%';
             glow.style.top = ((1 - state.y) * 100) + '%';
-            autoPreview();
+            if (rec) { rec.on = true; }
+            else { autoPreview(); }
             applyLive();
         }
         var dragging = false;
         pad.addEventListener('mousedown', function (e) { dragging = true; setXY(e); });
         window.addEventListener('mousemove', function (e) { if (dragging) setXY(e); });
-        window.addEventListener('mouseup', function () { dragging = false; });
+        window.addEventListener('mouseup', function () {
+            dragging = false;
+            if (rec && rec.on) { rec.on = false; applyLive(); }
+        });
 
         function groupFiles(key) {
             if (!key) return [];
@@ -334,9 +338,11 @@
         function applyLive() {
             if (!built) return;
             var a = ensureAC(), now = a.currentTime;
+            var silent = !!(rec && !rec.on);   // 录制中未拖动 → 不出声
             ['base', 'detail', 'air'].forEach(function (k) {
                 var p = mapParams(state.x, state.y, k);
-                if (nodes.gain[k]) nodes.gain[k].gain.setTargetAtTime(Math.max(0.0001, p.gain * state.vol[k]), now, 0.04);
+                var g = silent ? 0.0001 : Math.max(0.0001, p.gain * state.vol[k]);
+                if (nodes.gain[k]) nodes.gain[k].gain.setTargetAtTime(g, now, 0.03);
                 if (nodes.filt[k]) nodes.filt[k].frequency.setTargetAtTime(p.cutoff, now, 0.04);
                 if (nodes.wet[k]) nodes.wet[k].gain.setTargetAtTime(p.wet, now, 0.06);
             });
@@ -400,7 +406,8 @@
                 s.connect(g); g.connect(flt); flt.connect(master); flt.connect(w); w.connect(conv);
                 samples.forEach(function (sm) {
                     var p = mapParams(sm.x, sm.y, k);
-                    g.gain.linearRampToValueAtTime(Math.max(0.0001, p.gain * state.vol[k]), sm.t);
+                    var on = (sm.on === undefined) ? true : !!sm.on;
+                    g.gain.linearRampToValueAtTime(on ? Math.max(0.0001, p.gain * state.vol[k]) : 0.0001, sm.t);
                     flt.frequency.linearRampToValueAtTime(p.cutoff, sm.t);
                     w.gain.linearRampToValueAtTime(p.wet, sm.t);
                 });
@@ -427,14 +434,23 @@
             if (rec) return;
             if (!state.files.base) { stat.textContent = '先选场景'; return; }
             buildLive(); await ensureAC().resume();
-            if (!playing) await togglePlay();
+            // 关键：不自动播放。先把三轨以 0 增益起好，等你拖动才有声
+            if (!playing) {
+                previewOn = false;
+                clearTimeout(previewTimer);
+                await startSource('base'); await startSource('detail'); await startSource('air');
+                playing = true;
+                btnPlay.textContent = '■ 停止';
+            }
             var t0 = performance.now();
-            rec = { samples: [], timer: null };
+            rec = { samples: [], timer: null, on: false };
+            applyLive();
             btnRec.textContent = '■ 停止录制';
+            stat.textContent = '录制中：按下声场拖动开始出声，松手静音（按你的节奏）';
             rec.timer = setInterval(function () {
                 var t = (performance.now() - t0) / 1000;
-                rec.samples.push({ t: t, x: state.x, y: state.y });
-                stat.textContent = '录制中 ' + t.toFixed(1) + ' / 60 秒';
+                rec.samples.push({ t: t, x: state.x, y: state.y, on: !!rec.on });
+                stat.textContent = '录制中 ' + t.toFixed(1) + ' / 60 秒' + (rec.on ? '（发声）' : '（静音）');
                 if (t >= 60) stopRec();
             }, 40);
         }
@@ -446,7 +462,7 @@
             btnRec.textContent = '● 录制 60 秒';
             stat.textContent = '渲染中…';
             if (playing) stopAll();
-            var buf = await renderTrack(r.samples.concat([{ t: dur, x: state.x, y: state.y }]), dur);
+            var buf = await renderTrack(r.samples.concat([{ t: dur, x: state.x, y: state.y, on: false }]), dur);
             saveWav(buf, function (err, f) {
                 if (err) { stat.textContent = '保存失败：' + err.message; return; }
                 stat.textContent = '已保存 ' + dur.toFixed(1) + ' 秒';

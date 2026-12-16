@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.95.0",
-  "buildTime": "2026-12-16 13:10:29",
+  "version": "1.95.1",
+  "buildTime": "2026-12-16 13:13:49",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "创造声音：33 个场景对齐大羽 + 每场景独立二维轴"
+  "notes": "创造声音：录制改为按拖动节奏发声"
 }
