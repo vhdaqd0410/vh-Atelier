@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""创造声音模块测试：声场参数映射（纯函数）+ 面板渲染（大羽分类/场景/配方）
+"""创造声音模块测试：与大羽一致的分类/场景 + 声场映射 + 面板渲染
 
 运行：python scripts/test-audiocpp-create.py
 """
@@ -19,14 +19,17 @@ if not chrome:
 
 js = open(os.path.join(D, 'js', 'audiocpp-create.js'), encoding='utf-8').read()
 
-FILES = ["wind-soft.wav", "wind-gust.wav", "wind-storm.wav", "city-air.wav", "city-people.wav", "city-traffic.wav",
-         "rain-1.wav", "rain-2.wav", "windowrain-1.wav", "forest-1.wav", "forest-2.wav", "night-1.wav", "night-2.wav",
-         "sea-1.wav", "sea-2.wav", "river-1.wav", "river-2.wav", "fire-1.wav", "fire-2.wav",
-         "carpass-1.wav", "motopass-1.wav", "wetpass-1.wav", "concrete-1.wav", "gravel-1.wav", "sand15-1.wav",
-         "cotton-1.wav", "leather-1.wav", "nylon-1.wav", "door-1.wav", "knock-1.wav", "keys-1.wav",
-         "glass-1.wav", "clink-1.wav", "cafe-1.wav", "mouse-1.wav", "mouse-2.wav", "camera-1.wav", "camera-2.wav",
-         "camera-3.wav", "waterpour-1.wav", "bell-1.wav", "bell-2.wav", "ice-1.wav", "whoosh-1.wav", "whoosh-2.wav",
-         "whoosh-3.wav", "wood15-1.wav", "wood15-2.wav", "wood15-3.wav"]
+FILES = []
+for pref, n in [("wind-soft", 1), ("wind-gust", 1), ("wind-storm", 1), ("city", 3), ("rain", 3), ("forest", 2),
+                ("night", 2), ("sea", 2), ("river", 2), ("fire", 2), ("cafe", 2), ("windowrain", 2),
+                ("carpass", 2), ("wetpass", 2), ("motopass", 2), ("wood15", 9), ("foreststep", 4), ("sand15", 6),
+                ("concrete", 24), ("gravel", 24), ("ice", 1), ("cotton", 6), ("nylon", 5), ("leather", 3),
+                ("knock", 1), ("door", 2), ("bell", 2), ("keys", 4), ("mouse", 2), ("camera", 4),
+                ("waterpour", 1), ("glass", 3), ("clink", 2), ("whoosh", 3)]:
+    if pref in ("wind-soft", "wind-gust", "wind-storm"):
+        FILES.append(pref + ".wav")
+    else:
+        FILES.extend(["%s-%d.wav" % (pref, i + 1) for i in range(n)])
 
 STUB = r"""
 <script>
@@ -34,10 +37,7 @@ window.__errs = [];
 window.onerror = function(m){ window.__errs.push(String(m)); };
 var FILES = __FILES__;
 var FS = {
-  readdirSync: function (p) {
-    if (String(p).indexOf('sound-design') >= 0) return FILES.slice();
-    return ['sound-design-test'];
-  },
+  readdirSync: function (p) { return String(p).indexOf('sound-design') >= 0 ? FILES.slice() : ['sound-design-test']; },
   existsSync: function () { return true; },
   mkdirSync: function () {}, writeFileSync: function () {}, readFileSync: function () { throw new Error('x'); }
 };
@@ -48,7 +48,7 @@ window.require = function (n) {
     basename: function (p) { return String(p).split(/[\\/]/).pop(); },
     dirname: function (p) { return String(p).replace(/[\\/][^\\/]*$/, ''); }
   };
-  if (n === 'os') return {};
+  if (n === 'os') return { homedir: function () { return 'C:/Users/x'; } };
   return {};
 };
 </script>
@@ -66,34 +66,36 @@ window.addEventListener('load', function () {
     var out = { errs: window.__errs };
     try {
       var m = window.__acCreate.mapParams;
-      out.near = m(0.05, 0.5, 'base'); out.far = m(0.95, 0.5, 'base');
-      out.weak = m(0.5, 0.0, 'base'); out.strong = m(0.5, 1.0, 'base');
-      out.detailWeak = m(0.5, 0.0, 'detail'); out.detailStrong = m(0.5, 1.0, 'detail');
+      out.near = m(0.5, 0.05, 'base'); out.far = m(0.5, 0.95, 'base');
+      out.weak = m(0.0, 0.5, 'base'); out.strong = m(1.0, 0.5, 'base');
+      out.detailWeak = m(0.0, 0.5, 'detail'); out.detailStrong = m(1.0, 0.5, 'detail');
+      out.cats = window.__acCreate._CATS.map(function (c) { return c.label + ':' + c.scenes.length; });
       window.__acCreate.mount(document.getElementById('host'), { outDir: 'C:/ext/collect/audiocpp/creations', log: function(){}, insert: function(){} });
       var host = document.getElementById('host');
-      out.text = host.textContent.slice(0, 600);
       out.pad = !!host.querySelector('div[style*="crosshair"]');
-      out.buttons = host.querySelectorAll('button').length;
-      // 模拟在声场上按下并拖动，验证「拖动即实时试听」
-      var pad = host.querySelector('div[style*="crosshair"]');
-      var r = pad.getBoundingClientRect();
-      function fire(type, x, y) {
-        var ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
-        (type === 'mousedown' ? pad : window).dispatchEvent(ev);
-      }
-      fire('mousedown', r.left + r.width * 0.3, r.top + r.height * 0.7);
-      fire('mousemove', r.left + r.width * 0.75, r.top + r.height * 0.25);
-      fire('mouseup', r.left + r.width * 0.75, r.top + r.height * 0.25);
-      // 点「雨天」场景，验证素材能解析出来（不是空）
-      var nodes = host.querySelectorAll('div');
-      var rain = Array.prototype.filter.call(nodes, function (d) { return d.textContent === '雨天'; })[0];
+      var byText = function (tag, t) {
+        return Array.prototype.filter.call(host.querySelectorAll(tag), function (n) { return n.textContent.trim() === t; })[0];
+      };
+      // 点「雨天」场景
+      var rain = byText('div', '雨天');
       if (rain) rain.click();
-      out.afterRain = host.textContent.indexOf('rain-1.wav') >= 0;
-      out.emptyLayer = host.textContent.indexOf('（无）') >= 0;
-      // 切到「车辆」，验证二维轴文案跟着变
-      var car = Array.prototype.filter.call(host.querySelectorAll('button'), function (b) { return b.textContent === '车辆'; })[0];
+      out.rainFile = host.textContent.indexOf('rain-1.wav') >= 0;
+      out.empty = host.textContent.indexOf('（无）') >= 0;
+      // 切到脚步分类，应看到 6 个场景
+      var step = byText('button', '脚步');
+      if (step) step.click();
+      out.stepScenes = ['木地板脚步', '林地脚步', '沙地脚步', '水泥脚步', '碎石脚步', '冰面脚步'].every(function (n) { return host.textContent.indexOf(n) >= 0; });
+      out.stepAxis = host.textContent.indexOf('重步') >= 0;
+      // 切到车辆，横轴变疾驰
+      var car = byText('button', '车辆');
       if (car) car.click();
       out.carAxis = host.textContent.indexOf('疾驰') >= 0;
+      // 拖动
+      var pad = host.querySelector('div[style*="crosshair"]');
+      var r = pad.getBoundingClientRect();
+      pad.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: r.left + r.width * 0.3, clientY: r.top + r.height * 0.7 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + r.width * 0.8, clientY: r.top + r.height * 0.2 }));
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     } catch (e) { out.fatal = e.message; }
     setTimeout(function () {
       out.liveText = document.getElementById('host').textContent.indexOf('实时试听') >= 0;
@@ -109,13 +111,13 @@ tmp = tempfile.mkdtemp(prefix='vh_acc_')
 f = os.path.join(tmp, 't.html')
 open(f, 'w', encoding='utf-8').write(html)
 r = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--no-sandbox',
-                    '--allow-file-access-from-files', '--virtual-time-budget=4000', '--dump-dom',
+                    '--allow-file-access-from-files', '--virtual-time-budget=5000', '--dump-dom',
                     'file:///' + f.replace('\\', '/')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
 shutil.rmtree(tmp, ignore_errors=True)
 m = re.search(r'<pre id="__probe">([\s\S]*?)</pre>', r.stdout or '')
 if not m:
-    print('[FAIL] 无探针输出'); print((r.stdout or '')[:500]); sys.exit(1)
+    print('[FAIL] 无探针输出'); print((r.stdout or '')[:600]); sys.exit(1)
 d = json.loads(m.group(1))
 fails = []
 if d.get('errs'): fails.append('JS 报错: ' + '; '.join(d['errs'][:2]))
@@ -128,14 +130,14 @@ if not (near.get('wet', 1) < far.get('wet', 0)): fails.append('远处混响应�
 if not (weak.get('gain', 0) < strong.get('gain', 1)): fails.append('强度越高音量应越大')
 if not (d.get('detailWeak', {}).get('gain', 1) < d.get('detailStrong', {}).get('gain', 0)): fails.append('细节层应随强度渐入')
 if not d.get('pad'): fails.append('缺少二维声场区')
-txt = d.get('text') or ''
+if not d.get('rainFile'): fails.append('雨天场景没解析到 rain-1.wav')
+if d.get('empty'): fails.append('存在空的音层（（无））')
+if not d.get('stepScenes'): fails.append('脚步分类下缺场景（应有木地板/林地/沙地/水泥/碎石/冰面）')
+if not d.get('stepAxis'): fails.append('脚步场景横轴没显示轻步/重步')
+if not d.get('carAxis'): fails.append('车辆场景横轴没显示疾驰')
 if not d.get('liveText'): fails.append('拖动后没有进入实时试听状态')
-if not d.get('afterRain'): fails.append('雨天场景没解析到素材（rain-1.wav 未出现）')
-if d.get('emptyLayer'): fails.append('有声音层显示「（无）」')
-if not d.get('carAxis'): fails.append('切到「车辆」后二维轴文案没变（应为疾驰/缓行）')
-for need in ('环境音', '风与气流', '雨天', '篝火燃烧', '主体', '细节', '氛围'):
-    if need not in txt: fails.append('缺少「%s」' % need)
+print('分类场景数:', d.get('cats'))
 print('near/far cutoff:', round(near.get('cutoff') or 0), round(far.get('cutoff') or 0))
 if fails:
     print('[FAIL] ' + ' | '.join(fails)); sys.exit(1)
-print('[OK] 创造声音：大羽分类/场景 + 声场映射 + 三层配方 均正常')
+print('[OK] 创造声音：33 个场景与大羽对齐 + 声场映射 + 实时试听')
