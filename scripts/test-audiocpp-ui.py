@@ -76,6 +76,8 @@ window.addEventListener('load', function () {
       var out = { errs: window.__errs, len: txt.length, folds: folds,
                   hasSep: txt.indexOf('拆声音') >= 0,
                   hasGen: txt.indexOf('生成（TTS') >= 0, hasCatalog: txt.indexOf('模型库') >= 0,
+                  hasSfx: txt.indexOf('生成音效') >= 0,
+                  hasMusic: txt.indexOf('生成音乐') >= 0,
                   cards: root.querySelectorAll('div').length };
       var pre = document.createElement('pre'); pre.id = '__probe';
       pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
@@ -107,6 +109,10 @@ if not d['hasSep']:
     fails.append('缺少「拆声音」区块')
 if not d['hasGen']:
     fails.append('缺少「生成（TTS / 克隆）」区块')
+if not d.get('hasSfx'):
+    fails.append('缺少「生成音效」区块')
+if not d.get('hasMusic'):
+    fails.append('缺少「生成音乐」区块')
 if not d['hasCatalog']:
     fails.append('缺少「模型库」')
 for need in ('模型库', '运行日志'):

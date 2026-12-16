@@ -382,7 +382,7 @@
         return path.join(pkgOf(), 'models', 'DBS-GGUF', 'dbs-tiger-dnr-f32.gguf');
     }
 
-    function msDownload(rel, dst, cb, redirects) {
+    function msDownload(rel, dst, cb, onProgress, redirects) {
         var https = require('https');
         var url = 'https://modelscope.cn/models/audio-cpp/audio.cpp-gguf/resolve/master/' + rel;
         var attempt = function (u, n) {
@@ -397,6 +397,12 @@
                 }
                 if (res.statusCode !== 200) { cb(new Error('HTTP ' + res.statusCode)); res.resume(); return; }
                 try { fs.mkdirSync(path.dirname(dst), { recursive: true }); } catch (e) {}
+                var total = Number(res.headers['content-length'] || 0);
+                var done = 0, last = 0;
+                res.on('data', function (c) {
+                    done += c.length;
+                    if (onProgress && Date.now() - last > 400) { last = Date.now(); onProgress(done, total); }
+                });
                 var ws = fs.createWriteStream(dst);
                 res.pipe(ws);
                 ws.on('finish', function () { ws.close(function () { cb(null, dst); }); });
@@ -607,6 +613,358 @@
         c.appendChild(r2);
         state.stemsBox = el('div', 'margin-top:8px;');
         c.appendChild(state.stemsBox);
+        return c;
+    }
+
+    // ---------- 生成音效（Stable Audio 3 Small SFX） ----------
+    var SFX_REL = 'Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf';
+    var SFX_HIST = 'sfx_history.json';
+
+    function sfxModelPath() { return path.join(pkgOf(), 'models', SFX_REL.split('/').join(path.sep)); }
+
+    function setSfxStatus(msg, type) {
+        if (!state.sfxStatus) return;
+        state.sfxStatus.textContent = msg;
+        state.sfxStatus.style.color = type === 'ok' ? '#7fd68b' : type === 'err' ? '#f2879a' : '#c8cdd6';
+    }
+
+    function sfxHistFile() { return path.join(extRoot, 'collect', 'audiocpp', SFX_HIST); }
+
+    function loadSfxHist() {
+        try {
+            var j = JSON.parse(fs.readFileSync(sfxHistFile(), 'utf8'));
+            return Array.isArray(j) ? j : [];
+        } catch (e) { return []; }
+    }
+    function saveSfxHist(list) {
+        try {
+            var d = path.dirname(sfxHistFile());
+            fs.mkdirSync(d, { recursive: true });
+            fs.writeFileSync(sfxHistFile(), JSON.stringify(list.slice(0, 30), null, 1), 'utf8');
+        } catch (e) {}
+    }
+
+    function ensureSfxModel(cb) {
+        var m = sfxModelPath();
+        if (fs.existsSync(m)) { cb(null, m); return; }
+        setSfxStatus('首次使用：下载音效模型（1.6GB，只需一次）…');
+        msDownload(SFX_REL, m, function (err) { cb(err, m); }, function (done, total) {
+            setSfxStatus('下载音效模型 ' + (total ? Math.round(done * 100 / total) : 0) + '%（' + Math.round(done / 1048576) + ' / ' + Math.round(total / 1048576) + 'MB）');
+        });
+    }
+
+    function runSfx() {
+        if (state.sfxRunning) return;
+        var prompt = ((state.sfxPrompt && state.sfxPrompt.value) || '').trim();
+        if (!prompt) { setSfxStatus('先写一句描述（英文更稳，如 rain on metal roof）', 'err'); return; }
+        var dur = Math.max(1, Math.min(30, Number((state.sfxDur && state.sfxDur.value) || 5)));
+        var steps = Math.max(1, Math.min(60, Number((state.sfxSteps && state.sfxSteps.value) || 8)));
+        var neg = ((state.sfxNeg && state.sfxNeg.value) || '').trim();
+
+        state.sfxRunning = true;
+        if (state.sfxBtn) state.sfxBtn.disabled = true;
+        setSfxStatus('检查模型…');
+        ensureSfxModel(function (err, model) {
+            if (err) { state.sfxRunning = false; if (state.sfxBtn) state.sfxBtn.disabled = false; setSfxStatus('模型不可用：' + err.message, 'err'); return; }
+            var cli = path.join(pkgOf(), 'audiocpp_cli.exe');
+            if (!fs.existsSync(cli)) { state.sfxRunning = false; if (state.sfxBtn) state.sfxBtn.disabled = false; setSfxStatus('找不到 audiocpp_cli.exe', 'err'); return; }
+            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'sfx');
+            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+            var out = path.join(outDir, 'sfx_' + stamp + '.wav');
+            var args = ['--task', 'gen', '--family', 'stable_audio', '--model', model, '--backend', 'cuda',
+                '--threads', '8', '--text', prompt, '--duration-seconds', String(dur),
+                '--num-inference-steps', String(steps), '--out', out];
+            if (neg) args.splice(args.length - 2, 0, '--request-option', 'negative_prompt=' + neg);
+
+            var t0 = Date.now();
+            var tick = setInterval(function () {
+                setSfxStatus('生成中… 已用 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒');
+            }, 300);
+            setSfxStatus('生成中…');
+            cp.execFile(cli, args, { timeout: 1800000, maxBuffer: 16 << 20 }, function (e2, stdout, stderr) {
+                clearInterval(tick);
+                state.sfxRunning = false;
+                if (state.sfxBtn) state.sfxBtn.disabled = false;
+                if (e2 || !fs.existsSync(out)) {
+                    var tail = String(stderr || stdout || '').slice(-200);
+                    setSfxStatus('生成失败：' + ((e2 && e2.message) || tail || '无输出'), 'err');
+                    return;
+                }
+                var list = loadSfxHist();
+                list.unshift({ path: out, prompt: prompt, dur: dur, ts: Date.now() });
+                saveSfxHist(list);
+                state.sfxResults = list.slice(0, 12);
+                renderSfxResults();
+                setSfxStatus('完成：' + dur + 's · 用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒', 'ok');
+                log('音效生成完成：' + path.basename(out), 'ok');
+            });
+        });
+    }
+
+    function refreshPlayhead() {
+        try {
+            cs.evalScript('vcGetPlayerPosition()', function (r) {
+                try { var p = JSON.parse(r); if (p && typeof p.positionSec === 'number') state.playheadSec = p.positionSec; } catch (e) {}
+            });
+        } catch (e) {}
+    }
+
+    function insertAudioFile(file, trackIdx, posSec) {
+        if (!file || !fs.existsSync(file)) return;
+        var payload = { wavPath: file, trackIndex: (typeof trackIdx === 'number' ? trackIdx : 1),
+            positionSec: (typeof posSec === 'number' ? posSec : 0), colorLabel: 3 };
+        cs.evalScript('vcInsertPayload = ' + JSON.stringify(payload) + ';', function () {
+            cs.evalScript('vcInsertToTimelineStr()', function (r) {
+                var ok = false; try { ok = JSON.parse(r).ok; } catch (e) {}
+                if (!ok) log('插入失败：' + r, 'err');
+            });
+        });
+    }
+
+    function playFileOnly(p) {
+        try {
+            if (state.playing) { try { state.playing.pause(); } catch (e) {} }
+            var a = new Audio('file:///' + p.replace(/\\/g, '/'));
+            state.playing = a; a.play();
+        } catch (e) {}
+    }
+
+    function renderSfxResults() {
+        if (!state.sfxList) return;
+        state.sfxList.innerHTML = '';
+        var list = state.sfxResults || [];
+        if (!list.length) { state.sfxList.appendChild(hint('还没有生成的音效')); return; }
+        list.forEach(function (it) {
+            if (!fs.existsSync(it.path)) return;
+            var box = el('div', 'border:1px solid #2a2a2a;border-radius:6px;padding:6px 8px;margin-top:6px;background:#111;');
+            var head = row('');
+            head.appendChild(el('span', 'font-size:10.5px;color:#9aa4b2;flex:1;', (it.prompt || '').slice(0, 42) + (it.prompt && it.prompt.length > 42 ? '…' : '')));
+            head.appendChild(el('span', 'font-size:10px;color:#6f7d8f;', it.dur + 's'));
+            head.appendChild(btn('试听', 'padding:2px 8px;font-size:10.5px;', function () { playFileOnly(it.path); }));
+            head.appendChild(btn('插入', 'padding:2px 8px;font-size:10.5px;', function () {
+                var idx = Number((state.sfxTrack && state.sfxTrack.value) || 2);
+                refreshPlayhead();
+                setTimeout(function () { insertAudioFile(it.path, idx, state.playheadSec || 0); }, 150);
+            }));
+            box.appendChild(head);
+            var w = el('div', 'margin-top:4px;');
+            box.appendChild(w);
+            mountWave(w, it.path, 40);
+            makeDraggable(box, it.path);
+            state.sfxList.appendChild(box);
+        });
+    }
+
+    function buildSfxCard() {
+        var c = card('③ 生成音效（Stable Audio）');
+        c.appendChild(hint('文字描述 → 1~30 秒音效。英文描述更稳；生成的是立体声 44.1k wav，可直接拖进时间轴。'));
+        state.sfxPrompt = document.createElement('textarea');
+        state.sfxPrompt.placeholder = '描述要什么声音，例：rain hitting a metal roof, close and dense / 老式木门吱呀推开';
+        state.sfxPrompt.style.cssText = 'width:100%;height:52px;margin-top:6px;font-size:12px;line-height:1.5;padding:6px;background:#0f0f0f;border:1px solid #333;color:#ddd;border-radius:4px;box-sizing:border-box;';
+        c.appendChild(state.sfxPrompt);
+
+        var r = row('margin-top:8px;');
+        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '时长'));
+        state.sfxDur = document.createElement('input');
+        state.sfxDur.type = 'number'; state.sfxDur.value = '5'; state.sfxDur.min = '1'; state.sfxDur.max = '30'; state.sfxDur.step = '1';
+        state.sfxDur.style.cssText = 'width:50px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        r.appendChild(state.sfxDur);
+        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '秒 · 步数'));
+        state.sfxSteps = document.createElement('input');
+        state.sfxSteps.type = 'number'; state.sfxSteps.value = '8'; state.sfxSteps.min = '1'; state.sfxSteps.max = '60'; state.sfxSteps.step = '1';
+        state.sfxSteps.style.cssText = 'width:46px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        r.appendChild(state.sfxSteps);
+        r.appendChild(el('span', 'flex:1;'));
+        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '插入到'));
+        state.sfxTrack = document.createElement('select');
+        state.sfxTrack.style.cssText = 'font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        [['0', 'A1'], ['1', 'A2'], ['2', 'A3'], ['3', 'A4']].forEach(function (x) {
+            var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; state.sfxTrack.appendChild(o);
+        });
+        state.sfxTrack.value = '2';
+        r.appendChild(state.sfxTrack);
+        c.appendChild(r);
+
+        state.sfxNeg = document.createElement('input');
+        state.sfxNeg.type = 'text';
+        state.sfxNeg.placeholder = '负面提示（可选）：不想要什么，如 speech, music';
+        state.sfxNeg.style.cssText = 'width:100%;margin-top:6px;font-size:11px;padding:4px 6px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;box-sizing:border-box;';
+        c.appendChild(state.sfxNeg);
+
+        var r2 = row('margin-top:8px;');
+        state.sfxBtn = btn('▶ 生成音效', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 14px;font-size:12px;', runSfx);
+        r2.appendChild(state.sfxBtn);
+        state.sfxStatus = el('span', 'font-size:11px;color:#c8cdd6;flex:1;', '待命');
+        r2.appendChild(state.sfxStatus);
+        c.appendChild(r2);
+
+        state.sfxList = el('div', 'margin-top:8px;');
+        c.appendChild(state.sfxList);
+        state.sfxResults = loadSfxHist().slice(0, 12);
+        renderSfxResults();
+        return c;
+    }
+
+    // ---------- 生成音乐（ACE-Step） ----------
+    var ACE_REL = 'ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf';
+    var MUSIC_HIST = 'music_history.json';
+
+    function aceModelPath() { return path.join(pkgOf(), 'models', ACE_REL.split('/').join(path.sep)); }
+    function musicHistFile() { return path.join(extRoot, 'collect', 'audiocpp', MUSIC_HIST); }
+
+    function loadMusicHist() {
+        try {
+            var j = JSON.parse(fs.readFileSync(musicHistFile(), 'utf8'));
+            return Array.isArray(j) ? j : [];
+        } catch (e) { return []; }
+    }
+    function saveMusicHist(list) {
+        try {
+            fs.mkdirSync(path.dirname(musicHistFile()), { recursive: true });
+            fs.writeFileSync(musicHistFile(), JSON.stringify(list.slice(0, 30), null, 1), 'utf8');
+        } catch (e) {}
+    }
+
+    function setMusicStatus(msg, type) {
+        if (!state.musicStatus) return;
+        state.musicStatus.textContent = msg;
+        state.musicStatus.style.color = type === 'ok' ? '#7fd68b' : type === 'err' ? '#f2879a' : '#c8cdd6';
+    }
+
+    function ensureAceModel(cb) {
+        var m = aceModelPath();
+        if (fs.existsSync(m)) { cb(null, m); return; }
+        setMusicStatus('首次使用：下载 ACE-Step 模型（5.9GB，只需一次）…');
+        msDownload(ACE_REL, m, function (err) { cb(err, m); }, function (done, total) {
+            setMusicStatus('下载 ACE-Step ' + (total ? Math.round(done * 100 / total) : 0) + '%（' + Math.round(done / 1048576) + ' / ' + Math.round(total / 1048576) + 'MB）');
+        });
+    }
+
+    function runMusic() {
+        if (state.musicRunning) return;
+        var prompt = ((state.musicPrompt && state.musicPrompt.value) || '').trim();
+        if (!prompt) { setMusicStatus('先写风格描述，如 cinematic suspense strings, 80 bpm', 'err'); return; }
+        var lyrics = ((state.musicLyrics && state.musicLyrics.value) || '').trim();
+        var dur = Math.max(5, Math.min(240, Number((state.musicDur && state.musicDur.value) || 30)));
+        var bpm = ((state.musicBpm && state.musicBpm.value) || '').trim();
+        var useLyrics = ((state.musicMode && state.musicMode.value) || 'text2music');
+
+        state.musicRunning = true;
+        if (state.musicBtn) state.musicBtn.disabled = true;
+        setMusicStatus('检查模型…');
+        ensureAceModel(function (err, model) {
+            if (err) { state.musicRunning = false; if (state.musicBtn) state.musicBtn.disabled = false; setMusicStatus('模型不可用：' + err.message, 'err'); return; }
+            var cli = path.join(pkgOf(), 'audiocpp_cli.exe');
+            if (!fs.existsSync(cli)) { state.musicRunning = false; if (state.musicBtn) state.musicBtn.disabled = false; setMusicStatus('找不到 audiocpp_cli.exe', 'err'); return; }
+            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'music');
+            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+            var out = path.join(outDir, 'music_' + stamp + '.wav');
+            var args = ['--task', 'gen', '--family', 'ace_step', '--model', model, '--backend', 'cuda',
+                '--threads', '8', '--text', prompt, '--duration-seconds', String(dur),
+                '--num-inference-steps', '8', '--out', out];
+            if (lyrics) { args.splice(args.length - 2, 0, '--lyrics', lyrics); }
+            if (bpm) { args.splice(args.length - 2, 0, '--request-option', 'bpm=' + bpm); }
+            if (useLyrics === 'instrumental') { args.splice(args.length - 2, 0, '--request-option', 'lyrics='); }
+
+            var t0 = Date.now();
+            var tick = setInterval(function () {
+                setMusicStatus('生成中… 已用 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒');
+            }, 400);
+            setMusicStatus('生成中（先加载模型，首次较慢）…');
+            cp.execFile(cli, args, { timeout: 3600000, maxBuffer: 16 << 20 }, function (e2, stdout, stderr) {
+                clearInterval(tick);
+                state.musicRunning = false;
+                if (state.musicBtn) state.musicBtn.disabled = false;
+                if (e2 || !fs.existsSync(out)) {
+                    var tail = String(stderr || stdout || '').slice(-200);
+                    setMusicStatus('生成失败：' + ((e2 && e2.message) || tail || '无输出'), 'err');
+                    return;
+                }
+                var list = loadMusicHist();
+                list.unshift({ path: out, prompt: prompt, dur: dur, ts: Date.now() });
+                saveMusicHist(list);
+                state.musicResults = list.slice(0, 10);
+                renderMusicResults();
+                setMusicStatus('完成：' + dur + 's · 用时 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒', 'ok');
+                log('音乐生成完成：' + path.basename(out), 'ok');
+            });
+        });
+    }
+
+    function renderMusicResults() {
+        if (!state.musicList) return;
+        state.musicList.innerHTML = '';
+        var list = state.musicResults || [];
+        if (!list.length) { state.musicList.appendChild(hint('还没有生成的音乐')); return; }
+        list.forEach(function (it) {
+            if (!fs.existsSync(it.path)) return;
+            var box = el('div', 'border:1px solid #2a2a2a;border-radius:6px;padding:6px 8px;margin-top:6px;background:#111;');
+            var head = row('');
+            head.appendChild(el('span', 'font-size:10.5px;color:#9aa4b2;flex:1;', (it.prompt || '').slice(0, 40) + (it.prompt && it.prompt.length > 40 ? '…' : '')));
+            head.appendChild(el('span', 'font-size:10px;color:#6f7d8f;', it.dur + 's'));
+            head.appendChild(btn('试听', 'padding:2px 8px;font-size:10.5px;', function () { playFileOnly(it.path); }));
+            head.appendChild(btn('插入', 'padding:2px 8px;font-size:10.5px;', function () {
+                var idx = Number((state.musicTrack && state.musicTrack.value) || 1);
+                refreshPlayhead();
+                setTimeout(function () { insertAudioFile(it.path, idx, state.playheadSec || 0); }, 150);
+            }));
+            box.appendChild(head);
+            var w = el('div', 'margin-top:4px;');
+            box.appendChild(w);
+            mountWave(w, it.path, 40);
+            makeDraggable(box, it.path);
+            state.musicList.appendChild(box);
+        });
+    }
+
+    function buildMusicCard() {
+        var c = card('④ 生成音乐（ACE-Step）');
+        c.appendChild(hint('文字 → 配乐；可填歌词出歌。8G 显卡实测：10~15 秒约 40 秒出，30 秒会因显存溢出飙到 8 分钟以上——长配乐请分段生成再拼。'));
+        state.musicPrompt = document.createElement('textarea');
+        state.musicPrompt.placeholder = '风格描述，例：cinematic suspense strings, slow build, 80 bpm / 温暖钢琴，轻快';
+        state.musicPrompt.style.cssText = 'width:100%;height:46px;margin-top:6px;font-size:12px;line-height:1.5;padding:6px;background:#0f0f0f;border:1px solid #333;color:#ddd;border-radius:4px;box-sizing:border-box;';
+        c.appendChild(state.musicPrompt);
+
+        state.musicLyrics = document.createElement('textarea');
+        state.musicLyrics.placeholder = '歌词（可选；留空=纯音乐。写歌词时按行写，可用 [verse] [chorus] 分段）';
+        state.musicLyrics.style.cssText = 'width:100%;height:52px;margin-top:6px;font-size:11.5px;line-height:1.5;padding:6px;background:#0f0f0f;border:1px solid #333;color:#ddd;border-radius:4px;box-sizing:border-box;';
+        c.appendChild(state.musicLyrics);
+
+        var r = row('margin-top:8px;');
+        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '时长'));
+        state.musicDur = document.createElement('input');
+        state.musicDur.type = 'number'; state.musicDur.value = '15'; state.musicDur.min = '5'; state.musicDur.max = '240'; state.musicDur.step = '5';
+        state.musicDur.style.cssText = 'width:56px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        r.appendChild(state.musicDur);
+        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '秒 · BPM'));
+        state.musicBpm = document.createElement('input');
+        state.musicBpm.type = 'number'; state.musicBpm.placeholder = '自动'; state.musicBpm.min = '40'; state.musicBpm.max = '220';
+        state.musicBpm.style.cssText = 'width:56px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        r.appendChild(state.musicBpm);
+        r.appendChild(el('span', 'flex:1;'));
+        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '插入到'));
+        state.musicTrack = document.createElement('select');
+        state.musicTrack.style.cssText = 'font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
+        [['0', 'A1'], ['1', 'A2'], ['2', 'A3'], ['3', 'A4']].forEach(function (x) {
+            var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; state.musicTrack.appendChild(o);
+        });
+        state.musicTrack.value = '1';
+        r.appendChild(state.musicTrack);
+        c.appendChild(r);
+
+        var r2 = row('margin-top:8px;');
+        state.musicBtn = btn('▶ 生成音乐', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 14px;font-size:12px;', runMusic);
+        r2.appendChild(state.musicBtn);
+        state.musicStatus = el('span', 'font-size:11px;color:#c8cdd6;flex:1;', '待命');
+        r2.appendChild(state.musicStatus);
+        c.appendChild(r2);
+
+        state.musicList = el('div', 'margin-top:8px;');
+        c.appendChild(state.musicList);
+        state.musicResults = loadMusicHist().slice(0, 10);
+        renderMusicResults();
         return c;
     }
 
@@ -857,6 +1215,12 @@
         // ① 拆声音（三轨）
         root.appendChild(buildSepCard());
 
+        // ③ 生成音效
+        root.appendChild(buildSfxCard());
+
+        // ④ 生成音乐
+        root.appendChild(buildMusicCard());
+
         // 模型库（折叠）
         var _f1 = fold('模型库', false, '按需下载 · 已装模型会在列表里标绿');
         var c1 = _f1.body;
@@ -963,7 +1327,7 @@
                 checkHealth();
             });
         }
-        window.__acOnShow = function () { build(); checkHealth(); };
+        window.__acOnShow = function () { build(); checkHealth(); refreshPlayhead(); };
     }
 
     init();

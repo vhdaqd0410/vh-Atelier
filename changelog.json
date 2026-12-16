@@ -4,6 +4,37 @@
  "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
  "versions": [
   {
+   "version": "1.93.0",
+   "date": "2026-12-16",
+   "title": "音频工坊：新增「生成音效」（Stable Audio 3 SFX）与「生成音乐」（ACE-Step）",
+   "changes": [
+    {
+     "type": "feat",
+     "text": "新增「③ 生成音效」：文字描述 → 1~30 秒音效，模型 Stable Audio 3 Small SFX（Q8，1.6GB，首次自动下载）；可设时长/步数/负面提示，结果带波形，可试听、拖进时间轴、一键插入 A1~A4，历史保留最近 12 条"
+    },
+    {
+     "type": "feat",
+     "text": "新增「④ 生成音乐」：ACE-Step 1.5 Turbo（Q8，5.9GB，首次自动下载），文字描述 + 可选歌词 + 时长 + BPM（turbo 固定 8 步）；结果带波形、试听、插入 A1~A4，历史保留最近 10 条"
+    },
+    {
+     "type": "feat",
+     "text": "生成结果落盘 collect/audiocpp/sfx、collect/audiocpp/music，历史写 sfx_history.json / music_history.json，重开面板不丢"
+    },
+    {
+     "type": "fix",
+     "text": "模型下载统一走 ModelScope 镜像并显示百分比（audio.cpp 自带下载依赖 huggingface，本机不可达）"
+    },
+    {
+     "type": "note",
+     "text": "实测（RTX 4060 Ti 8G）：Stable Audio 生成 5 秒音效含加载共 1.5 秒；ACE-Step 生成 10 秒 50 秒、15 秒 39 秒，但 30 秒会因显存溢出飙到 505 秒——面板默认时长已设为 15 秒并注明长配乐要分段生成"
+    },
+    {
+     "type": "note",
+     "text": "下一步：创造声音（二维声场 + 分层配方 + 60 秒录制）、选中视频一键声音设计（6 轨）"
+    }
+   ]
+  },
+  {
    "version": "1.92.0",
    "date": "2026-12-16",
    "title": "音频工坊改版：折叠式模型库 + 新增「拆声音·三轨」（人声/音乐/音效）",

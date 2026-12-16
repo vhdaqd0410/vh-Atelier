@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.92.0",
-  "buildTime": "2026-12-16 10:00:45",
+  "version": "1.93.0",
+  "buildTime": "2026-12-16 11:13:26",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "音频工坊改版：折叠式模型库 + 新增「拆声音·三轨」"
+  "notes": "音频工坊：生成音效（Stable Audio）+ 生成音乐（ACE-Step）"
 }
