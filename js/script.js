@@ -1802,7 +1802,7 @@
                     _tagModal({
                         count: res.count,
                         subCount: res.subCount || 0,
-                        chars: (res.roles || []).map(function (r) { return { name: r.cn || r.en, en: r.en, title: '' }; }),
+                        chars: (res.roles || []).map(function (r) { return { name: r.cn || r.en, en: r.en, title: r.title || '' }; }),
                         outDir: res.outDir,
                         files: res.files
                     });

@@ -97,12 +97,15 @@ def main():
         chk("字幕卡给了称号", bool(lmz and lmz.get("title") == "首席设计师"), lmz)
         chk("首见集正确", bool(lmz and lmz.get("ep") == 1), lmz)
         files = d.get("files") or []
-        chk("只产出一个 CSV", len(files) == 1 and files[0].lower().endswith(".csv"), files)
+        chk("产出 CSV + TXT 两份", len(files) == 2 and files[1].endswith(".txt"), files)
         if files:
             csv_text = read(files[0])
-            chk("表头是 序号/中文名/英文名", csv_text.splitlines()[0] == "序号,中文名,英文名",
-                csv_text.splitlines()[0] if csv_text else "")
+            header = csv_text.splitlines()[0] if csv_text else ""
+            chk("表头是 序号/中文名/称号/英文名", header == "序号,中文名,称号,英文名", header)
             chk("CSV 里有何飞与李木子", "何飞" in csv_text and "李木子" in csv_text)
+            chk("CSV 里带称号", "首席设计师" in csv_text, csv_text.splitlines()[:3])
+            txt_text = read(files[1]) if len(files) > 1 else ""
+            chk("TXT 是「名字 称号」", ("李木子 首席设计师" in txt_text), txt_text.splitlines()[:3])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

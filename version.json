@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.95.1",
-  "buildTime": "2026-12-16 13:13:49",
+  "version": "1.96.0",
+  "buildTime": "2026-12-16 14:23:43",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "创造声音：录制改为按拖动节奏发声"
+  "notes": "人名条支持名字+称号（CSV 称号列 + TXT 成对）"
 }

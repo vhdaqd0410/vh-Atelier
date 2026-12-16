@@ -123,13 +123,15 @@
 
     var SYS = [
         '你是短剧剧本的整理助手。用户会给你一段剧本原文。请输出一个 JSON 对象：',
-        '{"roles":[{"cn":"中文名","en":"英文名"}], "subtitles":[{"text":"字幕内容","ep":集数,"scene":"场景号"}]}',
+        '{"roles":[{"cn":"中文名","en":"英文名","title":"称号"}], "subtitles":[{"text":"字幕内容","ep":集数,"scene":"场景号"}]}',
         '',
         '【roles：角色】',
         '1) 只收有具体名字的角色；路人、宾客、司机、机长、士兵、店员、群演、众人、守卫、医生等泛称一律不收。',
         '2) 中文剧本：cn 填中文名，en 留空；原文同时给出英文名（如「艾娃 Ava」）时两个都填。',
         '3) 英文剧本：en 填英文名（保持原文写法），cn 留空；原文给了中文译名时两个都填。',
         '4) 同一角色不要重复。',
+        '4b) title 填这个人的「称号/身份」：4~8 个字的最短身份标签，例如 沈氏千金、古董修复师、顾氏总裁、落魄千金、退休教师。',
+        '    只能依据剧本里写明或可明确推断的身份填写；看不出身份就留空字符串。不要用「主角/配角/路人/众人」这类泛称，不要带标点。',
         '',
         '【subtitles：时间过渡字幕】',
         '5) 只收「独立的时间过渡/活动标题」字幕，例如：字幕：三年后 / 添加字幕：三个月后 / 字幕浮现"次日清晨" /',
@@ -188,11 +190,13 @@
             if (!r) return;
             var cn = String(r.cn || r['中文名'] || '').trim();
             var en = String(r.en || r['英文名'] || '').trim();
+            var ti = String(r.title || r['称号'] || '').trim();
             if (!cn && !en) return;
             var key = (en ? en.toUpperCase() : cn);
-            if (!map[key]) { map[key] = { cn: cn, en: en }; order.push(key); return; }
+            if (!map[key]) { map[key] = { cn: cn, en: en, title: ti }; order.push(key); return; }
             if (!map[key].cn && cn) map[key].cn = cn;
             if (!map[key].en && en) map[key].en = en;
+            if (!map[key].title && ti) map[key].title = ti;
         });
         return order.map(function (k) { return map[k]; });
     }
@@ -275,13 +279,19 @@
     function writeCsv(roles, show, dir) {
         try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
         var file = path.join(dir, show + '_人名条.csv');
-        var lines = ['序号,中文名,英文名'];
+        var txtFile = path.join(dir, show + '_人名条.txt');
+        var names = roles.map(function (r) { return r.cn || ''; }).filter(Boolean);
+        var lines = ['序号,中文名,称号,英文名'];
+        var pairs = [];
         roles.forEach(function (r, i) {
-            var cn = r.cn || '', en = r.en || '';
+            var cn = r.cn || '', en = r.en || '', ti = r.title || '';
+            names.forEach(function (n) { if (ti.indexOf(n) === 0 && ti.length > n.length) ti = ti.slice(n.length); });
             if (!en && cn && !/[\u4e00-\u9fff]/.test(cn)) { en = cn; cn = ''; }
-            lines.push([i + 1, cn, en].map(function (x) { return /[,"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(','));
+            lines.push([i + 1, cn, ti, en].map(function (x) { return /[,"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(','));
+            pairs.push((cn || en) + (ti ? ' ' + ti : ''));
         });
         fs.writeFileSync(file, '\ufeff' + lines.join('\r\n'), 'utf8');
+        fs.writeFileSync(txtFile, '\ufeff' + pairs.join('\r\n'), 'utf8');
         return file;
     }
 

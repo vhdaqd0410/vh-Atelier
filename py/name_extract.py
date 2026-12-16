@@ -192,6 +192,16 @@ def parse(path):
                 if m2:
                     cards.append((norm(m2.group(1)), clean_title(m2.group(2))))
                     continue
+                # 中文「称号 名字」或「名字 称号」（如 陆家嫡女 陆清棠 / 陆清棠 顾氏少夫人）
+                m2b = re.match(r"^([\u4e00-\u9fff·]{2,10})\s+([\u4e00-\u9fff·]{2,4})$", text)
+                if m2b:
+                    a, b = m2b.group(1), m2b.group(2)
+                    idf = ("王", "妃", "爷", "总", "小姐", "少爷", "千金", "夫人", "太太", "少爷", "公子", "娘", "女", "妹", "兄", "夫君", "主子", "大人", "将军", "先生")
+                    if len(a) <= 3 and b.endswith(idf) and not a.endswith(idf):
+                        cards.append((a, clean_title(b)))
+                    else:
+                        cards.append((b, clean_title(a)))
+                    continue
                 m3 = re.match(r"^(.+?)\s+([A-Z][A-Z'\-]{1,20})$", text)
                 if m3 and re.search(r"ASSISTANT|HUSBAND|WIFE|FRIEND|MOTHER|FATHER|CEO|BOSS|LAWYER|"
                                     r"DOCTOR|NURSE|SISTER|BROTHER|DAUGHTER|SON|MANAGER|SECRETARY|"
@@ -333,18 +343,32 @@ def delivery_dir(showname):
 def write_csv(chars, showname, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, showname + "_人名条.csv")
+    txt_path = os.path.join(out_dir, showname + "_人名条.txt")
+    names = [r.get("cn") or "" for r in chars if r.get("cn")]
+    for r in chars:
+        ti = r.get("title") or ""
+        for n in names:
+            if ti.startswith(n) and len(ti) > len(n):
+                ti = ti[len(n):]
+                break
+        r["title"] = ti
+    rows = []
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["序号", "中文名", "英文名"])
+        w.writerow(["序号", "中文名", "称号", "英文名"])
         for i, r in enumerate(chars, 1):
-            cn = r["cn"] or ""
-            en = r["en"] or ""
+            cn = r.get("cn") or ""
+            en = r.get("en") or ""
+            ti = r.get("title") or ""
             if not cn and en:
                 cn = ""
             if not en and cn and not CJK.search(cn):
                 en, cn = cn, ""
-            w.writerow([i, cn, en])
-    return [path]
+            w.writerow([i, cn, ti, en])
+            rows.append("%s %s" % (cn or en, ti) if ti else (cn or en))
+    with open(txt_path, "w", encoding="utf-8-sig", newline="") as f:
+        f.write("\r\n".join(rows))
+    return [path, txt_path]
 
 
 def main():
