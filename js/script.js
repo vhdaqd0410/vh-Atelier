@@ -667,15 +667,60 @@
         progFill.style.cssText = 'height:100%;width:0;background:#537d96;transition:width .25s;';
         progWrap.appendChild(progFill);
         if (head.parentNode) head.parentNode.insertBefore(progWrap, head.nextSibling);
-        function setProg(pct, text) {
+        // 明显的进度浮层：标题 + 百分比 + 进度条 + 已用时长
+        var oldBusy = document.getElementById('__scrBusy');
+        if (oldBusy && oldBusy.parentNode) oldBusy.parentNode.removeChild(oldBusy);
+        var busyBox = document.createElement('div');
+        busyBox.id = '__scrBusy';
+        busyBox.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:99990;' +
+            'width:320px;background:#161a21;border:1px solid #2f3a48;border-radius:10px;padding:14px 16px;' +
+            'box-shadow:0 10px 30px rgba(0,0,0,.55);display:none;pointer-events:none;';
+        var busyTitle = document.createElement('div');
+        busyTitle.style.cssText = 'font-size:13px;color:#e8ecf4;font-weight:600;margin-bottom:8px;';
+        var busyTrack = document.createElement('div');
+        busyTrack.style.cssText = 'height:10px;background:#0f1115;border-radius:6px;overflow:hidden;border:1px solid #232a35;';
+        var busyFill = document.createElement('div');
+        busyFill.style.cssText = 'height:100%;width:0;background:linear-gradient(90deg,#537d96,#7fd68b);transition:width .25s;';
+        var busyText = document.createElement('div');
+        busyText.style.cssText = 'font-size:11px;color:#9aa4b2;margin-top:7px;line-height:1.5;';
+        busyTrack.appendChild(busyFill);
+        busyBox.appendChild(busyTitle); busyBox.appendChild(busyTrack); busyBox.appendChild(busyText);
+        document.body.appendChild(busyBox);
+        var busyTimer = null, busyT0 = 0, busyLabel = '', busyPct = 0;
+
+        function busyTick() {
+            if (!busyT0) return;
+            var sec = Math.round((Date.now() - busyT0) / 1000);
+            busyText.textContent = (busyLabel || '') + '　已用 ' + sec + ' 秒';
+        }
+
+        function busyShow(title) {
+            if (title) busyTitle.textContent = title;
+            if (!busyT0) { busyT0 = Date.now(); busyTimer = setInterval(busyTick, 500); }
+            busyBox.style.display = '';
+        }
+
+        function busyHide() {
+            busyBox.style.display = 'none';
+            if (busyTimer) { clearInterval(busyTimer); busyTimer = null; }
+            busyT0 = 0; busyLabel = ''; busyPct = 0;
+        }
+
+        function setProg(pct, text, title) {
             if (text !== undefined && transState) transState.textContent = text;
             if (pct === null) {
                 progWrap.style.display = 'none';
                 progFill.style.width = '0';
+                busyHide();
                 return;
             }
             progWrap.style.display = '';
             progFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+            busyShow(title || busyTitle.textContent || '处理中…');
+            busyPct = Math.max(0, Math.min(100, pct));
+            busyFill.style.width = busyPct + '%';
+            busyLabel = (text !== undefined ? text : '') + '（' + Math.round(busyPct) + '%）';
+            busyTick();
         }
         var mailBtn = document.createElement('button');
         mailBtn.textContent = '📮';
@@ -1572,7 +1617,7 @@
                     if (idx >= targets.length) { finish(); return; }
                     var slice = targets.slice(idx, idx + BATCH);
                     var texts = slice.map(function (x) { return extractEnglish(x); });
-                    setProg(3 + (idx / targets.length) * 92, (label || '翻译') + ' ' + Math.min(idx + BATCH, targets.length) + '/' + targets.length);
+                    setProg(3 + (idx / targets.length) * 92, (label || '翻译') + ' ' + Math.min(idx + BATCH, targets.length) + '/' + targets.length, '剧本翻译');
                     ai.translateBatch(texts).then(function (arr) {
                         for (var k = 0; k < slice.length; k++) {
                             var zh = arr[k] || '';
@@ -1622,9 +1667,10 @@
             }
             var n0 = collectTargets(curEp).length;
             if (!n0) { setProg(null, '该范围没有可翻译的英文台词'); return; }
+            setProg(1, '准备翻译…', '剧本翻译');
             translateEpisode(curEp, function (n) {
                 if (n < 0) return;
-                setProg(100, '已翻译 ' + n + ' 条（已保存）');
+                setProg(100, '已翻译 ' + n + ' 条（已保存）', '剧本翻译');
                 setTimeout(function () { setProg(null); }, 1500);
             });
         }
@@ -1791,13 +1837,13 @@
             var useAI = !!(ai && typeof ai.configured === 'function' && ai.configured());
             if (!useAI) { localExtractNameTags(); return; }
             nameBtn.disabled = true;
-            setProg(2, 'AI 读取剧本…');
+            setProg(2, 'AI 读取剧本…', '提取人名条');
             ai.extract(docxPath, function (i, n) {
-                setProg(5 + ((i + 1) / Math.max(1, n)) * 90, 'AI 提取中 ' + (i + 1) + '/' + n + ' 段…');
+                setProg(5 + ((i + 1) / Math.max(1, n)) * 90, 'AI 提取中 ' + (i + 1) + '/' + n + ' 段…', '提取人名条');
             }, function (err, res) {
                 nameBtn.disabled = false;
                 if (!err && res) {
-                    setProg(100, '完成：' + res.count + ' 个角色' + (res.subCount ? '、' + res.subCount + ' 条时间字幕' : ''));
+                    setProg(100, '完成：' + res.count + ' 个角色' + (res.subCount ? '、' + res.subCount + ' 条时间字幕' : ''), '提取人名条');
                     setTimeout(function () { setProg(null); }, 1500);
                     _tagModal({
                         count: res.count,

@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.96.1",
-  "buildTime": "2026-12-16 15:03:35",
+  "version": "1.96.2",
+  "buildTime": "2026-12-17 10:14:54",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "清理过期测试断言 + 修 changelog items"
+  "notes": "剧本提取/翻译加明显进度浮层"
 }
