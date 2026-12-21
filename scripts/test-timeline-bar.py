@@ -84,8 +84,9 @@ else:
 #stage{width:__W__px;padding:12px;box-sizing:border-box;}
 __CSS__
 </style></head><body>
-<div id="stage"><div id="tlBar"></div></div>
+<div id="stage"><button id="tlStatusText"></button><div id="tlBar"></div></div>
 <script>
+window.prompt=function(){return null;};
 window.__calls=[];
 function CSInterface(){this.evalScript=function(code,cb){
   window.__calls.push(code);
@@ -95,14 +96,15 @@ function CSInterface(){this.evalScript=function(code,cb){
 </script>
 <script>__JS__</script>
 <script>
-window.addEventListener('load',function(){setTimeout(function(){
+window.addEventListener('load',function(){
   var out={btns:[],wsOpts:0,status:'',calls:[],boxes:[],overlaps:[],rows:0};
   var bar=document.querySelector('.tl-bar');
   if(bar){
     bar.querySelectorAll('.tl-btn').forEach(function(b){out.btns.push(b.textContent);});
     // 依次点每个按钮，记录发出的脚本
     bar.querySelectorAll('.tl-btn').forEach(function(b){ b.click(); });
-    // 格式按钮是「点两次确认」，再来一次才真正发出脚本
+    out.firstCall=window.__calls.some(c=>c.includes('tlDeleteKeyframes') || c.includes('tlSetSeqFormatStr'));
+    document.getElementById('tlDelKeyAll').click();
     var fb=document.getElementById('tlSeqFmt'); if(fb){ fb.click(); }
     var s=document.getElementById('tlWsSel');
     if(s){ out.wsOpts=s.options.length; s.value='Editing';
@@ -124,7 +126,7 @@ window.addEventListener('load',function(){setTimeout(function(){
   }
   out.calls=window.__calls.slice();
   var pre=document.createElement('pre');pre.id='__p';pre.textContent=JSON.stringify(out);document.body.appendChild(pre);
-},500);});
+});
 </script></body></html>"""
     tmp = tempfile.mkdtemp(prefix='vh_tlbar_')
     try:
@@ -133,11 +135,11 @@ window.addEventListener('load',function(){setTimeout(function(){
             htmlx = TPL.replace('__W__', str(W)).replace('__CSS__', css).replace('__JS__', js)
             f = os.path.join(tmp, 't%d.html' % W)
             open(f, 'w', encoding='utf-8').write(htmlx)
-            r = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--no-sandbox',
-                                '--virtual-time-budget=4000', '--dump-dom',
+            r = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--no-first-run',
+                                '--user-data-dir=' + os.path.join(tmp, 'profile'), '--dump-dom',
                                 'file:///' + f.replace('\\', '/')],
                                capture_output=True, text=True, encoding='utf-8',
-                               errors='replace', timeout=150)
+                               errors='replace', timeout=25)
             m = re.search(r'<pre id="__p">([\s\S]*?)</pre>', r.stdout or '')
             if not m:
                 chk('宽度 %d 渲染出探针' % W, False, '无输出'); continue
@@ -145,7 +147,8 @@ window.addEventListener('load',function(){setTimeout(function(){
             if data is None:
                 data = d
                 chk('工具条有 8 个按钮（7 功能 + 诊断）', len(d['btns']) == 8, str(len(d['btns'])))
-                for want in ['删全部关键帧', '另存分集工程', '入点', '出点', '片段→I/O', '1080×1920·25', '🌐 翻译', '诊断']:
+                chk('首次点击不删除关键帧或改变序列', not data['firstCall'])
+                for want in ['删全部关键帧', '另存分集工程', '入点', '出点', '片段→I/O', '1080×1920·25', '翻译', '诊断']:
                     chk('有按钮「%s」' % want, want in d['btns'])
                 # 以下四项依赖 QE / 实现不完整，已按收尾决定移除
                 for gone in ['删全部效果', '解除嵌套', '位置互换', '清 I/O', '删当前关键帧']:

@@ -1,5 +1,5 @@
 // vh-Atelier 整合插件 - 两级导航切换逻辑
-// 工作台（组）→ 子功能（面板）。三组：字幕(字幕识别/字幕校对)、声音(人声分离/语音克隆/音效库/音乐)、交付(多版本导出/视频下载)
+// 工作台（组）→ 子功能（面板）。分组与子功能共用同一个切换入口。
 (function () {
     var panels = {
         media: document.getElementById('panel-media'),
@@ -50,7 +50,9 @@
 
     var groupBtns = document.querySelectorAll('.ws-group');
     var subTabBars = document.querySelectorAll('.ws-subtabs');
-    var allTabs = document.querySelectorAll('.tab');
+    var allTabs = document.querySelectorAll('.ws-subtabs .tab');
+    var activeName = 'progress';
+    var scrollPositions = {};
 
     // 每个组当前选中哪个 tab（切走再切回能记住）
     var currentInGroup = {};
@@ -117,6 +119,7 @@
     function syncTabHighlight(name) {
         allTabs.forEach(function (t) {
             t.classList.toggle('active', t.dataset.tab === name);
+            t.setAttribute('aria-pressed', String(t.dataset.tab === name));
         });
     }
 
@@ -124,13 +127,14 @@
     function syncGroupHighlight(group) {
         groupBtns.forEach(function (b) {
             b.classList.toggle('active', b.dataset.group === group);
+            b.setAttribute('aria-pressed', String(b.dataset.group === group));
         });
     }
 
     // 显示某个组的子 tab 条
     function showGroupBar(group) {
         subTabBars.forEach(function (bar) {
-            bar.style.display = (bar.dataset.group === group) ? '' : 'none';
+            bar.style.display = (bar.dataset.group === group && bar.childElementCount > 1) ? '' : 'none';
         });
     }
 
@@ -159,19 +163,16 @@
         if (name === 'bgm' && window.__bgmOnShow) {
             try { window.__bgmOnShow(); } catch (e) {}
         }
-        // 音乐聚合：切到时确保本地服务在跑并把播放器拉起来
+        // 音效库
         if (name === 'sfx' && window.__sfxOnShow) {
             try { window.__sfxOnShow(); } catch (e) {}
         }
-        // 待办：切到时刷新（跨天/外部改动后回来看到最新）
 
         // 剧本：切到剧本 tab 时若面板是空的（没在阅读、也没首页），渲染剧本库首页
         if (name === 'script' && window.__atShowScriptHome) {
             try { window.__atShowScriptHome(); } catch (e) {}
         }
         // 审片：切到时 iframe 若未加载则自动加载分秒帧
-        // 影视：切到时初始化（首次拉源列表）
-        // 电视直播：切到时加载频道列表
         if (name === 'shenpian' && window.__spAutoLoad) {
             try { window.__spAutoLoad(); } catch (e) {}
         }
@@ -179,7 +180,6 @@
         if (name === 'media' && window.__mediaOnShow) {
             try { window.__mediaOnShow(); } catch (e) {}
         }
-        // 网盘：切到时加载列表（并保留 iframe 管理界面入口）
         // 超分：切到时自动加载去字幕/超分站
         if (name === 'upscale' && window.__upscaleAutoLoad) {
             try { window.__upscaleAutoLoad(); } catch (e) {}
@@ -193,6 +193,9 @@
             try { window.__feedbackPanelOnShow(); } catch (e) {}
         }
         // 管理台：切到时把 iframe 拉起来并刷新待处理数
+        if (name === 'admin' && window.__adminPanelOnShow) {
+            try { window.__adminPanelOnShow(); } catch (e) {}
+        }
         if (name === 'prconv' && window.__prconvOnShow) {
             try { window.__prconvOnShow(); } catch (e) {}
         }
@@ -204,14 +207,20 @@
     // 切到某个 tab（面板 + 组条 + 高亮同步）
     function switchTab(name) {
         if (!panels[name]) return;
-        setTimeout(function () { try { window.__atSyncSticky && window.__atSyncSticky(); } catch (e) {} }, 0);
         var g = groupOf[name];
         if (!g) return;
+        var changed = name !== activeName;
+        if (changed) scrollPositions[activeName] = window.pageYOffset;
+        activeName = name;
         currentInGroup[g] = name;
         showPanel(name);
         showGroupBar(g);
         syncGroupHighlight(g);
         syncTabHighlight(name);
+        if (changed) {
+            window.scrollTo(0, scrollPositions[name] || 0);
+            document.dispatchEvent(new CustomEvent('vh:panelchange', { detail: name }));
+        }
         lazyInit(name);
     }
 
@@ -221,6 +230,11 @@
         var target = currentInGroup[g] || groups[g].default;
         switchTab(target);
     }
+
+    // 首屏沿用进度页，不提前触发其他面板的加载钩子。
+    showGroupBar(activeName);
+    syncGroupHighlight(activeName);
+    syncTabHighlight(activeName);
 
     // 事件：组按钮
     groupBtns.forEach(function (b) {
@@ -238,7 +252,10 @@
     // ---------- 启动预热：打开插件后陆续拉起本地服务 ----------
     // 目的：不再等用户点进某个板块才启动该服务，减少首次操作时的等待。
     // 策略：面板先渲染（不阻塞 UI），随后错峰预热，避免三个 node 同时抢占启动。
+    var warmupStarted = false;
     function warmupServices() {
+        if (warmupStarted) return;
+        warmupStarted = true;
         var tasks = [
             // [名称, 全局钩子名, 延迟 ms]
             ['网易云', '__ncmEnsure', 300],
@@ -283,26 +300,26 @@
     // ---------- 导航常驻：按真实高度校准 sticky 偏移 ----------
     // 三层导航（顶栏 / 工作台组栏 / 子标签栏）吸顶，偏移量按实际高度动态计算，
     // 避免写死像素导致字体或缩放变化时错位。
+    var headBar = document.querySelector('.top-head');
+    var groupBar = document.querySelector('.ws-groups');
     function syncStickyOffsets() {
         try {
-            var head = document.querySelector('.top-head');
-            var groups = document.querySelector('.ws-groups');
-            if (head) {
-                var h1 = Math.ceil(head.getBoundingClientRect().height);
+            if (headBar && groupBar) {
+                var h1 = Math.ceil(headBar.getBoundingClientRect().height);
+                var h2 = Math.ceil(groupBar.getBoundingClientRect().height);
                 document.documentElement.style.setProperty('--sticky-top-head', h1 + 'px');
-                if (groups) groups.style.top = h1 + 'px';
-                var h2 = groups ? Math.ceil(groups.getBoundingClientRect().height) : 0;
                 document.documentElement.style.setProperty('--sticky-top-groups', (h1 + h2) + 'px');
-                // 所有子标签栏统一偏移
-                subTabBars.forEach(function (bar) { bar.style.top = (h1 + h2) + 'px'; });
             }
         } catch (e) {}
     }
     syncStickyOffsets();
-    window.addEventListener('resize', syncStickyOffsets);
-    // 顶栏内容变化（如徽标出现）后重算
-    setTimeout(syncStickyOffsets, 400);
-    setTimeout(syncStickyOffsets, 1500);
+    if (window.ResizeObserver && headBar && groupBar) {
+        var stickyObserver = new ResizeObserver(syncStickyOffsets);
+        stickyObserver.observe(headBar);
+        stickyObserver.observe(groupBar);
+    } else {
+        window.addEventListener('resize', syncStickyOffsets);
+    }
     window.__atSyncSticky = syncStickyOffsets;
 
     // 暴露给其他板块调用：字幕识别 → 字幕校对 联动时切 tab

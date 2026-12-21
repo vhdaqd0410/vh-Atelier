@@ -15,7 +15,17 @@ if (!raw) {
     process.exit(1);
 }
 
-const text = fs.readFileSync(raw, 'utf8');
+// 总测试入口用内存样例，手工指定 XML 时保留原有的输出与逐段对比。
+const selftest = raw === '--selftest';
+function sampleClip(id, start, end) {
+    return '<clipitem id="clip-' + id + '"><name>' + id + '.mp4</name><start>' + start +
+        '</start><end>' + end + '</end><in>0</in><out>' + (end - start) + '</out>' +
+        '<file id="file-' + id + '"><pathurl>file:///' + id + '.mp4</pathurl></file></clipitem>';
+}
+const text = selftest ? '<xmeml><sequence><name>测试</name><duration>100</duration>' +
+    '<rate><timebase>25</timebase></rate><media><video><track>' + sampleClip('base', 0, 100) +
+    '</track><track>' + sampleClip('top', 30, 60) + '</track></video><audio><track>' +
+    sampleClip('audio', 0, 100) + '</track></audio></media></sequence></xmeml>' : fs.readFileSync(raw, 'utf8');
 let fails = 0;
 function check(label, ok, extra) {
     console.log('  %s %s%s', ok ? '✓' : '✗', label, extra ? '  ' + extra : '');
@@ -34,7 +44,8 @@ for (const t of s.tracks) {
         (t.sample || '').slice(0, 28));
 }
 
-const skip = s.tracks.filter(t => t.decor).map(t => t.index);
+// 这个样例明确保留两条视频轨，模拟用户取消勾选自动识别的装饰轨。
+const skip = selftest ? [] : s.tracks.filter(t => t.decor).map(t => t.index);
 console.log('\n  装饰轨(自动预判): %s', skip.map(i => 'V' + (i + 1)).join(', ') || '(无)');
 
 console.log('\n=== 处理 ===');
@@ -47,7 +58,7 @@ console.log('  合轨片段 %d  时长 %d  删禁用 %d  清音频 %d  修引用
 console.log('  保留 %s   跳过 %s', st.keptTracks.join('/'), st.skippedTracks.join('/') || '-');
 
 const outFile = path.join(path.dirname(raw), '_regress_out.xml');
-fs.writeFileSync(outFile, r.text, 'utf8');
+if (!selftest) fs.writeFileSync(outFile, r.text, 'utf8');
 
 console.log('\n=== 自检 ===');
 // 1. 负值残留
@@ -115,7 +126,11 @@ check('无超长异常片段', long === 0, '超长 ' + long + ' 处');
 check('片段字段齐全', missing === 0, '缺 ' + missing);
 check('时间轴顺序正常', segs.every((x, i) => i === 0 || x.st >= segs[i - 1].st));
 
-console.log('\n  输出: %s  (%d 段)', outFile, segs.length);
+if (selftest) {
+    const segments = segs.map(s => [s.nm, s.st, s.en]);
+    check('上轨覆盖后下轨正确接续', JSON.stringify(segments) ===
+        JSON.stringify([['base.mp4',0,30],['top.mp4',30,60],['base.mp4',60,100]]), JSON.stringify(segments));
+} else console.log('\n  输出: %s  (%d 段)', outFile, segs.length);
 
 // 6. 与期望输出对比
 if (expect && fs.existsSync(expect)) {

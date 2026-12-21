@@ -11,12 +11,10 @@
     var os = require('os');
     var child_process = require('child_process');
 
-    // 插件根目录（js/ 的上一级），供定位 py/ 等资源
-    // 翻译缓存状态（顶层声明，供 openScriptReader 与持久化函数共用）
-    var __transCacheFile = null;
-    var __curScriptPath = null;
-    var __transDebug = [];
+    // 从其它面板打开新剧本时，也要解绑上一份剧本的事件。
+    var disposeReader = null;
 
+    // 插件根目录（js/ 的上一级），供定位 py/ 等资源
     var extRoot = (function () {
         try {
             if (typeof __dirname !== 'undefined') {
@@ -473,6 +471,7 @@
     function showScriptHome() {
         var hostPanel = document.getElementById('panel-script');
         if (!hostPanel) return;
+        if (disposeReader) disposeReader();
         hostPanel.innerHTML = '';
         var box = document.createElement('div');
         box.id = 'scriptHomeBox';
@@ -598,6 +597,7 @@
         // 剧本阅读作为独立面板（panel-script + 顶部「剧本」组），不遮挡其它板块
         var hostPanel = document.getElementById('panel-script');
         if (!hostPanel) return;
+        if (disposeReader) disposeReader();
         // 记录最近阅读（跨项目，供剧本库首页）
         if (docxPath) pushRecentScript(docxPath, projectName);
         // 记为「在读」：点剧本组自动续读；关闭时清除
@@ -618,21 +618,24 @@
         // 搜索框
         var searchInp = document.createElement('input');
         searchInp.type = 'text';
-        searchInp.placeholder = '🔍 输入集号（如 3）或关键词…';
+        searchInp.placeholder = '输入集号或关键词';
+        searchInp.setAttribute('aria-label', '查找剧本或跳转集数');
+        searchInp.title = '输入 3 或第3集跳转 · Enter 下一处 · Shift+Enter 上一处 · Esc 清空';
         searchInp.style.cssText = 'flex:1;min-width:150px;background:#242424;color:#ddd;border:1px solid #444;border-radius:4px;padding:5px 8px;font-size:12px;';
         head.appendChild(searchInp);
         var searchState = document.createElement('span');
+        searchState.setAttribute('role', 'status');
         searchState.style.cssText = 'font-size:11px;color:#c9a86a;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
         head.appendChild(searchState);
         // 命中定位：上一条 / 下一条 / 只看命中
         var hitPrev = document.createElement('button');
         hitPrev.textContent = '↑';
-        hitPrev.title = '上一个命中';
+        hitPrev.title = '上一处（Shift+Enter）';
         hitPrev.style.cssText = 'background:#2a2a2a;color:#c9a86a;border:1px solid #4a4a2a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;display:none;';
         head.appendChild(hitPrev);
         var hitNext = document.createElement('button');
         hitNext.textContent = '↓';
-        hitNext.title = '下一个命中';
+        hitNext.title = '下一处（Enter）';
         hitNext.style.cssText = hitPrev.style.cssText;
         head.appendChild(hitNext);
         var onlyHitBtn = document.createElement('button');
@@ -666,14 +669,13 @@
         var progFill = document.createElement('div');
         progFill.style.cssText = 'height:100%;width:0;background:#537d96;transition:width .25s;';
         progWrap.appendChild(progFill);
-        if (head.parentNode) head.parentNode.insertBefore(progWrap, head.nextSibling);
         // 明显的进度浮层：标题 + 百分比 + 进度条 + 已用时长
         var oldBusy = document.getElementById('__scrBusy');
         if (oldBusy && oldBusy.parentNode) oldBusy.parentNode.removeChild(oldBusy);
         var busyBox = document.createElement('div');
         busyBox.id = '__scrBusy';
         busyBox.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:99990;' +
-            'width:320px;background:#161a21;border:1px solid #2f3a48;border-radius:10px;padding:14px 16px;' +
+            'width:320px;max-width:calc(100% - 24px);box-sizing:border-box;background:#161a21;border:1px solid #2f3a48;border-radius:10px;padding:14px 16px;' +
             'box-shadow:0 10px 30px rgba(0,0,0,.55);display:none;pointer-events:none;';
         var busyTitle = document.createElement('div');
         busyTitle.style.cssText = 'font-size:13px;color:#e8ecf4;font-weight:600;margin-bottom:8px;';
@@ -685,7 +687,7 @@
         busyText.style.cssText = 'font-size:11px;color:#9aa4b2;margin-top:7px;line-height:1.5;';
         busyTrack.appendChild(busyFill);
         busyBox.appendChild(busyTitle); busyBox.appendChild(busyTrack); busyBox.appendChild(busyText);
-        document.body.appendChild(busyBox);
+        box.appendChild(busyBox);
         var busyTimer = null, busyT0 = 0, busyLabel = '', busyPct = 0;
 
         function busyTick() {
@@ -707,6 +709,7 @@
         }
 
         function setProg(pct, text, title) {
+            if (!hostPanel.contains(box)) return;
             if (text !== undefined && transState) transState.textContent = text;
             if (pct === null) {
                 progWrap.style.display = 'none';
@@ -733,26 +736,24 @@
         switchBtn.title = '回到剧本库，换一个剧本';
         switchBtn.style.cssText = 'background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:12px;flex:0 0 auto;';
         switchBtn.addEventListener('click', function () {
-            document.removeEventListener('keydown', escHandler);
-            clearReading();   // 主动换剧本：不再续读当前这本
-            if (hostPanel) hostPanel.innerHTML = '';
-            showScriptHome();
+            closeReader();
             if (window.__atSwitchToScript) { try { window.__atSwitchToScript(); } catch (e) {} }
         });
         head.appendChild(switchBtn);
         var close = document.createElement('button');
         close.textContent = '✕ 关闭剧本';
-        close.title = '关闭剧本阅读，返回进度';
+        close.title = '关闭剧本阅读，返回剧本库';
         close.style.cssText = 'background:#4a2a2a;color:#ff9a9a;border:none;border-radius:4px;padding:4px 10px;cursor:pointer;font-size:12px;flex:0 0 auto;';
         head.appendChild(close);
         box.appendChild(head);
+        box.appendChild(progWrap);
 
         // ---------- 主体：左列表 + 右内容 ----------
         var main = document.createElement('div');
         main.style.cssText = 'flex:1;display:flex;overflow:hidden;min-height:0;';
         // 左栏：集数列表
         var sidebar = document.createElement('div');
-        sidebar.style.cssText = 'width:150px;flex:0 0 150px;border-right:1px solid #2a2a2a;overflow-y:auto;background:#141414;padding:6px 0;';
+        sidebar.style.cssText = 'position:relative;flex:0 0 22%;min-width:80px;max-width:150px;border-right:1px solid #2a2a2a;overflow-y:auto;background:#141414;padding:6px 0;';
         main.appendChild(sidebar);
         // 右栏：内容
         var body = document.createElement('div');
@@ -772,14 +773,13 @@
         if (restoreEp != null && eps.indexOf(restoreEp) >= 0) curEp = restoreEp;
         var curEpKey = curEp != null ? String(curEp) : 'all';
         var translating = false;
+        var translationsDirty = false;  // 后台翻译完成，但该集的正文还没刷新
         var transMap = {};           // 批量翻译缓存：'__'+epkey -> {台词行:译文}
         var lineTransMap = {};       // 单句翻译缓存
-        // 注意：下面这三个变量必须在 loadTransCache 之前声明并赋值，
-        // 否则 var 提升只带来 undefined，loadTransCache 里的赋值到不了模块级，
-        // saveTransCache 会因 !__curScriptPath 直接 return（表现为从不落盘）。
-        __transCacheFile = null;
-        __curScriptPath = null;
-        __transDebug = [];
+        // 每份剧本单独持有缓存路径，避免切换后旧的翻译回调写入新剧本。
+        var __transCacheFile = null;
+        var __curScriptPath = null;
+        var __transDebug = [];
         // 加载本剧本的翻译缓存：上次翻译过的，这次打开直接可用，不用再翻一遍
         loadTransCache(docxPath);
         try {
@@ -788,12 +788,10 @@
             if (_nEp || _nLn) transState.textContent = '（缓存 ' + _nEp + ' 集 / ' + _nLn + ' 句）';
         } catch (e) {}
         // 打开剧本默认补翻前两集（有缓存就跳过，没英文台词就跳过）
-        setTimeout(function () { try { autoTranslateFirstTwo(); } catch (e) {} }, 900);
+        var autoTimer = setTimeout(function () { try { autoTranslateFirstTwo(); } catch (e) {} }, 900);
 
     // ---------- 翻译缓存持久化 ----------
     // 按剧本文件路径分文件存，避免 localStorage 5MB 限制。
-    // 这三个变量在 script.js 顶层（IIFE 内）声明，供 openScriptReader 与
-    // 持久化函数共用，不能在这里重复 var 声明。
 
     function __tlog(msg) {
         try {
@@ -952,17 +950,8 @@
                 it.textContent = label;
                 sidebarMap[ep != null ? String(ep) : 'all'] = it;
                 it.addEventListener('click', function () {
-                    curEp = ep;
-                    curEpKey = curEp != null ? String(curEp) : 'all';
-                    viewEp = ep;
-                    searchKeyword = '';
                     searchInp.value = '';
-                    searchState.textContent = '';
-                    searchHits = []; hitIdx = -1;
-                    pendingScrollEp = ep;   // 全量渲染后滚到该集
-                    saveReading(docxPath, curEp);   // 记住读到第几集
-                    renderSidebar();
-                    render();
+                    jumpToEpisode(ep);
                 });
                 sidebar.appendChild(it);
             }
@@ -982,6 +971,10 @@
         }
 
         // ---------- 台词渲染 ----------
+        function cachedTranslation(text, ep) {
+            var batch = transMap['__' + (ep != null ? String(ep) : curEpKey)];
+            return lineTransMap[text] || (batch && batch[text]) || '';
+        }
         function renderDialogue(text, ep) {
             var m = text.match(/^([^:：]{1,50}?)[：:]\s*(.*)$/);
             if (!m) return '<div class="scr-dlg">' + escHtml(text) + '</div>';
@@ -997,23 +990,9 @@
             } else {
                 speechHtml = escHtml(speech).replace(/([\u4e00-\u9fff]+)/g, '<span style="color:#9a9a9a;font-size:12px;">$1</span>');
             }
-            // 关键词高亮
-            if (searchKeyword) {
-                var kw = searchKeyword;
-                speechHtml = hlText(speechHtml, kw);
-                roleHtml = hlText(roleHtml, kw);
-            }
             var spColor = isZhMain ? '#ff9090' : '#ff6b6b';
-            var cachedZh = lineTransMap[text];
-            var zhHtml = '';
-            if (cachedZh) zhHtml = '<div class="scr-zh">' + escHtml(cachedZh) + '</div>';
-            else {
-                // 批量翻译缓存（整集翻译按钮）：按该行自己的集号取，全量渲染下也能命中
-                var bk = (ep != null ? String(ep) : curEpKey);
-                if (bk && transMap['__' + bk] && transMap['__' + bk][text]) {
-                    zhHtml = '<div class="scr-zh">' + escHtml(transMap['__' + bk][text]) + '</div>';
-                }
-            }
+            var cachedZh = cachedTranslation(text, ep);
+            var zhHtml = cachedZh ? '<div class="scr-zh">' + escHtml(cachedZh) + '</div>' : '';
             var en = extractEnglish(text);
             return '<div class="scr-dlg" data-role="' + escHtml(rolePart) + '" data-speech="' + escHtml(speech) + '">'
                 + '<span class="scr-role" style="color:#ffb347;font-weight:700;">' + roleHtml + '</span>'
@@ -1023,12 +1002,12 @@
                 + '<span class="scr-trn" data-line="' + escHtml(text) + '" data-en="' + escHtml(en) + '" title="翻译本句">译</span>'
                 + zhHtml + '</div>';
         }
-        // 在已转义 HTML 上做关键词高亮（简单：大小写不敏感子串包 <mark>）—— 因 HTML 已含标签，仅在纯文本段操作有风险；改为渲染前对原文高亮。
-        function hlText(escapedHtml, kw) { return escapedHtml; } // 占位，实际用 render 层高亮
 
         // 渲染右栏（全量渲染所有集：选集只做滚动定位，上下滚可连续阅读相邻集）
         function render() {
+            translationsDirty = false;
             var lines = data.lines || [];
+            var filteredEpisodes = searchKeyword && onlyHits ? [] : null;
             var html = '';
             epMarks = [];   // [集号, 元素] 缓存，避免滚动时反复查询 DOM
             for (var li = 0; li < lines.length; li++) {
@@ -1036,13 +1015,12 @@
                 var t = x.text || '';
                 var tp = x.type || 'plain';
                 // 关键词：默认保留全文（看得到上下文），切到「只看命中」时才过滤
-                if (searchKeyword && onlyHits) {
-                    if (t.toLowerCase().indexOf(searchKeyword) < 0) continue;
+                if (searchKeyword && onlyHits && t.toLowerCase().indexOf(searchKeyword) < 0) {
+                    if (tp !== 'dialogue' || String(cachedTranslation(t, x.episode)).toLowerCase().indexOf(searchKeyword) < 0) continue;
                 }
-                var disp = escHtml(t);
-                if (searchKeyword) {
-                    disp = hlOnPlain(t);
-                }
+                if (filteredEpisodes) filteredEpisodes.push(x.episode);
+                // 台词含角色、括注等格式，统一在 applyHighlight 处理，无需重复转义/高亮。
+                var disp = tp === 'dialogue' ? '' : hlOnPlain(t);
                 if (tp === 'ep_title') {
                     html += '<div class="scr-ept" data-ep="' + (x.episode != null ? x.episode : '') + '" data-raw="' + escHtml(t) + '">' + disp + '</div>';
                     epMarks.push(x.episode);
@@ -1064,6 +1042,10 @@
                 (searchKeyword ? (onlyHits ? '没有匹配「' + escHtml(searchKeyword) + '」的内容' : '剧本暂无内容')
                                : '剧本暂无内容') + '</div>';
             body.innerHTML = html || emptyHtml;
+            // 只看命中时集标题常被过滤掉，每条命中行保留自身的集号。
+            if (filteredEpisodes) filteredEpisodes.forEach(function (ep, i) {
+                if (ep != null) body.children[i].setAttribute('data-ep', ep);
+            });
             epMarksDirty = true;
             applyHighlight();
             refreshHitUI();
@@ -1076,6 +1058,20 @@
                 // 普通重渲染：按当前滚动位置回填左栏高亮
                 onBodyScroll();
             }
+        }
+
+        // 正文已包含全部集数，只有退出关键词模式或补入新译文时才需要重绘。
+        function jumpToEpisode(ep) {
+            var hadHighlights = !!searchKeyword;
+            searchKeyword = '';
+            viewEp = curEp = ep;
+            curEpKey = ep == null ? 'all' : String(ep);
+            if (hadHighlights || translationsDirty) render();
+            else updateHitUI();
+            if (ep == null) body.scrollTop = 0;
+            else scrollToEp(ep);
+            updateSidebarActive(ep);
+            saveReading(docxPath, ep);
         }
 
         // 滚动到指定集的标题行（顶部对齐）
@@ -1122,6 +1118,7 @@
             if (syncRaf) return;
             syncRaf = (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(function () {
                 syncRaf = null;
+                if (!isReaderActive() || (searchKeyword && onlyHits)) return;
                 var ep = readVisibleEp();
                 if (ep != null && ep !== viewEp) {
                     viewEp = ep;
@@ -1147,10 +1144,16 @@
             if (searchHits.length === 0) { hitIdx = -1; updateHitUI(); return; }
             if (idx < 0) idx = searchHits.length - 1;
             if (idx >= searchHits.length) idx = 0;
-            for (var i = 0; i < searchHits.length; i++) searchHits[i].classList.remove('scr-hl-cur');
+            if (searchHits[hitIdx]) searchHits[hitIdx].classList.remove('scr-hl-cur');
             hitIdx = idx;
             var el = searchHits[idx];
             el.classList.add('scr-hl-cur');
+            if (onlyHits) {
+                var row = el.closest('[data-ep]');
+                curEp = row ? parseInt(row.getAttribute('data-ep'), 10) || null : null;
+                curEpKey = curEp == null ? 'all' : String(curEp);
+                if (viewEp !== curEp) { viewEp = curEp; updateSidebarActive(curEp); }
+            }
             try {
                 var bodyRect = body.getBoundingClientRect();
                 var elRect = el.getBoundingClientRect();
@@ -1165,6 +1168,7 @@
             hitPrev.style.display = has ? '' : 'none';
             hitNext.style.display = has ? '' : 'none';
             onlyHitBtn.style.display = has ? '' : 'none';
+            hitPrev.disabled = hitNext.disabled = !searchHits.length;
             if (!has) { searchState.textContent = ''; return; }
             if (searchHits.length === 0) { searchState.textContent = '无命中'; return; }
             searchState.textContent = '第 ' + (hitIdx + 1) + '/' + searchHits.length + ' 处';
@@ -1214,9 +1218,8 @@
                     var txt = n.nodeValue;
                     var lower = txt.toLowerCase();
                     if (lower.indexOf(kw) >= 0) toReplace.push(n);
-                } else if (n.nodeType === 1 && n.tagName !== 'MARK' && n.tagName !== 'SPAN') {
-                    walkHighlight(n, kw);
-                } else if (n.nodeType === 1 && n.tagName === 'SPAN') {
+                } else if (n.nodeType === 1 && n.tagName !== 'MARK'
+                        && !n.classList.contains('scr-copy') && !n.classList.contains('scr-trn')) {
                     walkHighlight(n, kw);
                 }
             }
@@ -1242,15 +1245,18 @@
         // 样式
         var st = document.createElement('style');
         st.textContent = '.scr-dlg{margin:3px 0;padding:2px 4px;position:relative;} .scr-dlg:hover{background:#242020;} .scr-dlg .scr-copy,.scr-dlg .scr-trn{visibility:hidden;display:inline;color:#888;cursor:pointer;font-size:11px;padding:0 4px;margin-left:4px;border-radius:3px;vertical-align:middle;} .scr-dlg:hover .scr-copy,.scr-dlg:hover .scr-trn{visibility:visible;} .scr-dlg .scr-copy:hover{color:#ffb347;background:#2a2a2a;} .scr-dlg .scr-trn:hover{color:#7fd68b;background:#1e2a1e;} .scr-zh{margin-top:2px;padding-left:8px;border-left:2px solid #4a6b4a;color:#9fe0a8;font-size:12.5px;} .scr-ept{margin:16px 0 8px;padding:5px 12px;background:#22303c;border-left:4px solid #537d96;border-radius:3px;font-weight:700;font-size:14px;color:#8fc0e8;} .scr-scene{margin:10px 0 3px;padding:2px 8px;color:#7fb3d9;font-weight:600;font-size:12.5px;} .scr-cast{color:#999;font-size:12px;padding:1px 8px;} .scr-action{color:#9a9a9a;font-style:italic;font-size:12.5px;padding:1px 8px;border-left:2px solid #3a3a3a;margin:2px 0;} .scr-caption{color:#c9a86a;font-size:12px;padding:1px 8px;} .scr-plain{padding:1px 8px;} mark.scr-hl{background:#5a4a1e;color:#ffd76a;padding:0 1px;border-radius:2px;} mark.scr-hl-cur{background:#ffb347;color:#1a1a1a;outline:1px solid #ffd76a;}.scr-selmenu{position:fixed;z-index:10060;overflow-y:auto;background:#242428;border:1px solid #4a4a52;border-radius:7px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.6);min-width:110px;max-width:520px;}.scr-selmenu .it{display:block;width:100%;text-align:left;background:none;border:none;color:#ddd;font-size:12px;padding:5px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;}.scr-selmenu .it:hover{background:#3a3a44;color:#fff;}.scr-selmenu .it .k{color:#ffb347;font-weight:600;margin-right:5px;}.scr-selmenu .hd{font-size:10px;color:#8a8a95;padding:3px 8px 4px;border-bottom:1px solid #3a3a42;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.scr-selmenu .sp{height:1px;background:#3a3a42;margin:3px 0;}.scr-selmenu .it.long .t{color:#ffd0d0;}.scr-selmenu .t{color:#a9d3ff;}.scr-selmenu .subh{font-size:10.5px;color:#8a8a95;margin:0;}.scr-dlg .scr-copy{cursor:pointer;}';
-        document.head.appendChild(st);
+        box.appendChild(st);
 
 
     // ---------- 选中即弹复制菜单（台词复制增强） ----------
     // 设计：选中剧本里的任意文字 → 在选区旁浮出菜单；
     //       菜单里既有「复制选中」，也把选段/整句按标点断好的句子列出来，点一下即复制。
     var selMenuEl = null;
+    var selectionTimer = null;
 
     function closeSelMenu() {
+        clearTimeout(selectionTimer);
+        selectionTimer = null;
         if (selMenuEl && selMenuEl.parentNode) selMenuEl.parentNode.removeChild(selMenuEl);
         selMenuEl = null;
     }
@@ -1259,6 +1265,7 @@
     function currentSelectionInfo() {
         var sel = window.getSelection && window.getSelection();
         if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+        if (!body.contains(sel.anchorNode) || !body.contains(sel.focusNode) || !isReaderActive()) return null;
         var txt = String(sel.toString() || '');
         if (!txt.trim()) return null;
         var node = sel.anchorNode;
@@ -1284,7 +1291,11 @@
 
     // 选区气泡：翻译结果
     var transBubbleEl = null;
-    function hideTransBubble() { if (transBubbleEl) transBubbleEl.style.display = 'none'; }
+    var selectionRequest = 0;
+    function hideTransBubble() {
+        selectionRequest++;
+        if (transBubbleEl) transBubbleEl.style.display = 'none';
+    }
     function showTransBubble(content, busy) {
         var rect = null;
         try {
@@ -1313,7 +1324,7 @@
             bar.appendChild(cp);
             bar.appendChild(cl);
             transBubbleEl.appendChild(bar);
-            document.body.appendChild(transBubbleEl);
+            box.appendChild(transBubbleEl);
         }
         var tEl = transBubbleEl.querySelector('.tb-text');
         if (tEl) tEl.textContent = content;
@@ -1331,19 +1342,24 @@
         var isCn = /[\u4e00-\u9fff]/.test(src) && !/[A-Za-z]{3,}/.test(src);
         var target = isCn ? '英文' : '简体中文';
         closeSelMenu();
-        showTransBubble('翻译中…', true);
+        var request = ++selectionRequest;
+        function displayResult(result, busy) {
+            if (request === selectionRequest) showTransBubble(result, busy);
+        }
+        displayResult('翻译中…', true);
         var ai = window.__vhAiName;
         function fallback() {
+            if (request !== selectionRequest) return;
             myMemoryTranslate(src, function (err2, out2) {
-                if (err2 || !out2) showTransBubble('翻译失败：' + ((err2 && err2.message) || '接口不可用'), false);
-                else showTransBubble(out2, false);
+                if (err2 || !out2) displayResult('翻译失败：' + ((err2 && err2.message) || '接口不可用'), false);
+                else displayResult(out2, false);
             });
         }
         if (ai && typeof ai.freeTranslateFast === 'function' && ai.configured && ai.configured()) {
             ai.freeTranslateFast(src, target, function (partial) {
-                showTransBubble(partial, true);   // 边出边显示
+                displayResult(partial, true);   // 边出边显示
             }).then(function (r) {
-                showTransBubble(r, false);
+                displayResult(r, false);
             }).catch(fallback);
         } else {
             fallback();
@@ -1397,7 +1413,7 @@
         closeSelMenu();
         var menu = buildSelMenu(info);
         menu.style.visibility = 'hidden';
-        document.body.appendChild(menu);
+        box.appendChild(menu);
         selMenuEl = menu;
 
         var sel = window.getSelection();
@@ -1439,9 +1455,7 @@
     // 绑定：鼠标抬起 / 双击后若存在选区即弹菜单；点别处或按 Esc 关闭
     // 双击台词行 → 直接复制该行台词（不经菜单，最快路径）
     function bindDblCopy() {
-        if (window.__scrDblCopyBound) return;
-        window.__scrDblCopyBound = true;
-        document.addEventListener('dblclick', function (e) {
+        body.addEventListener('dblclick', function (e) {
             var el2 = e.target;
             var dlg = el2 && el2.closest ? el2.closest('.scr-dlg') : null;
             if (!dlg) return;
@@ -1459,38 +1473,25 @@
         });
     }
 
+    function outsideMenu(e) {
+        if (!selMenuEl || !selMenuEl.contains(e.target)) closeSelMenu();
+    }
+
     function bindSelMenu() {
-        if (window.__scrSelMenuBound) return;
-        window.__scrSelMenuBound = true;
         bindDblCopy();
-        document.addEventListener('mouseup', function (e) {
-            if (selMenuEl && selMenuEl.contains(e.target)) return;   // 点菜单本身不重开
-            setTimeout(function () {
-                var info = currentSelectionInfo();
-                if (info) showSelMenu();
-                else closeSelMenu();
-            }, 0);
+        body.addEventListener('mouseup', function () {
+            selectionTimer = setTimeout(showSelMenu, 0);
         });
-        document.addEventListener('mousedown', function (e) {
-            if (selMenuEl && !selMenuEl.contains(e.target)) closeSelMenu();
-        });
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') closeSelMenu();
-        });
+        document.addEventListener('mousedown', outsideMenu);
         window.addEventListener('scroll', closeSelMenu, true);
     }
 
         // 事件委托：复制 + 单句翻译
-        if (!window.__copyDelegateBound) {
-            window.__copyDelegateBound = true;
-            document.body.addEventListener('click', function (e) {
-                var el2 = e.target.closest ? e.target.closest('.scr-copy') : null;
-                if (el2 && el2.getAttribute('data-copy')) window.__copyText(el2.getAttribute('data-copy'));
-            });
-        }
         bindSelMenu();
 
         body.addEventListener('click', function (e) {
+            var copy = e.target.closest ? e.target.closest('.scr-copy') : null;
+            if (copy && copy.getAttribute('data-copy')) window.__copyText(copy.getAttribute('data-copy'));
             var trn = e.target.closest ? e.target.closest('.scr-trn') : null;
             if (!trn) return;
             var line = trn.getAttribute('data-line');
@@ -1504,6 +1505,7 @@
                 if (err || !zh) { trn.textContent = '译'; window.__copyFlash && window.__copyFlash('翻译失败'); return; }
                 lineTransMap[line] = zh;
                 saveTransCache();     // 单句翻译也落盘，关掉再开还在
+                translationsDirty = true;  // 其它集的相同台词也应在跳集时显示新译文
                 trn.textContent = '译';
                 ensureZh(dlg, zh);
             });
@@ -1529,49 +1531,47 @@
             render();
         });
 
-        // 搜索框：纯数字 → 集号跳转；否则关键词检索
-        searchInp.addEventListener('input', function () {
+        // 搜索框：纯数字与“第 X 集”共用跳转逻辑，无对应集时按原文检索。
+        var composing = false;
+        function searchScript() {
             var v = searchInp.value.trim();
-            if (!v) { searchKeyword = ''; curEp = null; curEpKey = 'all'; renderSidebar(); render(); return; }
-            // 数字 → 集号
-            var numM = v.match(/^\s*(\d+)\s*$/);
-            if (numM) {
-                var n = parseInt(numM[1], 10);
+            var epM = v.match(/^(?:(\d+)|第\s*(\d+)\s*集)$/);
+            if (epM) {
+                var n = parseInt(epM[1] || epM[2], 10);
                 if (eps.indexOf(n) >= 0) {
-                    curEp = n;
-                    curEpKey = String(n);
-                    searchKeyword = '';
-                    searchState.textContent = '已跳转 第' + n + ' 集';
-                    pendingScrollEp = n;
-                    saveReading(docxPath, curEp);   // 跳集也算在读位置
-                    renderSidebar();
-                    render();
+                    jumpToEpisode(n);
+                    searchState.textContent = '已跳至第 ' + n + ' 集';
                     return;
                 }
             }
-            // 第X集 形式
-            var epM = v.match(/^第\s*(\d+)\s*集$/);
-            if (epM) {
-                var n2 = parseInt(epM[1], 10);
-                if (eps.indexOf(n2) >= 0) {
-                    curEp = n2;
-                    curEpKey = String(n2);
-                    searchKeyword = '';
-                    searchState.textContent = '已跳转 第' + n2 + ' 集';
-                    saveReading(docxPath, curEp);
-                    renderSidebar(); render(); return;
-                }
+            if (searchKeyword === v.toLowerCase()) {
+                if (!v) updateHitUI();
+                return;
             }
-            // 关键词：全文（所有集）检索
-            curEp = null;
-            curEpKey = 'all';
             searchKeyword = v.toLowerCase();
-            renderSidebar();
+            curEp = viewEp = null;
+            curEpKey = 'all';
             render();
+        }
+        // 输入法组词期间不重绘长剧本，也不把确认候选的回车当作下一处。
+        searchInp.addEventListener('compositionstart', function () { composing = true; });
+        searchInp.addEventListener('compositionend', function () { composing = false; searchScript(); });
+        searchInp.addEventListener('input', function (e) {
+            if (!composing && !e.isComposing) searchScript();
         });
-        // Enter：清空搜索回全部
         searchInp.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') { searchInp.value = ''; searchKeyword = ''; curEp = null; curEpKey = 'all'; searchState.textContent = ''; renderSidebar(); render(); e.stopPropagation(); }
+            if (composing || e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter' && searchHits.length) {
+                e.preventDefault();
+                e.stopPropagation();
+                gotoHit(hitIdx + (e.shiftKey ? -1 : 1));
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!searchInp.value) { searchInp.blur(); return; }
+                searchInp.value = '';
+                searchScript();
+            }
         });
 
         // 整集翻译
@@ -1605,6 +1605,7 @@
                     return;
                 }
                 transMap['__' + key] = results;
+                translationsDirty = true;
                 saveTransCache();
                 if (String(curEp || 'all') === key) { curEpKey = key; render(); }
                 if (onDone) onDone(okCount);
@@ -1658,6 +1659,10 @@
 
         function doTranslate() {
             if (translating) return;
+            if (searchKeyword && (!searchHits.length || (eps.length && !curEp))) {
+                setProg(null, '请先定位到要翻译的集数');
+                return;
+            }
             var key = curEp ? String(curEp) : 'all';
             if (transMap['__' + key]) {
                 curEpKey = key;
@@ -1686,6 +1691,7 @@
             });
             if (!want.length) return;
             (function nextEp(idx) {
+                if (!hostPanel.contains(box)) return;
                 if (idx >= want.length) {
                     setProg(100, '前两集已自动翻译');
                     setTimeout(function () { setProg(null); }, 1600);
@@ -1695,7 +1701,7 @@
                 translateEpisode(ep, function (n) {
                     if (n < 0) { setProg(null); return; }
                     if (n === 0) { nextEp(idx + 1); return; }
-                    if (String(curEp || '') === String(ep) || (!curEp && ep === 1)) { curEpKey = String(ep); render(); }
+                    if (translationsDirty && !curEp && ep === 1) { curEpKey = String(ep); render(); }
                     nextEp(idx + 1);
                 }, '自动翻译第 ' + ep + ' 集');
             })(0);
@@ -1750,6 +1756,7 @@
         }
 
         function _tagModal(info) {
+            if (!hostPanel.contains(nameBtn)) return;
             var ov = document.createElement('div');
             ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:1300;display:flex;align-items:center;justify-content:center;';
             var box = document.createElement('div');
@@ -1806,7 +1813,9 @@
             foot.appendChild(closeBtn);
             box.appendChild(foot);
             ov.appendChild(box);
-            document.body.appendChild(ov);
+            ov.setAttribute('role', 'dialog');
+            hostPanel.appendChild(ov);
+            closeBtn.focus();
         }
 
         function localExtractNameTags() {
@@ -1881,7 +1890,8 @@
             var cancel = document.createElement('button'); cancel.textContent = '取消'; cancel.style.cssText = 'background:#3a3a3a;color:#aaa;border:none;border-radius:4px;padding:5px 12px;cursor:pointer;font-size:12px;';
             row.appendChild(clearB); row.appendChild(cancel); row.appendChild(save);
             b2.appendChild(inp); b2.appendChild(row); ov.appendChild(b2);
-            document.body.appendChild(ov);
+            ov.setAttribute('role', 'dialog');
+            hostPanel.appendChild(ov);
             function close2() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
             save.addEventListener('click', function () {
                 var v = inp.value.trim();
@@ -1899,17 +1909,40 @@
         render();
         // 关闭当前剧本：清空面板 → 显示剧本库首页（留在剧本组）；清除在读记录（下次进剧本组回首页）
         function closeReader() {
-            document.removeEventListener('keydown', escHandler);
             clearReading();
-            if (hostPanel) hostPanel.innerHTML = '';
             showScriptHome();
         }
         close.addEventListener('click', closeReader);
+        function isReaderActive() {
+            return hostPanel.contains(box) && box.getClientRects().length > 0
+                && (!window.__atIsScriptGroupActive || window.__atIsScriptGroupActive());
+        }
         function escHandler(e) {
-            if (e.key === 'Escape') closeReader();
+            if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || composing || e.keyCode === 229) return;
+            if (!isReaderActive()) return;
+            var finder = document.getElementById('atFinder');
+            if (finder && !finder.hidden) return;
+            if (e.target !== document && e.target !== document.body && !hostPanel.contains(e.target)) return;
+            // Esc 只退出当前一层，不连带关闭底下的剧本和清除续读记录。
+            e.preventDefault();
+            var dialogs = hostPanel.querySelectorAll('[role="dialog"]');
+            if (dialogs.length) { hostPanel.removeChild(dialogs[dialogs.length - 1]); return; }
+            if (selMenuEl) { closeSelMenu(); return; }
+            if (transBubbleEl && transBubbleEl.style.display !== 'none') { hideTransBubble(); return; }
+            closeReader();
         }
         document.addEventListener('keydown', escHandler);
-        // 打开下一个剧本前若面板被其它路径清空，监听会随 hostPanel.innerHTML='' 一起失效；此处仅保留引用避免 GC 误伤
+        disposeReader = function () {
+            document.removeEventListener('keydown', escHandler);
+            document.removeEventListener('mousedown', outsideMenu);
+            window.removeEventListener('scroll', closeSelMenu, true);
+            clearTimeout(autoTimer);
+            clearTimeout(clearTimer);
+            busyHide();
+            closeSelMenu();
+            hideTransBubble();
+            disposeReader = null;
+        };
     }
 
     // 轻提示 toast（模块级：原来定义在 openScriptReader 内部，导致 media.js / music.js

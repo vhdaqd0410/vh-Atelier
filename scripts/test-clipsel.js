@@ -32,6 +32,7 @@ global.window = {};
 global.document = {
   createElement(tag) { return new El(); },
   addEventListener(t, f) { (docEvents[t] = docEvents[t] || []).push(f); },
+  removeEventListener(t, f) { docEvents[t] = docEvents[t].filter(h => h !== f); },
 };
 
 new Function('window', 'document', code)(global.window, global.document);
@@ -113,3 +114,19 @@ docEvents['mouseup'].forEach(f => f({}));
 let clickBlocked = false;
 waveEl.fireCap('click', { stopPropagation() { clickBlocked = true; }, preventDefault() {} });
 console.log('  justDragged 期内 click 被拦:', clickBlocked, '(期望 true)');
+
+const assert = require('node:assert/strict');
+const esc = opts => docEvents.keydown.forEach(f => f({key:'Escape', ...opts}));
+api.setRange(1, 3, true);
+esc({isComposing: true});
+esc({target:{tagName:'INPUT'}});
+waveEl.offsetParent = null;
+esc();
+assert.ok(api.getRange());
+waveEl.offsetParent = {};
+esc();
+assert.equal(api.getRange(), null);
+api.dispose();
+for (const type of ['mousedown','mouseup','mousemove','keydown']) {
+  assert.equal((docEvents[type] || []).length, 0, type);
+}

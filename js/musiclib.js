@@ -36,6 +36,8 @@
     var _mlTick = 0;   // 当前播放文件 fullPath
     var curWs = null;         // 当前活动 wavesurfer（只在播放项上建）
     var curWsPath = null;
+    var muted = false;
+    var pendingPlay = null;  // 只保留最后一次等待解码的试听
     var activeItem = null;    // 当前播放对应的行 DOM
     var curDir = '';          // 树当前选中目录（绝对路径）
     var allDirs = [];         // 全部目录树节点 {abs, name, rel, depth, parent}
@@ -45,6 +47,8 @@
     var rootDir = '';
     var treeRoot = null;
     var favFilter = false;
+    var searchTimer = null;
+    var composing = false;
     var sortKey = 'ctime';     // ctime/name/mtime/size/type
     var sortAsc = false;       // 默认降序（ctime 降序 = 新创建的在前）
 
@@ -416,21 +420,22 @@
     function syncSortUI() {
         if (el.sort) el.sort.value = sortKey;
         if (el.sortDir) {
-            var labels = { ctime: '新→旧', mtime: '新→旧', size: '大→小', name: 'A→Z', type: 'A→Z' };
-            var ascLabels = { ctime: '旧→新', mtime: '旧→新', size: '小→大', name: 'Z→A', type: 'Z→A' };
+            var labels = { ctime: '新→旧', mtime: '新→旧', size: '大→小', name: 'Z→A', type: 'Z→A' };
+            var ascLabels = { ctime: '旧→新', mtime: '旧→新', size: '小→大', name: 'A→Z', type: 'A→Z' };
             el.sortDir.textContent = (sortAsc ? '↑ ' : '↓ ') + (sortAsc ? (ascLabels[sortKey] || '升序') : (labels[sortKey] || '降序'));
         }
     }
 
     // ================= 虚拟列表 =================
     function setVisibleFiles(list) {
+        clearTimeout(searchTimer);
         visibleFiles = list;
         visibleIdx = {};
         visibleFiles.forEach(function (f, i) { visibleIdx[f.fullPath] = i; });
         unmountAll();
         el.spacer.style.height = (visibleFiles.length * ITEM_H) + 'px';
         el.empty.style.display = visibleFiles.length === 0 ? '' : 'none';
-        el.empty.textContent = '该目录下没有音乐' + (el.search.value.trim() ? '（且无匹配）' : '');
+        el.empty.textContent = el.search.value.trim() ? '当前目录没有匹配的音乐' : '该目录下没有音乐';
         el.count.textContent = (visibleFiles.length ? '显示 ' + visibleFiles.length + ' 首' : '');
         el.list.scrollTop = 0;
         renderWindow();
@@ -468,6 +473,8 @@
         if (playingPath === p) return;
         var item = renderedMap[p];
         if (!item) return;
+        if (pendingPlay && pendingPlay.item === item) cancelPendingPlay();
+        if (item.__selection) item.__selection.dispose();
         if (item.__ws) { try { item.__ws.destroy(); } catch (e) {} item.__ws = null; }
         item.__waveDone = false;
         item.__wsReady = false;
@@ -477,13 +484,7 @@
     function unmountAll() {
         // 换目录/刷新列表：统一停播（播放行随列表重建，避免悬空 ws）
         stopPlayback();
-        Object.keys(renderedMap).forEach(function (p) {
-            var item = renderedMap[p];
-            if (!item) return;
-            if (item.__ws) { try { item.__ws.destroy(); } catch (e) {} }
-            if (item.parentNode) item.parentNode.removeChild(item);
-        });
-        renderedMap = {};
+        Object.keys(renderedMap).forEach(unmountItem);
     }
 
     // ================= 行构建 =================
@@ -514,7 +515,7 @@
         var nm = document.createElement('button');
         nm.className = 'nm';
         nm.textContent = f.name;
-        nm.title = '导入 PR「音乐」素材箱';
+        nm.title = f.name + ' · 点击导入 PR「音乐」素材箱';
         nm.addEventListener('click', function (ev) {
             ev.stopPropagation();
             importToBin(f);
@@ -614,7 +615,7 @@
         // 安装片段选区：波形上拖选 → 「↧ 送入时间轴」只插这一段
         try {
             if (window.__vhClipSel) {
-                window.__vhClipSel.attach({
+                item.__selection = window.__vhClipSel.attach({
                     waveEl: waveEl,
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
@@ -630,11 +631,17 @@
         } catch (e) {}
         // ready：唯一监听，负责 UI + 缓存 peaks
         ws.on('ready', function () {
+            if (item.__ws !== ws) return;
             item.__wsReady = true;
             var d = ws.getDuration();
             var durEl = item.querySelector('.dur');
             if (durEl && isFinite(d)) durEl.textContent = formatDur(d);
             if (playingPath === f.fullPath) setProgressUI();
+            if (pendingPlay && pendingPlay.item === item) {
+                var start = pendingPlay.start;
+                cancelPendingPlay();
+                start(ws);
+            }
             // 解码后写缓存（若是缓存加载则 no-op；loadBlob 才会触发 ready 后 exportPeaks）
             if (!ws.__peaksCached) {
                 try {
@@ -645,7 +652,7 @@
             }
         });
         ws.on('finish', function () {
-            if (playingPath === f.fullPath) onTrackEnd();
+            if (curWs === ws) onTrackEnd();
         });
 
         // 波形容器点击：seek 并播放（Resonic：点哪从哪播）
@@ -655,24 +662,7 @@
             if (!rect.width) return;
             var ratio = (ev.clientX - rect.left) / rect.width;
             if (ratio < 0) ratio = 0; if (ratio > 1) ratio = 1;
-            if (item.__wsReady && item.__ws) {
-                var d = item.__ws.getDuration() || 0;
-                item.__ws.seekTo(ratio);
-                playFrom(f, ratio * d);
-            } else {
-                ensureReady(f, function (ws) {
-                    curWs = ws;
-                    curWsPath = f.fullPath;
-                    playingPath = f.fullPath;
-                    activeItem = item;
-                    try {
-                        var d2 = ws.getDuration() || 0;
-                        ws.seekTo(ratio);
-                        ws.play();
-                    } catch (e) {}
-                    syncPlayUI(f);
-                });
-            }
+            playFrom(f, 0, ratio);
         });
 
         // 从缓存 peaks 加载（快）或解码
@@ -691,6 +681,7 @@
 
     function loadDecode(ws, waveEl, f) {
         readAsBlob(f.fullPath, function (err, blob) {
+            if (!waveEl.parentNode || waveEl.parentNode.__ws !== ws) return;
             if (err) {
                 waveEl.innerHTML = '<span style="font-size:10px;color:var(--err);">加载失败</span>';
                 return;
@@ -753,36 +744,27 @@
     // ================= 统一播放 =================
     function curPlaying() { return curWs && curWs.isPlaying && curWs.isPlaying(); }
 
-    // 行就绪检查：返回该行已 ready 的 ws（未建则先 ensureWave）
-    function ensureReady(f, cb) {
-        var item = renderedMap[f.fullPath];
-        if (item && item.__ws && item.__wsReady) { cb && cb(item.__ws); return; }
-        if (item) {
-            if (!item.__ws) ensureWave(item);
-            var tries = 0;
-            var w = setInterval(function () {
-                tries++;
-                if (item.__wsReady) { clearInterval(w); cb && cb(item.__ws); return; }
-                if (tries > 150) { clearInterval(w); setStatus('音频加载超时', 'err'); }
-            }, 80);
-        } else {
-            setStatus('该行未在列表中', 'err');
-        }
+    function cancelPendingPlay() {
+        if (!pendingPlay) return;
+        clearTimeout(pendingPlay.timer);
+        pendingPlay = null;
     }
 
-    function playFrom(f, sec) {
+    function ensureReady(f, cb) {
         var item = renderedMap[f.fullPath];
-        // 已在播同文件 → seek 续播
-        if (playingPath === f.fullPath && curWs && item && item.__ws === curWs) {
-            try {
-                var dd = curWs.getDuration() || 1;
-                curWs.seekTo(Math.min(1, Math.max(0, (sec || 0) / dd)));
-                curWs.play();
-            } catch (e) {}
-            syncPlayUI(f);
-            return;
-        }
-        stopPlayback();
+        if (!item) { setStatus('该行未在列表中', 'err'); return; }
+        if (!item.__ws) ensureWave(item);
+        if (!item.__ws) { setStatus('波形不可用', 'err'); return; }
+        if (item.__wsReady) { cb(item.__ws); return; }
+        pendingPlay = { item: item, start: cb, timer: setTimeout(function () {
+            pendingPlay = null;
+            setStatus('音频加载超时', 'err');
+        }, 12000) };
+    }
+
+    function playFrom(f, sec, ratio) {
+        var item = renderedMap[f.fullPath];
+        if (!item || !curWs || item.__ws !== curWs) stopPlayback();
         ensureReady(f, function (ws) {
             curWs = ws;
             curWsPath = f.fullPath;
@@ -791,12 +773,12 @@
             try {
                 applyVolume();
                 var d = curWs.getDuration() || 1;
+                if (ratio != null) sec = ratio * d;
                 curWs.seekTo(Math.min(1, Math.max(0, (sec || 0) / d)));
                 curWs.play();
             } catch (e) {}
             syncPlayUI(f);
-            setProgressUI();
-            mlRemember(f, 0);
+            mlRemember(f, sec || 0);
         });
     }
 
@@ -805,11 +787,12 @@
         try {
             var v = parseFloat(el.volSlider.value);
             if (!isFinite(v)) v = 0.8;
-            curWs.setVolume(v);
+            curWs.setVolume(muted ? 0 : v);
         } catch (e) {}
     }
 
     function stopPlayback() {
+        cancelPendingPlay();
         if (curWs) {
             try {
                 var t0 = curWs.getCurrentTime ? curWs.getCurrentTime() : 0;
@@ -1096,9 +1079,18 @@
             if (!d) { setStatus('请先输入或浏览选择音乐目录', 'warn'); return; }
             doLoad(d, true);
         });
-        el.search.addEventListener('input', function () {
+        function applySearch() {
             setVisibleFiles(currentFiltered(visibleDirFiles));
-        });
+        }
+        function queueSearch(ev) {
+            clearTimeout(searchTimer);
+            if (composing || ev.isComposing) return;
+            if (!el.search.value) applySearch();
+            else searchTimer = setTimeout(applySearch, 140);
+        }
+        el.search.addEventListener('compositionstart', function () { composing = true; clearTimeout(searchTimer); });
+        el.search.addEventListener('compositionend', function (ev) { composing = false; queueSearch(ev); });
+        el.search.addEventListener('input', queueSearch);
         el.list.addEventListener('scroll', renderWindow);
 
         // 排序控件
@@ -1136,23 +1128,27 @@
             setProgressUI();
         });
         // 音量
-        el.volSlider.addEventListener('input', function () {
-            var v = parseFloat(el.volSlider.value) || 0.8;
-            if (curWs) { try { curWs.setVolume(v); } catch (e) {} }
-        });
+        el.volSlider.addEventListener('input', applyVolume);
         el.volBtn.addEventListener('click', function () {
-            var muted = curWs && curWs.getMuted && curWs.getMuted();
-            var toMute = !muted;
-            if (curWs) { try { curWs.setMute(toMute); } catch (e) {} }
+            muted = !muted;
+            applyVolume();
+            el.volBtn.title = muted ? '取消静音' : '静音';
+            el.volBtn.setAttribute('aria-pressed', String(muted));
             var iconOn = el.volBtn.querySelector('.ic-vol-on');
             var iconOff = el.volBtn.querySelector('.ic-vol-off');
-            if (iconOn) iconOn.style.display = toMute ? 'none' : '';
-            if (iconOff) iconOff.style.display = toMute ? '' : 'none';
+            if (iconOn) iconOn.style.display = muted ? 'none' : '';
+            if (iconOff) iconOff.style.display = muted ? '' : 'none';
         });
 
-        // Esc 关右键菜单
+        // Esc 优先关闭菜单，再清空当前搜索。
         document.addEventListener('keydown', function (ev) {
-            if (ev.key === 'Escape') hideContextMenu();
+            if (ev.key !== 'Escape' || !el.search.offsetParent || ev.defaultPrevented || composing || ev.isComposing || ev.keyCode === 229) return;
+            if (el.ctxMenu.style.display === 'block') hideContextMenu();
+            else if (ev.target === el.search && el.search.value) {
+                ev.preventDefault();
+                el.search.value = '';
+                applySearch();
+            }
         });
         document.addEventListener('click', function (ev) {
             if (el.ctxMenu.style.display === 'block' && !el.ctxMenu.contains(ev.target)) hideContextMenu();

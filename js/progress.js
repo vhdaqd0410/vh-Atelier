@@ -99,6 +99,7 @@
         filterState: document.getElementById('prgFilterState'),
         filterProgress: document.getElementById('prgFilterProgress'),
         filterMine: document.getElementById('prgFilterMine'),
+        reset: document.getElementById('prgReset'),
         search: document.getElementById('prgSearch')
     };
 
@@ -477,13 +478,16 @@
         // 保存全量 group_active（供筛选/排序）
         var sec = null;
         (sections || []).forEach(function (s) { if (s && s.key === 'group_active') sec = s; });
-        allActiveProjects = sec ? (sec.projects || []) : [];
-        el.activeWrap.style.display = allActiveProjects.length ? '' : 'none';
-        var _mineN = 0;
-        allActiveProjects.forEach(function (p) { if (mineInfo(p.name)) _mineN++; });
-        el.activeCount.textContent = allActiveProjects.length
-            ? ('共 ' + allActiveProjects.length + ' 个' + (_mineN ? ' · ⭐ 我参与 ' + _mineN + ' 个' : ''))
-            : '';
+        // 每次取数只排一次。筛选时保留工作流顺序，同状态下优先显示完成比例较高的项目。
+        allActiveProjects = sec ? (sec.projects || []).slice() : [];
+        function fraction(project) {
+            var total = parseInt(project.total_episodes, 10);
+            return total > 0 ? (parseInt(project.current_episodes, 10) || 0) / total : 0;
+        }
+        allActiveProjects.sort(function (a, b) {
+            return stateWeight(a.custom_status) - stateWeight(b.custom_status) || fraction(b) - fraction(a);
+        });
+        el.activeWrap.style.display = '';
         fillStateFilter();
         renderFilteredList();
     }
@@ -520,17 +524,21 @@
         if (cur && seen.indexOf(cur) >= 0) el.filterState.value = cur;
     }
 
-    // 应用筛选 + 排序后渲染
+    // 仅在连续输入时合并刷新，勾选、重置等操作即时生效。
+    var filterTimer;
     function renderFilteredList() {
+        clearTimeout(filterTimer);
         var fState = el.filterState.value;
         var fProgress = el.filterProgress.checked;
         var fMine = el.filterMine && el.filterMine.checked;
         var kw = (el.search && (el.search.value || '').trim().toLowerCase()) || '';
+        var kws = kw.split(/[\s,，]+/).filter(Boolean);
+        var filtered = !!(fState || fProgress || fMine || kw);
+        if (el.reset) el.reset.hidden = !filtered;
         var list = allActiveProjects.filter(function (p) {
             if (fMine && !mineInfo(p.name)) return false;
             if (kw) {
                 var hay = String(p.name || '').toLowerCase();
-                var kws = kw.split(/[\s,，]+/).filter(Boolean);
                 var allHit = kws.every(function (k) { return hay.indexOf(k) >= 0; });
                 if (!allHit) return false;
             }
@@ -543,33 +551,23 @@
             }
             return true;
         });
-        // 排序：状态工作流权重 + 同状态集数进度降序（进度高=更接近完成=靠前）
-        list.sort(function (a, b) {
-            var wa = stateWeight(a.custom_status || ''), wb = stateWeight(b.custom_status || '');
-            if (wa !== wb) return wa - wb;
-            var ca = parseInt(a.current_episodes, 10) || 0;
-            var cb = parseInt(b.current_episodes, 10) || 0;
-            var ta = parseInt(a.total_episodes, 10) || 0;
-            var tb = parseInt(b.total_episodes, 10) || 0;
-            var pa = ta > 0 ? ca / ta : 0;
-            var pb = tb > 0 ? cb / tb : 0;
-            return pb - pa;
-        });
-        el.activeCount.textContent = '共 ' + list.length + ' 个' + (list.length !== allActiveProjects.length ? '（筛选中）' : '');
-        el.activeList.innerHTML = '';
+        el.activeCount.textContent = (filtered ? list.length + ' / ' + allActiveProjects.length : '共 ' + list.length) + ' 个';
+        el.activeList.textContent = '';
         if (list.length === 0) {
-            var _why = fMine ? (mineHintText() || '没有我参与的项目') : '没有符合条件的项目';
-            var _warn = fMine && mineHintText() ? ' prg-empty-warn' : '';
-            el.activeList.innerHTML = '<div class="prg-empty' + _warn + '">' + _why + '</div>';
+            var warning = fMine && mineHintText();
+            var empty = document.createElement('div');
+            empty.className = 'prg-empty' + (warning ? ' prg-empty-warn' : '');
+            empty.textContent = warning || (filtered ? '没有匹配的项目，试试清空筛选' : '暂无进行中的项目');
+            el.activeList.appendChild(empty);
             return;
         }
+        var fragment = document.createDocumentFragment();
         list.forEach(function (p) {
             var cur = parseInt(p.current_episodes, 10) || 0;
             var total = parseInt(p.total_episodes, 10) || 0;
             var pct = total > 0 ? Math.min(100, Math.round(cur / total * 100)) : 0;
             var state = p.custom_status || '';
             var isClip = state.indexOf('剪辑') >= 0;
-            var safeId = String(p.name || '').replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, '_');
 
             var item = document.createElement('div');
             item.className = 'prg-item';
@@ -584,7 +582,7 @@
             var cpBtn = document.createElement('button');
             cpBtn.type = 'button';
             cpBtn.className = 'prg-copy-name';
-            cpBtn.textContent = '📋';
+            cpBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11H2V2h9v1"/></svg>';
             cpBtn.title = '复制项目全名';
             cpBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -607,7 +605,7 @@
                 item.classList.add('prg-mine');
                 var myBadge = document.createElement('span');
                 myBadge.className = 'prg-mine-badge';
-                myBadge.textContent = '⭐ 我 ' + _mi.eps + '/' + _mi.total;
+                myBadge.textContent = '我 ' + _mi.eps + '/' + _mi.total;
                 myBadge.title = '我参与的项目：我负责 ' + _mi.eps + ' 集（共 ' + _mi.total + ' 集）' +
                     (_mi.list && _mi.list.length ? '\n我的集号：' + _mi.list.join('、') : '');
                 head.appendChild(myBadge);
@@ -646,7 +644,7 @@
                 }
             } else if (isClip && total > 0) {
                 ep.textContent = '待扫描…';
-                ep.title = '点「🔄 刷新」或稍候自动扫描输出目录';
+                ep.title = '点「刷新」或稍候自动扫描输出目录';
             } else {
                 ep.textContent = total > 0 ? (cur + ' / ' + total + ' 集 · ' + pct + '%') : '未设总集数';
             }
@@ -673,7 +671,7 @@
                 }
             }
 
-            // 操作区：主操作行（明细/查剪辑/刷新） + 辅助操作行（目录/素材/剧本/跳转）
+            // 上排直接操作项目，下排打开目录、创建本地或跳转到其他工作台。
             var openRow = document.createElement('div');
             openRow.className = 'prg-open-row';
             var opsMain = document.createElement('div');
@@ -687,7 +685,7 @@
             var searchBtn = document.createElement('button');
             searchBtn.type = 'button';
             searchBtn.className = 'prg-open-btn';
-            searchBtn.textContent = '🔍 查剪辑';
+            searchBtn.textContent = '查剪辑';
             searchBtn.title = '输入集号查谁剪的，或点剪辑师看他负责哪些集';
             searchBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -699,13 +697,13 @@
             var detBtn = document.createElement('button');
             detBtn.type = 'button';
             detBtn.className = 'prg-open-btn prg-btn-primary';
-            detBtn.textContent = '📋 明细';
+            detBtn.textContent = '明细';
             detBtn.title = '缺集明细 + 成片列表 + 修改 + 交付预览';
             detBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 openProjectDetail(p);
             });
-            opsMain.appendChild(detBtn);
+            opsMain.insertBefore(detBtn, searchBtn);
 
 
             // 🔄 刷新进度：仅剪辑中项目，扫描磁盘实算已剪集数
@@ -713,7 +711,7 @@
                 var rfBtn = document.createElement('button');
                 rfBtn.type = 'button';
                 rfBtn.className = 'prg-open-btn prg-refresh-btn';
-                rfBtn.textContent = '🔄 刷新';
+                rfBtn.textContent = '刷新';
                 rfBtn.title = '扫描项目输出目录，刷新已剪辑集数';
                 rfBtn.addEventListener('click', function (ev) {
                     ev.stopPropagation();
@@ -730,7 +728,7 @@
             var gBtn = document.createElement('button');
             gBtn.type = 'button';
             gBtn.className = 'prg-open-btn prg-ops-icon';
-            gBtn.textContent = '📁 组内';
+            gBtn.textContent = '组内';
             gBtn.title = '打开该项目在组内 NAS 的位置';
             if (!p.group_path) gBtn.title = '打开组内 NAS 位置（该项目尚未同步到组内时可能失败）';
             gBtn.addEventListener('click', function (ev) {
@@ -743,7 +741,7 @@
             var pBtn = document.createElement('button');
             pBtn.type = 'button';
             pBtn.className = 'prg-open-btn prg-ops-icon';
-            pBtn.textContent = '🏢 制作部';
+            pBtn.textContent = '制作部';
             pBtn.title = '打开该项目在制作部的位置';
             pBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -755,7 +753,7 @@
             var locBtn = document.createElement('button');
             locBtn.type = 'button';
             locBtn.className = 'prg-open-btn prg-ops-icon';
-            locBtn.textContent = '📂 本地';
+            locBtn.textContent = '本地';
             locBtn.title = '在资源管理器中打开该项目的本地文件夹（建本地生成的位置）';
             locBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -766,28 +764,28 @@
             var scriptBtn = document.createElement('button');
             scriptBtn.type = 'button';
             scriptBtn.className = 'prg-open-btn prg-ops-icon';
-            scriptBtn.textContent = '📖 剧本';
+            scriptBtn.textContent = '剧本';
             scriptBtn.title = '在本地项目里找剧本并阅读';
             scriptBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 window.__vhScript && window.__vhScript.openScriptForProject(p.name || '');
             });
-            opsMore.appendChild(scriptBtn);
+            opsMain.appendChild(scriptBtn);
             var impBtn = document.createElement('button');
             impBtn.type = 'button';
             impBtn.className = 'prg-open-btn prg-ops-icon';
-            impBtn.textContent = '📥 素材';
+            impBtn.textContent = '素材';
             impBtn.title = '把该项目的本地素材(01原素材)一键导入当前 PR 工程素材箱';
             impBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 importMaterialsForProject(p.name || '');
             });
-            opsMore.appendChild(impBtn);
+            opsMain.appendChild(impBtn);
             // 📦 建本地：调工作台创建本地项目并拉素材
             var lpBtn = document.createElement('button');
             lpBtn.type = 'button';
             lpBtn.className = 'prg-open-btn prg-ops-icon';
-            lpBtn.textContent = '📦 建本地';
+            lpBtn.textContent = '建本地';
             lpBtn.title = '在工作台的本地项目盘创建「序号-项目名」文件夹，并拉取我负责集数的素材';
             lpBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -798,17 +796,17 @@
             var prjBtn = document.createElement('button');
             prjBtn.type = 'button';
             prjBtn.className = 'prg-open-btn prg-ops-icon';
-            prjBtn.textContent = '🎬 工程';
+            prjBtn.textContent = '工程';
             prjBtn.title = '找该项目的本地工程文件(.prproj)并用当前 PR 版本打开';
             prjBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 openLocalProjectFile(p.name || '');
             });
-            opsMore.appendChild(prjBtn);
+            opsMain.appendChild(prjBtn);
             var openBtn = document.createElement('button');
             openBtn.type = 'button';
             openBtn.className = 'prg-open-btn prg-ops-icon';
-            openBtn.textContent = '↗ 工作台';
+            openBtn.textContent = '工作台';
             openBtn.title = '跳转视频工作台并定位到该项目';
             openBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -820,7 +818,7 @@
             var fmBtn = document.createElement('button');
             fmBtn.type = 'button';
             fmBtn.className = 'prg-open-btn prg-fm-btn prg-ops-icon';
-            fmBtn.textContent = '🔗 分秒帧';
+            fmBtn.textContent = '分秒帧';
             fmBtn.title = '打开该项目的分秒帧审核页；Shift+点击可修改链接';
             fmBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -833,8 +831,9 @@
             // 📝 待办角标：该项目在待办板块里的未完成条数（有则显示，可点开看）
             appendTodoBadge(item, p.name || '');
 
-            el.activeList.appendChild(item);
+            fragment.appendChild(item);
         });
+        el.activeList.appendChild(fragment);
     }
 
     // 项目卡片上的待办角标（数据来自待办板块 __vhTodo.byProject）
@@ -953,7 +952,7 @@
         if (btn) { btn.disabled = true; btn.textContent = '扫描中…'; }
         var url = '/api/project/' + encodeURIComponent(projectName) + '/episodes_status';
         apiGet(url, function (err, data) {
-            if (btn) { btn.disabled = false; btn.textContent = '🔄 刷新'; }
+            if (btn) { btn.disabled = false; btn.textContent = '刷新'; }
             if (err) {
                 el.statusText.textContent = '刷新失败：' + err.message;
                 return;
@@ -1058,7 +1057,7 @@
         }
         if (showUi && el.scanAll) { el.scanAll.disabled = true; el.scanAll.textContent = '扫描中…'; }
         apiPost('/api/projects/episodes_status_batch', { names: names }, function (err, data) {
-            if (showUi && el.scanAll) { el.scanAll.disabled = false; el.scanAll.textContent = '⚡ 一键刷新进度'; }
+            if (showUi && el.scanAll) { el.scanAll.disabled = false; el.scanAll.textContent = '扫描进度'; }
             if (err) {
                 if (showUi) el.statusText.textContent = '扫描失败：' + err.message;
                 return;
@@ -2730,11 +2729,9 @@
                     (myEditorName ? ' · 我=' + myEditorName : ''));
                 renderOverview(data.overview_stats || {});
                 renderActive(data.sections || []);
+                // 项目数据和参与信息都就绪后再扫描，避免慢请求导致卡片一直显示「待扫描」。
+                if (allActiveProjects.length) batchScanClipProjects(false);
             });
-            // 每次拉取渲染后都自动批量实扫剪辑中项目（避免卡片卡在"待扫描…"）
-            setTimeout(function () {
-                if (el.activeList.children.length) batchScanClipProjects(false);
-            }, 200);
         });
     }
 
@@ -2774,7 +2771,7 @@
     // 事件
     // 顶部「刷新」：重新拉取项目列表并自动实扫剪辑中项目进度
     el.refresh.addEventListener('click', function () { refresh(true); });
-    // 「⚡ 一键刷新进度」：不重新拉列表，只批量扫描当前所有剪辑中项目
+    // 「扫描进度」：不重新拉列表，只批量扫描当前所有剪辑中项目
     if (el.scanAll) {
         el.scanAll.addEventListener('click', function () {
             batchScanClipProjects(true);
@@ -2787,10 +2784,28 @@
     el.filterProgress.addEventListener('change', function () { renderFilteredList(); });
     if (el.filterMine) el.filterMine.addEventListener('change', function () { renderFilteredList(); });
     if (el.search) {
-        var _st = 0;
-        el.search.addEventListener('input', function () { renderFilteredList(); });
-        el.search.addEventListener('keydown', function (e) { if (e.key === 'Escape') { el.search.value = ''; renderFilteredList(); } });
+        var composing = false;
+        function scheduleFilter() {
+            clearTimeout(filterTimer);
+            if (!composing) filterTimer = setTimeout(renderFilteredList, 120);
+        }
+        el.search.addEventListener('compositionstart', function () { composing = true; clearTimeout(filterTimer); });
+        el.search.addEventListener('compositionend', function () { composing = false; scheduleFilter(); });
+        el.search.addEventListener('input', scheduleFilter);
+        el.search.addEventListener('keydown', function (e) {
+            if (composing || e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Escape') el.search.value = '';
+            if (e.key === 'Escape' || e.key === 'Enter') renderFilteredList();
+        });
     }
+    if (el.reset) el.reset.addEventListener('click', function () {
+        el.search.value = '';
+        el.filterState.value = '';
+        el.filterProgress.checked = false;
+        el.filterMine.checked = false;
+        renderFilteredList();
+        el.search.focus();
+    });
 
     // 暴露给 script.js：写状态栏 / 取插件根目录
     window.__vhProgress = {

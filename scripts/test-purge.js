@@ -2,70 +2,97 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const assert = require('assert').strict;
 
-// 直接提取 flatten-ui.js 里的清理函数做行为验证
-const ROOT = 'F:/OH-WorkSpace/plugins/vh-Atelier/com.vh.atelier';
-const code = fs.readFileSync(path.join(ROOT, 'js', 'flatten-ui.js'), 'utf8');
+const ROOT = path.resolve(__dirname, '..');
+const code = fs.readFileSync(path.join(ROOT, 'js', 'tmp-clean.js'), 'utf8');
+const TMP_PREFIX = 'vh_cx_';
+const temp = fs.realpathSync(os.tmpdir());
+const sandbox = fs.mkdtempSync(path.join(temp, 'vh-test-purge-'));
 
-// 把需要的函数抽出来跑（避免整套 DOM 依赖）
-function extract(name) {
-  const re = new RegExp('(function ' + name + '\\s*\\([\\s\\S]*?\\n    \\})', 'm');
-  const m = code.match(re);
-  return m ? m[1] : null;
+// 运行真实模块。即使临时目录解析逻辑改动，也禁止读写沙箱外的路径。
+const guardedFs = {};
+const violations = [];
+for (const method of ['existsSync', 'readdirSync', 'statSync', 'lstatSync', 'unlinkSync', 'rmdirSync']) {
+  guardedFs[method] = p => {
+    const resolved = path.resolve(p);
+    if (resolved !== sandbox && !resolved.startsWith(sandbox + path.sep)) {
+      violations.push(p);
+      throw new Error('访问测试目录外的路径 ' + p);
+    }
+    return fs[method](resolved);
+  };
 }
 
-const TMP_PREFIX = 'vh_cx_';
-const sandbox = path.join(os.tmpdir(), 'vh_cx_test_' + Date.now());
-fs.mkdirSync(sandbox, { recursive: true });
+function testPurge() {
+  const window = {};
+  const modules = { fs: guardedFs, path, os: { tmpdir: () => sandbox } };
+  new Function('window', 'require', code)(window, name => modules[name]);
+  const api = window.__vhTmp;
+  assert.ok(api, 'tmp-clean.js 未导出 window.__vhTmp');
 
-// 构造：2 个本功能目录 + 1 个无关目录 + 1 个无关文件
-const d1 = path.join(sandbox, 'vh_cx_111');
-const d2 = path.join(sandbox, 'vh_cx_222');
-const other = path.join(sandbox, 'someone_else');
-fs.mkdirSync(d1); fs.mkdirSync(d2); fs.mkdirSync(other);
-fs.writeFileSync(path.join(d1, 'a.xml'), 'x'.repeat(1000));
-fs.writeFileSync(path.join(d1, 'FCP 转换结果.txt'), 'y'.repeat(500));
-fs.writeFileSync(path.join(d2, 'b.xml'), 'z'.repeat(2000));
-fs.writeFileSync(path.join(other, 'keep.txt'), 'do not delete');
-fs.writeFileSync(path.join(sandbox, 'vh_cx_file.txt'), 'not a dir, keep');
+  const d1 = path.join(sandbox, 'vh_cx_111');
+  const d2 = path.join(sandbox, 'vh_cx_222');
+  fs.mkdirSync(path.join(d1, '子目录'), { recursive: true });
+  fs.mkdirSync(d2);
+  fs.writeFileSync(path.join(d1, 'a.xml'), 'x'.repeat(1000));
+  fs.writeFileSync(path.join(d1, '子目录', 'FCP 转换结果.txt'), 'y'.repeat(500));
+  fs.writeFileSync(path.join(d2, 'b.xml'), 'z'.repeat(2000));
 
-// 注入真实函数（把 os.tmpdir 指向沙箱）
-const body = `
-var fs = arguments[0], path = arguments[1], os = arguments[2];
-var TMP_PREFIX = ${JSON.stringify(TMP_PREFIX)};
-${extract('rmTree')}
-${extract('statTree')}
-${extract('statTmp')}
-${extract('purgeTmp')}
-${extract('fmtSize')}
-return { rmTree: rmTree, statTmp: statTmp, purgeTmp: purgeTmp, fmtSize: fmtSize };
-`;
-const api = new Function(body)(fs, path, { tmpdir: () => sandbox });
+  // 其他命名空间或类型不符的同前缀条目都要保持原样。
+  const keep = ['someone_else/keep.txt', 'vh_cx_file.txt', 'vh_link_dir/keep.txt', 'vh_link_1.srt',
+    'ws_subtitle_backup/keep.txt', 'vc_clone_backup/keep.txt'];
+  for (const name of keep) {
+    const p = path.join(sandbox, name);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, name);
+  }
+  // 目录联接与目标都在测试目录中。顶层和子目录里的联接都不应跟随。
+  const link = path.join(sandbox, 'vh_cx_link');
+  const parent = path.join(sandbox, '嵌套联接');
+  fs.mkdirSync(parent);
+  for (const p of [link, path.join(parent, 'link')]) {
+    fs.symlinkSync(path.join(sandbox, 'someone_else'), p, process.platform === 'win32' ? 'junction' : 'dir');
+  }
+  assert.equal(api.rmTree(parent), 0);
 
-console.log('=== 清理前 ===');
-let st = api.statTmp();
-console.log('  本功能目录:', st.dirs, ' 文件:', st.files, ' 大小:', api.fmtSize(st.bytes));
-console.log('  无关目录存在:', fs.existsSync(other));
-console.log('  无关文件存在:', fs.existsSync(path.join(sandbox, 'vh_cx_file.txt')));
+  // 读取序列后的即时清理用 rmTree；另两个残留目录交给定向 purge。
+  const immediate = path.join(sandbox, 'vh_cx_333');
+  fs.mkdirSync(immediate);
+  fs.writeFileSync(path.join(immediate, 'c.xml'), 'demo');
+  assert.equal(api.rmTree(immediate), 1);
+  assert.equal(fs.existsSync(immediate), false);
+  assert.equal(api.rmTree(immediate), 0);
 
-console.log('\n=== 执行清理 ===');
-const r = api.purgeTmp();
-console.log('  删除目录:', r.dirs, ' 文件:', r.files, ' 释放:', api.fmtSize(r.bytes));
+  const before = api.scan();
+  const cx = before.groups.find(g => g.prefix === TMP_PREFIX);
+  assert.ok(cx, '未识别调色 XML 临时目录');
+  assert.deepEqual(cx.items.map(i => i.name).sort(), ['vh_cx_111', 'vh_cx_222']);
+  assert.deepEqual([cx.count, cx.files, cx.bytes], [2, 3, 3500]);
+  assert.deepEqual(before.groups.flatMap(g => g.items.map(i => i.name)).sort(),
+    ['vh_cx_111', 'vh_cx_222', 'vh_link_1.srt']);
+  console.log('✓ 即时清理与定向清理前统计，2 个目录 / 3 个文件 / 3500 字节');
 
-console.log('\n=== 清理后 ===');
-st = api.statTmp();
-console.log('  剩余本功能目录:', st.dirs, '(期望 0)');
-console.log('  vh_cx_111 还在:', fs.existsSync(d1), '(期望 false)');
-console.log('  vh_cx_222 还在:', fs.existsSync(d2), '(期望 false)');
-console.log('  无关目录还在:', fs.existsSync(other), '(期望 true)');
-console.log('  无关目录内容还在:', fs.existsSync(path.join(other, 'keep.txt')), '(期望 true)');
-console.log('  同名无关文件还在:', fs.existsSync(path.join(sandbox, 'vh_cx_file.txt')), '(期望 true，它是文件非目录)');
+  const removed = api.purge([TMP_PREFIX]);
+  assert.deepEqual([removed.dirs, removed.files, removed.bytes], [2, 3, 3500]);
+  assert.deepEqual(removed.groups.map(g => g.prefix), [TMP_PREFIX]);
+  assert.equal(fs.existsSync(d1), false);
+  assert.equal(fs.existsSync(d2), false);
+  const after = api.scan();
+  assert.deepEqual(after.groups.map(g => g.prefix), ['vh_link_']);
+  assert.deepEqual(after.total, { n: 1, bytes: Buffer.byteLength('vh_link_1.srt') });
+  assert.deepEqual(api.purge([TMP_PREFIX]), { dirs: 0, files: 0, bytes: 0, groups: [] });
+  assert.deepEqual(api.purge(['ws_subtitle', 'vc_clone']), { dirs: 0, files: 0, bytes: 0, groups: [] });
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  for (const name of keep) assert.equal(fs.readFileSync(path.join(sandbox, name), 'utf8'), name);
+  assert.deepEqual(violations, []);
+  console.log('✓ 重复清理无副作用，保留其他命名空间、同前缀不同类型条目与无关文件');
+}
 
-console.log('\n=== 空跑一次（重入安全）===');
-const r2 = api.purgeTmp();
-console.log('  再次清理:', r2.dirs, '个目录 (期望 0)');
-
-// 清理测试沙箱
-api.rmTree(sandbox);
-fs.rmSync(sandbox, { recursive: true, force: true });
-console.log('\n测试沙箱已删除:', !fs.existsSync(sandbox));
+try {
+  testPurge();
+} finally {
+  assert.equal(path.dirname(fs.realpathSync(sandbox)), temp);
+  assert.match(path.basename(sandbox), /^vh-test-purge-[A-Za-z0-9]{6}$/);
+  fs.rmSync(sandbox, { recursive: true, force: true });
+}

@@ -9,7 +9,8 @@
 
 在插件目录下运行：python scripts/test-ref-wave.py
 """
-import os, sys, re, subprocess, glob, base64, tempfile
+import os, sys, re, subprocess, io, wave, base64, tempfile
+from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -91,13 +92,13 @@ browser = next((c for c in CHROME if os.path.exists(c)), None)
 if not browser:
     print('  [跳过] 未找到 Chrome/Edge')
 else:
-    wavs = [p for p in glob.glob(os.path.join(tempfile.gettempdir(), 'vc_clone', '*.wav'))
-            if os.path.getsize(p) > 5000]
-    if not wavs:
-        print('  [跳过] 没有可用的测试 wav')
-    else:
-        wav = sorted(wavs, key=os.path.getsize, reverse=True)[0]
-        b64 = base64.b64encode(open(wav, 'rb').read()).decode()
+    # 内存生成 1.25 秒测试音，不读取用户临时文件，也不依赖上次克隆的结果。
+    samples = io.BytesIO()
+    with wave.open(samples, 'wb') as tone:
+        tone.setparams((1, 1, 8000, 0, 'NONE', 'NONE'))
+        tone.writeframes(bytes([64, 192]) * 5000)
+    with tempfile.TemporaryDirectory(prefix='vh_wave_', ignore_cleanup_errors=True) as tmp:
+        b64 = base64.b64encode(samples.getvalue()).decode()
         html = ('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>'
                 '<div id="host" style="width:600px;"></div><div id="log"></div>'
                 '<script>' + w + '</script><script>'
@@ -113,14 +114,15 @@ else:
                 '  var d=cv.getContext("2d").getImageData(0,0,cv.width,cv.height).data;var c=0;'
                 '  for(var i=0;i<d.length;i+=4)if(d[i]>25||d[i+1]>25||d[i+2]>25)c++;'
                 '  say("tick"+n+" painted="+c+" time="+(host.querySelector("span")||{}).textContent+ " play="+!!host.querySelector("button"));'
-                '  if(n>=20)clearInterval(iv);'
-                '},300);'
+                '  if(n>=200 || c>2000)clearInterval(iv);'
+                '},30);'
                 '</script></body></html>')
-        tp = os.path.join(tempfile.gettempdir(), 'wavetest_gate.html')
-        open(tp, 'w', encoding='utf-8').write(html)
-        r = subprocess.run([browser, '--headless=new', '--disable-gpu', '--no-sandbox',
+        tp = Path(tmp) / 'wave.html'
+        tp.write_text(html, encoding='utf-8')
+        r = subprocess.run([browser, '--headless=new', '--disable-gpu', '--no-first-run',
+                            '--user-data-dir=' + str(Path(tmp) / 'profile'),
                             '--virtual-time-budget=9000', '--dump-dom',
-                            'file:///' + tp.replace('\\', '/')],
+                            tp.as_uri()],
                            capture_output=True, text=True, encoding='utf-8',
                            errors='replace', timeout=150)
         dom = r.stdout or ''
@@ -132,8 +134,8 @@ else:
         painted = int(paints[-1]) if paints else -1
         finaltime = times[-1].strip() if times else ''
         print('    采样 %d 次，最终 painted=%d  time=%s' % (len(paints), painted, finaltime[:24]))
-        chk('canvas 真画出波形（>500 像素）', painted > 500, 'painted=%d' % painted)
-        chk('显示总时长（非 --:--）', ('--:--' not in finaltime), finaltime[:40])
+        chk('canvas 已替换初始占位线（1200 像素）', painted > 2000, 'painted=%d' % painted)
+        chk('显示正确的总时长', '0:00 / 0:01' in finaltime, finaltime[:40])
         chk('有播放按钮', 'play=true' in log)
 
 print()

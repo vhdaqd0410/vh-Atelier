@@ -187,8 +187,8 @@
     // 渲染「跨版本变更」：标题 + 每个版本的条目，带类型配色
     // 兼容 kind 的两种历史写法：早期条目写过 impro，后来统一为 impr。
     // 二者混用时若只认一种，另一类条目会丢失「改进」标签（文字还在，但看不出类型）。
-    var KIND_LABEL = { feat: '新增', fix: '修复', impr: '改进', impro: '改进', note: '说明' };
-    var KIND_COLOR = { feat: '#56d364', fix: '#ff8a80', impr: '#7fb2ff', impro: '#7fb2ff', note: '#9aa3b2' };
+    var KIND_LABEL = { feat: '新增', fix: '修复', impr: '改进', impro: '改进', note: '说明', chore: '维护' };
+    var KIND_COLOR = { feat: '#56d364', fix: '#ff8a80', impr: '#7fb2ff', impro: '#7fb2ff', note: '#9aa3b2', chore: '#baacdc' };
 
     function renderChanges(list) {
         if (!list || !list.length) return '';
@@ -756,28 +756,9 @@
             var btn = document.getElementById('btnUpdate');
             if (!btn) return;
             btn.setAttribute('data-update-state', state);
-            if (state === 'has-update') {
-                btn.style.color = '#7fd68b';
-                btn.textContent = '⬆ 更新';
-                if (!document.getElementById('vhUpdateDot')) {
-                    var dot = document.createElement('span');
-                    dot.id = 'vhUpdateDot';
-                    dot.style.cssText = 'display:inline-block;width:6px;height:6px;border-radius:50%;' +
-                        'background:#7fd68b;margin-left:4px;vertical-align:middle;';
-                    btn.appendChild(dot);
-                }
-            } else if (state === 'error') {
-                btn.style.color = '#fca5a5';
-                btn.textContent = '⬆ 更新';
-                var d2 = document.getElementById('vhUpdateDot');
-                if (d2 && d2.parentNode) d2.parentNode.removeChild(d2);
-            } else {
-                btn.style.color = '';
-                btn.textContent = '⬆ 更新';
-                var d3 = document.getElementById('vhUpdateDot');
-                if (d3 && d3.parentNode) d3.parentNode.removeChild(d3);
-            }
+            // 颜色与更新标记由 CSS 根据状态绘制，保留顶栏图标。
             btn.title = tip ? ('在线更新 · ' + tip) : '在线更新';
+            btn.setAttribute('aria-label', btn.title);
         } catch (e) {}
     }
 

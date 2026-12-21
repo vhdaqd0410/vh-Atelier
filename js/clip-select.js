@@ -142,7 +142,7 @@
         }, true);
 
         // ---- 拖动 ----
-        document.addEventListener('mousemove', function (ev) {
+        function onMove(ev) {
             if (!st.down) return;
             var dx = ev.clientX - st.x0, dy = ev.clientY - st.y0;
             if (!st.moved && Math.sqrt(dx * dx + dy * dy) < DRAG_PX) return;
@@ -151,9 +151,9 @@
             if (!d) return;
             var r = ratioOf(ev.clientX);
             setRange(st.r0 * d, r * d);
-        });
+        }
 
-        document.addEventListener('mouseup', function () {
+        function onUp() {
             if (!st.down) return;
             st.down = false;
             if (st.moved) {
@@ -161,7 +161,9 @@
                 st.justDragged = true;
                 setTimeout(function () { st.justDragged = false; }, 280);
             }
-        });
+        }
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
 
         // 拖选后吞掉尾随 click（捕获阶段，赶在库的 handler 之前）
         waveEl.addEventListener('click', function (ev) {
@@ -192,12 +194,21 @@
             if (normRange()) { ev.stopPropagation(); clear(); }
         }, true);
 
-        // Esc 清除
-        document.addEventListener('keydown', function (ev) {
-            if (ev.key === 'Escape' && normRange()) clear();
-        });
+        // 仅清除当前库的选区，避免其他面板或输入法取消候选词时误清。
+        function onEscape(ev) {
+            if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+            if (ev.target && (ev.target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName))) return;
+            if (normRange() && waveEl.offsetParent !== null) clear();
+        }
+        document.addEventListener('keydown', onEscape);
 
         var api = {
+            // 虚拟列表滚动、换目录或搜索时，移除 document 对已卸载行的引用。
+            dispose: function () {
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', onUp);
+                document.removeEventListener('keydown', onEscape);
+            },
             setRange: setRange,
             clear: clear,
             getRange: normRange,

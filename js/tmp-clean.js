@@ -28,6 +28,14 @@
 
     function tmpRoot() { return os.tmpdir(); }
 
+    // 统计与清理采用同一边界，固定目录只匹配全名，不跟随符号链接或目录联接。
+    function registeredStat(ns, name, p) {
+        if (ns.kind === 'dir' && !ns.prefix.endsWith('_') && name !== ns.prefix) return null;
+        var st = fs.lstatSync(p);
+        if (st.isSymbolicLink()) return null;
+        return (ns.kind === 'dir' ? st.isDirectory() : st.isFile()) ? st : null;
+    }
+
     // ---------- 统计 ----------
     function statTree(dir) {
         var files = 0, bytes = 0;
@@ -36,7 +44,8 @@
             for (var i = 0; i < es.length; i++) {
                 var p = path.join(dir, es[i]);
                 try {
-                    var st = fs.statSync(p);
+                    var st = fs.lstatSync(p);
+                    if (st.isSymbolicLink()) continue;
                     if (st.isDirectory()) {
                         var s = statTree(p); files += s.files; bytes += s.bytes;
                     } else { files++; bytes += st.size; }
@@ -63,7 +72,8 @@
                 if (all[j].indexOf(ns.prefix) !== 0) continue;
                 var p = path.join(root, all[j]);
                 try {
-                    var st = fs.statSync(p);
+                    var st = registeredStat(ns, all[j], p);
+                    if (!st) continue;
                     var sz, fn;
                     if (st.isDirectory()) {
                         var t = statTree(p); sz = t.bytes; fn = t.files;
@@ -87,27 +97,20 @@
     function rmTree(dir) {
         var n = 0;
         try {
-            if (!fs.existsSync(dir)) return 0;
+            if (!fs.lstatSync(dir).isDirectory()) return 0;
             var es = fs.readdirSync(dir);
             for (var i = 0; i < es.length; i++) {
                 var p = path.join(dir, es[i]);
                 try {
-                    if (fs.statSync(p).isDirectory()) n += rmTree(p);
+                    var st = fs.lstatSync(p);
+                    if (st.isSymbolicLink()) continue;
+                    if (st.isDirectory()) n += rmTree(p);
                     else { fs.unlinkSync(p); n++; }
                 } catch (e) {}
             }
             try { fs.rmdirSync(dir); } catch (e) {}
         } catch (e) {}
         return n;
-    }
-
-    function rmOne(p) {
-        try {
-            if (!fs.existsSync(p)) return 0;
-            if (fs.statSync(p).isDirectory()) return rmTree(p);
-            fs.unlinkSync(p);
-            return 1;
-        } catch (e) { return 0; }
     }
 
     // 删除单个文件（忽略不存在）
@@ -135,12 +138,13 @@
                 if (all[j].indexOf(ns.prefix) !== 0) continue;
                 var p = path.join(root, all[j]);
                 try {
-                    var st = fs.statSync(p);
-                    var sz = st.isDirectory() ? statTree(p).bytes : st.size;
-                    var fn = st.isDirectory() ? statTree(p).files : 1;
-                    var n = rmOne(p);
+                    var st = registeredStat(ns, all[j], p);
+                    if (!st) continue;
+                    var stats = st.isDirectory() ? statTree(p) : { files: 1, bytes: st.size };
+                    if (st.isDirectory()) rmTree(p);
+                    else rmFile(p);
                     if (!fs.existsSync(p)) {
-                        gF += fn; gB += sz;
+                        gF += stats.files; gB += stats.bytes;
                         if (st.isDirectory()) gN++;
                     }
                 } catch (e) {}

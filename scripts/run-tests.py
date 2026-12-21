@@ -32,14 +32,17 @@ ROOT = os.path.dirname(HERE)          # 插件根（com.vh.atelier）
 JOBS = [
     # (脚本名, 运行器, gate, 说明, 需要的额外参数)
     ("test-regression.js", "node", True,  "回归测试：锁历史坑（changelog/版本号/共享模块/落盘）", None),
+    ("test-library-ux.js", "node", True, "两库试听、音量、连续切换、搜索与筛选", None),
+    ("test-script-navigation.py", "python", True, "剧本跳集、查找、复制和翻译作用域", None),
+    ("test-workbench.py", "python", True, "工作台窄栏、快速查找、时间线确认和进度筛选", None),
     # check-ui.py 无论成败都返回 0，只能看输出里的失败标志，故归为冒烟
     ("check-ui.py",        "python", False, "UI 结构校验：div 配平 / id 完整性 / CSS 类是否都有定义", None),
     ("verify-ui-sync.py",  "python", False, "校验改动是否已同步到 CEP 安装目录（未同步时跳过）", None),
-    ("test-flatten.js",    "node", True,  "调色 XML 处理自检（良构性/负值/连续性）", "selftest"),
+    ("test-flatten.js",    "node", True,  "调色 XML 处理自检（良构性/负值/连续性）", "--selftest"),
     ("test-clipsel.js",    "node", False, "波形划选：拖选/单击区分/按钮回调", None),
     ("test-tmpclean.js",   "node", False, "临时目录清理：命名空间识别/统计/安全边界", None),
-    ("test-purge.js",      "node", False, "扁平化临时目录清理：只删本功能目录", None),
-    ("test-cx-ui.js",      "node", False, "扁平化 UI 绑定逻辑加载无错", None),
+    ("test-purge.js",      "node", True, "扁平化临时目录清理：只删本功能目录", None),
+    ("test-cx-ui.js",      "node", True, "扁平化 UI 绑定逻辑加载无错", None),
     ("test-split.js",      "node", False, "拖动分隔条宽度计算与记忆", None),
     # 音乐聚合面板（原生简洁模式）行为测试：有明确判据，纳入门禁
     ("test-srt-sidecar.js", "node", True, "字幕侧车归位：AMA/PR 命名差异、晚到、批量兜底、作用域防回归", None),
@@ -59,8 +62,7 @@ JOBS = [
     # 暂停：无头 Chrome 在此类页面上挂死（150s 超时），修好再恢复
     #     ("test-script-copy.py", "python", True, "剧本：选中即弹复制菜单 + 按标点断句复制", None),
     ("test-fn-integrity.py", "python", True, "面板函数完整性（调用未定义函数会致空白面板）", None),
-    # 暂停：无头 Chrome 在此类页面上挂死（150s 超时），修好再恢复
-    #     ("test-timeline-bar.py", "python", True, "时间线工具条（8 动作接线+点击行为+布局不重叠）", None),
+    ("test-timeline-bar.py", "python", True, "时间线工具条（8 动作接线、二次确认、布局不重叠）", None),
     ("test-log-overlay.py", "python", True, "运行日志浮层接线（按钮/浮层/__vhLog 方法）", None),
     ("test-ref-wave.py", "python", True, "语音克隆：参考音频波形+试听（真实渲染验绘制）", None),
     # 暂停：无头 Chrome 在此类页面上挂死（150s 超时），修好再恢复
@@ -78,15 +80,11 @@ FAIL_EXCEPTIONS = ["缺失: 无", "未定义: 无", "缺失:无", "未定义:无
 # 条件不足时输出里会出现这些关键词，此时归为“跳过”而非“失败”。
 SKIP_WHEN = {
     "verify-ui-sync.py": ["不一致", "MISSING"],      # 尚未同步到 CEP 目录，属预期
-    "test-flatten.js": ["用法:"],                      # 需要传入待处理的 XML 路径
 }
 
 # 已知失效的遗留脚本（建立本入口时即已坏，与被测功能无关）。
 # 列在这里不作为门禁，但会在结果里提醒，以免被误认为新引入的回归。
-KNOWN_BROKEN = {
-    "test-purge.js": "引用了不存在的 statTmp（自 v1.14 起即坏）",
-    "test-cx-ui.js": "DOM stub 缺 document.querySelector",
-}
+KNOWN_BROKEN = {}
 
 
 def run_one(name, runner, gate, desc, extra, verbose):
@@ -98,6 +96,8 @@ def run_one(name, runner, gate, desc, extra, verbose):
         cmd = ["node", path]
     else:
         cmd = [sys.executable, path]
+    if extra:
+        cmd.append(extra)
 
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,

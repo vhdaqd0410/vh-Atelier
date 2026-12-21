@@ -140,8 +140,9 @@
 
     // 元素的「整块文本」= 行首缩进 + 元素本身（不含末尾换行）
     function block(src, node) {
-        var ls = src.lastIndexOf('\n', node.rawStart - 1);
-        var start = ls < 0 ? 0 : ls + 1;
+        // 压缩 XML 可在一行包含多个元素，只取本节点紧邻的缩进。
+        var start = node.rawStart;
+        while (start > 0 && (src[start - 1] === ' ' || src[start - 1] === '\t')) start--;
         return src.slice(start, node.rawEnd);
     }
 

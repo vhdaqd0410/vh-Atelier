@@ -28,7 +28,8 @@
     var visibleIdx = {};      // fullPath -> 在 visibleFiles 中的下标
     var renderedMap = {};     // fullPath -> 已挂载的 DOM item
     var favSet = {};          // fullPath -> true
-    var filterFav = false;    // 收藏视图
+    var searchTimer = null;
+    var composing = false;
     var playingPath = null;
     var busy = false;
     var SFX_MEM_KEY = 'vh_sfx_lastplay';   // {path,name,dir,sec,dirOf}
@@ -40,7 +41,7 @@
     // ---- 目录树浏览状态 ----
     var sfxTreeRoot = null;   // 目录树根 {abs,name,depth,children,music[],files}
     var curSfxDir = '';       // 当前选中目录（绝对路径）；'' = 浏览根全部
-    var sfxViewMode = 'tree'; // 'tree' | 'fav' | 'search'
+    var sfxViewMode = 'tree'; // 'tree' | 'fav'，两种视图都可搜索
 
     var el = {
         dir: document.getElementById('sfxDir'),
@@ -73,6 +74,8 @@
     // 统一播放状态（单活动实例模型，同音乐库）
     var curWs = null;        // 当前活动 wavesurfer
     var curWsPath = null;
+    var muted = false;
+    var pendingPlay = null;  // 只保留最后一次等待解码的试听
     var activeItem = null;
     var progressTimer = null;
 
@@ -313,21 +316,20 @@
 
     // 根据当前视图（目录/收藏/搜索）算出可见文件列表
     function applyView() {
-        var kw = (el.search.value || '').trim().toLowerCase();
+        clearTimeout(searchTimer);
+        var kw = (el.search.value || '').trim().toLowerCase().replace(/[\\/]/g, path.sep);
+        var fav = sfxViewMode === 'fav';
         var list = [];
-        if (sfxViewMode === 'fav') {
-            // 收藏视图：所有收藏
-            list = allFiles.filter(function (f) { return isFav(f.fullPath); });
-        } else if (kw) {
-            // 搜索：文件名 + 所在文件夹路径（路径用反斜杠统一比较，避免正反斜杠混用）
-            var kwL = kw.toLowerCase();
+        if (fav || kw) {
+            // 同一目录只匹配一次，避免为每个音效重复规范化路径。
+            var dirMatches = Object.create(null);
             list = allFiles.filter(function (f) {
-                var nameHit = path.basename(f.name, path.extname(f.name)).toLowerCase().indexOf(kwL) >= 0;
-                if (nameHit) return true;
-                try {
-                    var dirL = path.normalize(f.dir).toLowerCase();
-                    return dirL.indexOf(kwL) >= 0;
-                } catch (e) { return false; }
+                if (fav && !isFav(f.fullPath)) return false;
+                if (!kw) return true;
+                if (dirMatches[f.dir] === undefined) {
+                    dirMatches[f.dir] = path.normalize(f.dir || '').toLowerCase().indexOf(kw) >= 0;
+                }
+                return dirMatches[f.dir] || path.basename(f.name, path.extname(f.name)).toLowerCase().indexOf(kw) >= 0;
             });
         } else if (curSfxDir) {
             // 目录视图：该目录 + 其所有子孙目录的音效（递归收集）
@@ -350,7 +352,11 @@
             }
         }
         setVisibleFiles(list);
-        el.empty.textContent = allFiles.length === 0 ? '目录下没有音频文件' : (list.length === 0 ? '该目录下没有音效' : '');
+        if (!list.length) {
+            if (!allFiles.length) el.empty.textContent = '目录下没有音频文件';
+            else if (kw) el.empty.textContent = fav ? '收藏中没有匹配的音效' : '全库没有匹配的音效';
+            else el.empty.textContent = fav ? '还没有收藏，点击音效旁的 ☆ 即可收藏' : '该目录下没有音效';
+        }
     }
 
     function findSfxNode(abs) {
@@ -441,6 +447,7 @@
         // 计数显示（工具栏上）：当前视图/总数
         var scope = '';
         if (sfxViewMode === 'fav') scope = '★ 收藏 ';
+        else if (el.search.value.trim()) scope = '全库搜索 ';
         else if (curSfxDir) scope = path.basename(curSfxDir) + ' ';
         else scope = '根目录 ';
         el.count.textContent = scope + visibleFiles.length + ' / ' + allFiles.length + ' 个';
@@ -487,6 +494,8 @@
         if (playingPath === p) return;
         var item = renderedMap[p];
         if (!item) return;
+        if (pendingPlay && pendingPlay.item === item) cancelPendingPlay();
+        if (item.__selection) item.__selection.dispose();
         if (item.__ws) { try { item.__ws.destroy(); } catch (e) {} item.__ws = null; }
         item.__waveDone = false;
         item.__wsReady = false;
@@ -497,13 +506,7 @@
     function unmountAll() {
         // 换目录/刷新列表：统一停播（播放行随列表重建，避免悬空 ws）
         stopPlayback();
-        Object.keys(renderedMap).forEach(function (p) {
-            var item = renderedMap[p];
-            if (!item) return;
-            if (item.__ws) { try { item.__ws.destroy(); } catch (e) {} }
-            if (item.parentNode) item.parentNode.removeChild(item);
-        });
-        renderedMap = {};
+        Object.keys(renderedMap).forEach(unmountItem);
     }
 
     function buildItem(f) {
@@ -534,7 +537,7 @@
         var nm = document.createElement('button');
         nm.className = 'nm';
         nm.textContent = f.name;
-        nm.title = '点击导入项目面板「音效库」素材箱';
+        nm.title = f.name + ' · 点击导入项目面板「音效库」素材箱';
         nm.addEventListener('click', function (ev) {
             ev.stopPropagation();
             importToPR(f);
@@ -625,7 +628,7 @@
         // 安装片段选区：波形上拖选 → 「↧ 送入时间轴」只插这一段
         try {
             if (window.__vhClipSel) {
-                window.__vhClipSel.attach({
+                item.__selection = window.__vhClipSel.attach({
                     waveEl: waveEl,
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
@@ -640,14 +643,20 @@
             }
         } catch (e) {}
         ws.on('ready', function () {
+            if (item.__ws !== ws) return;
             item.__wsReady = true;
             var d = ws.getDuration();
             var durEl = item.querySelector('.dur');
             if (durEl && isFinite(d)) durEl.textContent = formatDur(d);
             if (playingPath === f.fullPath) setProgressUI();
+            if (pendingPlay && pendingPlay.item === item) {
+                var start = pendingPlay.start;
+                cancelPendingPlay();
+                start(ws);
+            }
         });
         ws.on('finish', function () {
-            if (playingPath === f.fullPath) onTrackEnd();
+            if (curWs === ws) onTrackEnd();
         });
 
         // 点波形从指针处播放（Resonic 手感）；行内 ws 默认 interact:true 会自带 seek，这里统一走我们的 handler
@@ -657,27 +666,11 @@
             if (!rect.width) return;
             var ratio = (ev.clientX - rect.left) / rect.width;
             if (ratio < 0) ratio = 0; if (ratio > 1) ratio = 1;
-            if (item.__wsReady && item.__ws) {
-                var d = item.__ws.getDuration() || 0;
-                item.__ws.seekTo(ratio);
-                playFrom(f, ratio * d);
-            } else {
-                ensureReady(f, function (ws) {
-                    curWs = ws;
-                    curWsPath = f.fullPath;
-                    playingPath = f.fullPath;
-                    activeItem = item;
-                    try {
-                        var d2 = ws.getDuration() || 0;
-                        ws.seekTo(ratio);
-                        ws.play();
-                    } catch (e) {}
-                    syncPlayUI(f);
-                });
-            }
+            playFrom(f, 0, ratio);
         });
 
         readAsBlob(f.fullPath, function (err, blob) {
+            if (item.__ws !== ws) return;
             if (err) {
                 waveEl.innerHTML = '<span style="font-size:10px;color:var(--err);">加载失败</span>';
                 return;
@@ -705,20 +698,22 @@
     // ---------- 统一播放（单活动实例，点波形从指针处播） ----------
     function curPlaying() { return curWs && curWs.isPlaying && curWs.isPlaying(); }
 
+    function cancelPendingPlay() {
+        if (!pendingPlay) return;
+        clearTimeout(pendingPlay.timer);
+        pendingPlay = null;
+    }
+
     function ensureReady(f, cb) {
         var item = renderedMap[f.fullPath];
-        if (item && item.__ws && item.__wsReady) { cb && cb(item.__ws); return; }
-        if (item) {
-            if (!item.__ws) ensureWave(item);
-            var tries = 0;
-            var w = setInterval(function () {
-                tries++;
-                if (item.__wsReady) { clearInterval(w); cb && cb(item.__ws); return; }
-                if (tries > 150) { clearInterval(w); setStatus('音频加载超时', 'err'); }
-            }, 80);
-        } else {
-            setStatus('该行未在列表中', 'err');
-        }
+        if (!item) { setStatus('该行未在列表中', 'err'); return; }
+        if (!item.__ws) ensureWave(item);
+        if (!item.__ws) { setStatus('波形不可用', 'err'); return; }
+        if (item.__wsReady) { cb(item.__ws); return; }
+        pendingPlay = { item: item, start: cb, timer: setTimeout(function () {
+            pendingPlay = null;
+            setStatus('音频加载超时', 'err');
+        }, 12000) };
     }
 
     function applyVolume() {
@@ -726,24 +721,13 @@
         try {
             var v = parseFloat(el.volSlider.value);
             if (!isFinite(v)) v = 0.8;
-            curWs.setVolume(v);
+            curWs.setVolume(muted ? 0 : v);
         } catch (e) {}
     }
 
-    function playFrom(f, sec) {
+    function playFrom(f, sec, ratio) {
         var item = renderedMap[f.fullPath];
-        // 已在播同文件 → seek 续播
-        if (playingPath === f.fullPath && curWs && item && item.__ws === curWs) {
-            try {
-                var dd = curWs.getDuration() || 1;
-                curWs.seekTo(Math.min(1, Math.max(0, (sec || 0) / dd)));
-                curWs.play();
-            } catch (e) {}
-            syncPlayUI(f);
-            rememberPlay(f, sec || 0);
-            return;
-        }
-        stopPlayback();
+        if (!item || !curWs || item.__ws !== curWs) stopPlayback();
         ensureReady(f, function (ws) {
             curWs = ws;
             curWsPath = f.fullPath;
@@ -752,16 +736,17 @@
             try {
                 applyVolume();
                 var d = curWs.getDuration() || 1;
+                if (ratio != null) sec = ratio * d;
                 curWs.seekTo(Math.min(1, Math.max(0, (sec || 0) / d)));
                 curWs.play();
             } catch (e) {}
             syncPlayUI(f);
-            setProgressUI();
-            rememberPlay(f, 0);
+            rememberPlay(f, sec || 0);
         });
     }
 
     function stopPlayback() {
+        cancelPendingPlay();
         if (curWs) {
             try {
                 var t0 = curWs.getCurrentTime ? curWs.getCurrentTime() : 0;
@@ -801,9 +786,10 @@
 
     function onTrackEnd() {
         // 音效：播完即停，不自动连播下一段（音效短又多，自动续播会烦）
-        // 播放条保留显示当前文件，进度停在结尾；用户可再点播放从头（playFrom 会 seek 0）
+        // 保留播放条，进度和续播记忆都归零，避免下一次从旧的试听位置开始。
         if (curWs) {
             try { curWs.pause(); curWs.seekTo(0); } catch (e) {}
+            if (playingPath) savePlayMem(playingPath, 0, curWsPathDir());
         }
         setProgressUI();
         updatePlayState();
@@ -1080,18 +1066,6 @@
     }
 
     // ---------- 快捷键 ----------
-    function registerShortcutInterest() {
-        try {
-            // '/' 聚焦搜索；Ctrl/Cmd+F 聚焦搜索
-            var keys = [
-                { keyCode: 191 },                                   // '/'
-                { keyCode: 70, ctrlKey: true },                      // Ctrl+F (Win)
-                { keyCode: 70, metaKey: true }                       // Cmd+F (Mac)
-            ];
-            csInterface.registerKeyEventsInterest(JSON.stringify(keys));
-        } catch (e) {}
-    }
-
     function focusSearch() {
         el.search.focus();
         try { el.search.select(); } catch (e) {}
@@ -1100,7 +1074,15 @@
     // ---------- 事件绑定 ----------
     el.browse.addEventListener('click', browseDir);
     el.scan.addEventListener('click', function () { doScan(false); });
-    el.search.addEventListener('input', function () { applyView(); });
+    function queueSearch(ev) {
+        clearTimeout(searchTimer);
+        if (composing || ev.isComposing) return;
+        if (!el.search.value) applyView();
+        else searchTimer = setTimeout(applyView, 140);
+    }
+    el.search.addEventListener('compositionstart', function () { composing = true; clearTimeout(searchTimer); });
+    el.search.addEventListener('compositionend', function (ev) { composing = false; queueSearch(ev); });
+    el.search.addEventListener('input', queueSearch);
     el.list.addEventListener('scroll', renderWindow);
     el.btnAll.addEventListener('click', function () {
         sfxViewMode = 'tree';
@@ -1132,36 +1114,38 @@
         if (!curPlaying()) { try { curWs.play(); } catch (e) {} updatePlayState(); }
         setProgressUI();
     });
-    if (el.volSlider) el.volSlider.addEventListener('input', function () {
-        if (curWs) { try { curWs.setVolume(parseFloat(el.volSlider.value) || 0.8); } catch (e) {} }
-    });
+    if (el.volSlider) el.volSlider.addEventListener('input', applyVolume);
     if (el.volBtn) el.volBtn.addEventListener('click', function () {
-        var muted = curWs && curWs.getMuted && curWs.getMuted();
-        var toMute = !muted;
-        if (curWs) { try { curWs.setMute(toMute); } catch (e) {} }
+        muted = !muted;
+        applyVolume();
+        el.volBtn.title = muted ? '取消静音' : '静音';
+        el.volBtn.setAttribute('aria-pressed', String(muted));
         var iconOn = el.volBtn.querySelector('.ic-vol-on');
         var iconOff = el.volBtn.querySelector('.ic-vol-off');
-        if (iconOn) iconOn.style.display = toMute ? 'none' : '';
-        if (iconOff) iconOff.style.display = toMute ? '' : 'none';
+        if (iconOn) iconOn.style.display = muted ? 'none' : '';
+        if (iconOff) iconOff.style.display = muted ? '' : 'none';
     });
 
     // 面板内快捷键
     document.addEventListener('keydown', function (ev) {
+        var find = (ev.ctrlKey || ev.metaKey) && (ev.key === 'f' || ev.key === 'F');
+        if (!find && ev.key !== '/' && ev.key !== 'Escape') return;
+        if (!el.search.offsetParent || ev.defaultPrevented || composing || ev.isComposing || ev.keyCode === 229) return;
         var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
-        var isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
-        if (ev.key === '/' && !isInput) {
-            ev.preventDefault();
-            focusSearch();
-            return;
-        }
-        if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'f' || ev.key === 'F')) {
+        var isInput = tag === 'input' || tag === 'textarea' || tag === 'select' || (ev.target && ev.target.isContentEditable);
+        if (find || (ev.key === '/' && !isInput)) {
             ev.preventDefault();
             focusSearch();
             return;
         }
         // Esc 关闭右键菜单 / 清空搜索
         if (ev.key === 'Escape') {
-            hideContextMenu();
+            if (el.ctxMenu.style.display === 'block') hideContextMenu();
+            else if (ev.target === el.search && el.search.value) {
+                ev.preventDefault();
+                el.search.value = '';
+                applyView();
+            }
         }
     });
 
@@ -1219,7 +1203,6 @@
 
     // ---------- 初始化 ----------
     loadFavs();
-    registerShortcutInterest();
     startProgressTick();
     // 恢复播放记忆提示（放在 doScan 完成后，由扫描回调调用 tryRestoreAfterScan）
     window.__sfxRestorePlay = tryRestoreAfterScan;

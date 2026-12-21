@@ -268,11 +268,20 @@
     }
 
     // 状态显示
+    var statusPending = false;
     function refresh() {
         var st = document.getElementById('tlStatusText');
-        if (!st) return;
+        if (!st || statusPending || document.hidden) return;
+        statusPending = true;
+        var watchdog = setTimeout(function () { statusPending = false; }, 8000);
         call('tlStatus()', function (r) {
-            if (!r || r.indexOf('OK:') !== 0) { st.textContent = '读不到序列'; return; }
+            clearTimeout(watchdog);
+            statusPending = false;
+            if (!r || r.indexOf('OK:') !== 0) {
+                st.textContent = '未读取到序列，点击重试';
+                st.title = st.textContent;
+                return;
+            }
             var d = null;
             try { d = JSON.parse(r.slice(3)); } catch (e) { d = null; }
             if (!d) { st.textContent = ''; return; }
@@ -287,13 +296,12 @@
             if (d.fmt && d.fmt.width) {
                 parts.push(d.fmt.width + '×' + d.fmt.height + ' ' + (d.fmt.fps || '?') + 'fps');
             }
-            // QE 不可用时，删效果/位置互换/清 I/O 会失效，这里明确提示
-            if (d.qe === false) parts.push('⚠ QE 不可用（删效果/互换将失效）');
-            st.textContent = parts.join(' · ');
+            if (d.qe === false) parts.push('QE 不可用');
+            var text = parts.join(' · ');
+            if (st.textContent !== text) st.textContent = text;
+            st.title = text + '　点击刷新';
         });
     }
-
-    var workspacesLoaded = false;
 
     function loadWorkspaces() {
         var sel = document.getElementById('tlWsSel');
@@ -309,7 +317,6 @@
                 o.value = n; o.textContent = n;
                 sel.appendChild(o);
             });
-            workspacesLoaded = true;
         });
     }
 
@@ -446,6 +453,32 @@
             return b;
         }
 
+        // 对改变素材或序列的操作给出就地确认，离开按钮自动取消。
+        function confirmButton(id, label, title, confirmText, action) {
+            var timer = null;
+            function reset() {
+                clearTimeout(timer);
+                timer = null;
+                control.classList.remove('tl-armed');
+                control.textContent = label;
+            }
+            var control = btn(id, label, title + '（点击两次确认）', function () {
+                if (timer) {
+                    reset();
+                    action();
+                    return;
+                }
+                control.textContent = confirmText;
+                control.classList.add('tl-armed');
+                timer = setTimeout(reset, 5000);
+            });
+            control.addEventListener('blur', reset);
+            control.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape') reset();
+                if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault();
+            });
+        }
+
         // 工作区下拉
         var sel = document.createElement('select');
         sel.id = 'tlWsSel';
@@ -461,37 +494,15 @@
 
         // ---- 保留的功能（均为官方 API 可靠支持）----
         // 删全部关键帧：一次清空 + 关掉秒表开关 + 强制刷新界面
-        btn('tlDelKeyAll', '删全部关键帧', '删除选中片段所有关键帧，并关掉秒表开关',
+        confirmButton('tlDelKeyAll', '删全部关键帧', '删除选中片段所有关键帧，并关掉秒表开关', '确认删除',
             function () { run('tlDeleteKeyframes()', '已删全部关键帧'); });
 
         // 另存分集工程：复制当前工程为多份（按集号命名）并逐个打开
         btn('tlSaveEp', '另存分集工程', '按指定集数复制当前工程，命名 <项目ID>-第N集，并自动打开', saveEpisodeProjects);
 
         // 序列格式：一键 1080×1920 / 25fps（两次确认，避免误点把工程序列改了）
-        var fmtArmed = false, fmtTimer = null;
-        var fmtBtn = btn('tlSeqFmt', '1080×1920·25', '把当前序列改成 1080×1920 / 25fps（点两次确认，改完回读校验）',
-            function () {
-                if (!fmtArmed) {
-                    fmtArmed = true;
-                    fmtBtn.textContent = '再点确认改格式';
-                    toast('会把当前序列改成 1080×1920 / 25fps，再点一次确认');
-                    fmtTimer = setTimeout(function () {
-                        fmtArmed = false;
-                        fmtBtn.textContent = '1080×1920·25';
-                    }, 5000);
-                    return;
-                }
-                clearTimeout(fmtTimer);
-                fmtArmed = false;
-                fmtBtn.textContent = '1080×1920·25';
-                applySeqFormat();
-            });
-
-
-
-        var sp = document.createElement('span');
-        sp.className = 'tl-sep';
-        bar.appendChild(sp);
+        confirmButton('tlSeqFmt', '1080×1920·25', '把当前序列改成 1080×1920 / 25fps',
+            '确认改格式', applySeqFormat);
 
         // 入点 / 出点：按播放头设置
         btn('tlIn', '入点', '把当前播放头位置设为序列入点',
@@ -502,12 +513,8 @@
         btn('tlInOutSel', '片段→I/O', '按选中片段的整体范围设置入点出点',
             function () { run('tlInOutFromSelection()', '已按片段设 I/O'); });
 
-        var sp2 = document.createElement('span');
-        sp2.className = 'tl-sep';
-        bar.appendChild(sp2);
-
         // 诊断：只读探测，排查用
-        btn('tlTranslate', '🌐 翻译', '多语言互译：调用 AI，AI 不通时用免费接口保底', openTranslator);
+        btn('tlTranslate', '翻译', '多语言互译：调用 AI，AI 不通时用免费接口保底', openTranslator);
 
         btn('tlDiag', '诊断', '只读探测：打印序列/QE/组件/关键帧的真实结构，用于排查',
             function () {
@@ -531,19 +538,29 @@
 
         host.appendChild(bar);
 
-        // 状态行
-        var st = document.createElement('div');
-        st.id = 'tlStatusText';
-        st.className = 'tl-status';
-        st.textContent = '读取中…';
-        st.title = '当前序列 / 选中片段数 / 入出点';
-        st.addEventListener('click', refresh);
-        host.appendChild(st);
+        // 收起按钮区时，序列信息和手动刷新仍保留。
+        var st = document.getElementById('tlStatusText');
+        if (st) st.addEventListener('click', refresh);
+        var toggle = document.getElementById('atTimelineToggle');
+        if (toggle) {
+            function setCollapsed(collapsed) {
+                host.hidden = collapsed;
+                toggle.setAttribute('aria-expanded', String(!collapsed));
+                toggle.title = collapsed ? '展开时间线工具' : '收起时间线工具';
+            }
+            try { setCollapsed(localStorage.getItem('vh.atelier.timelineCollapsed') === '1'); }
+            catch (e) { setCollapsed(false); }
+            toggle.addEventListener('click', function () {
+                setCollapsed(!host.hidden);
+                try { localStorage.setItem('vh.atelier.timelineCollapsed', host.hidden ? '1' : '0'); } catch (e) {}
+            });
+        }
 
         loadWorkspaces();
         refresh();
         // 切回工具台/面板时刷新一次
         setInterval(refresh, 5000);
+        document.addEventListener('visibilitychange', refresh);
     }
 
     // 面板可能后加载；等 DOM 就绪

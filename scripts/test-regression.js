@@ -72,7 +72,7 @@ console.log('=== 坑 1：changelog 的 version 字段 ===');
     ok('每条都有 title 和 items', broken.length === 0, broken.length + ' 条不完整');
 
     // items 的 kind 必须是约定值（impro 为历史写法，渲染端已兼容）
-    const KINDS = ['feat', 'fix', 'impr', 'impro', 'note'];
+    const KINDS = ['feat', 'fix', 'impr', 'impro', 'note', 'chore'];
     const badKind = [];
     vs.forEach(function (v) {
         (v.items || []).forEach(function (it) {
@@ -164,9 +164,9 @@ console.log('\n=== 附加：更新弹窗 kind 兼容 ===');
 {
     const up = read('js/updater.js');
     // 与 changelog 里的 kind 约定保持一致：两种写法都要有标签与配色
-    ['feat', 'fix', 'impr', 'impro', 'note'].forEach(function (k) {
-        const inLabel = new RegExp(k + ": '").test(up);
-        ok('KIND_LABEL 含 ' + k, inLabel);
+    ['feat', 'fix', 'impr', 'impro', 'note', 'chore'].forEach(function (k) {
+        ok('KIND_LABEL 含 ' + k, new RegExp("KIND_LABEL = [^}]*\\b" + k + ": '[^']+'").test(up));
+        ok('KIND_COLOR 含 ' + k, new RegExp("KIND_COLOR = [^}]*\\b" + k + ": '#[a-f0-9]{6}'").test(up));
     });
 }
 
