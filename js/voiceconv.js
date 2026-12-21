@@ -76,7 +76,9 @@
         srcClip: null,
         srcFile: '',
         srcWav: '',
+        preparing: false,
         outWav: '',
+        outStart: null,
         child: null,
         fetchChild: null,
         fetching: false,
@@ -130,6 +132,7 @@
         var eng = (el.engine && el.engine.value) || 'v1';
         if (el.v1Box) el.v1Box.style.display = (eng === 'v1') ? '' : 'none';
         if (el.v2Box) el.v2Box.style.display = (eng === 'v2') ? '' : 'none';
+        if (el.fetchV2) el.fetchV2.hidden = eng !== 'v2' && !state.fetching;
         log('引擎切换：' + eng + (eng === 'v2' ? '（抑制源音色，参数更敏感）' : '（通用，速度快）'));
     }
 
@@ -180,7 +183,8 @@
         state.pipeline = hit.info.pipeline;
         state.refs = listRefs();
         renderRefs();
-        setStatus('引擎就绪：' + hit.pkg, 'ok');
+        setStatus('换音色引擎就绪', 'ok');
+        if (el.text) el.text.title = hit.pkg;
         if (el.cfg) el.cfg.style.display = 'none';
         return true;
     }
@@ -237,10 +241,15 @@
 
     // ---------- 源音频 ----------
     function setSrcMode(m) {
+        if (m !== 'file') m = 'clip';
         state.srcMode = m;
+        el.grabClip.hidden = m === 'file';
+        el.pickFile.hidden = m === 'clip';
+        mountSrcWave(null);
         if (el.srcRow) {
             Array.prototype.forEach.call(el.srcRow.querySelectorAll('.vc-mode'), function (b) {
                 b.classList.toggle('active', b.getAttribute('data-src') === m);
+                b.setAttribute('aria-pressed', String(b.getAttribute('data-src') === m));
             });
         }
         try { localStorage.setItem(SRC_KEY, m); } catch (e) {}
@@ -335,6 +344,8 @@
 
     function mountSrcWave(p) {
         if (!el.srcWave) return;
+        if (window.__vcvSrcWave && window.__vcvSrcWave.destroy) window.__vcvSrcWave.destroy();
+        window.__vcvSrcWave = null;
         el.srcWave.innerHTML = '';
         if (!window.vhWave || !p) return;
         try { window.__vcvSrcWave = window.vhWave.mount(el.srcWave, p, { height: 52 }); } catch (e) {}
@@ -383,12 +394,24 @@
     // ---------- 生成 ----------
     function run() {
         if (!state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
-        if (state.child) { setStatus('正在生成，先停止当前任务', 'warn'); return; }
+        if (state.child || state.preparing) { setStatus('正在生成，先停止当前任务', 'warn'); return; }
         var ref = state.refPath || (el.refSel && el.refSel.value) || '';
         if (!ref || !fs.existsSync(ref)) { setStatus('参考音频无效', 'err'); return; }
 
+        // 在转码期间就锁定这次请求，防止连点启动多个转换进程。
+        var clipStart = state.srcMode === 'clip' && state.srcClip ? Number(state.srcClip.seqStart) || 0 : null;
+        state.preparing = true;
+        el.gen.disabled = true;
+        setProg(0, '正在读取源音频…');
         prepareSource(function (err, srcWav) {
-            if (err) { setStatus(err, 'err'); log(err, 'err'); return; }
+            state.preparing = false;
+            if (err) {
+                setRunning(false);
+                setProg(0, err);
+                setStatus(err, 'err');
+                log(err, 'err');
+                return;
+            }
 
             var outDir = path.join(extRoot, 'collect', 'vc_out');
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
@@ -470,6 +493,7 @@
             child.stderr.on('data', function (c) { onData(c, true); });
 
             child.on('close', function (code) {
+                if (state.child !== child) return;
                 stopTick();
                 state.child = null;
                 setRunning(false);
@@ -486,12 +510,18 @@
                     return;
                 }
                 state.outWav = wav;
+                state.outStart = clipStart;
+                document.getElementById('vcvResult').hidden = false;
+                var clipOption = el.insPos.querySelector('option[value="clip"]');
+                if (clipOption) clipOption.disabled = clipStart === null;
+                if (clipStart === null && el.insPos.value === 'clip') el.insPos.value = 'playhead';
                 setStatus('完成：' + baseName(wav), 'ok');
                 mountOutWave(wav);
                 if (el.outInfo) el.outInfo.textContent = '结果：' + baseName(wav);
             });
 
             child.on('error', function (e) {
+                if (state.child !== child) return;
                 stopTick();
                 state.child = null;
                 setRunning(false);
@@ -519,6 +549,7 @@
 
     function mountOutWave(p) {
         if (!el.outWave) return;
+        if (window.__vcvOutWave && window.__vcvOutWave.destroy) window.__vcvOutWave.destroy();
         el.outWave.innerHTML = '';
         el.outWave.style.display = '';
         if (!window.vhWave) return;
@@ -569,10 +600,10 @@
     // ---------- 插入时间轴 / 素材箱 ----------
     function insertPos() {
         var mode = el.insPos ? el.insPos.value : 'clip';
-        if (mode === 'clip' && state.srcClip) return state.srcClip.seqStart || 0;
+        if (mode === 'clip') return state.outStart;
         if (mode === 'custom' && el.insCustom) {
             var v = parseFloat(el.insCustom.value);
-            return isNaN(v) ? 0 : v;
+            return v;
         }
         return null;
     }
@@ -582,6 +613,11 @@
         var trackIndex = parseInt((el.insTrack && el.insTrack.value) || '0', 10);
         if (isNaN(trackIndex)) trackIndex = 0;
         var pos = insertPos();
+        if (pos !== null && (!isFinite(pos) || pos < 0)) {
+            setStatus('请填入有效的插入秒数。', 'err');
+            el.insCustom.focus();
+            return;
+        }
         if (pos === null) {
             csInterface.evalScript('vcGetPlayerPosition()', function (r) {
                 var sec = 0;

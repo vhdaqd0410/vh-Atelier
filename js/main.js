@@ -27,12 +27,38 @@
         admin: document.getElementById('panel-admin')
     };
 
+    // 声音的入口由标记定义。工坊五种任务使用各自的导航与滚动位置，共用一个引擎和结果状态。
+    var soundTabs = Array.prototype.slice.call(document.querySelectorAll('.sound-options .tab'));
+    var soundTasks = document.querySelectorAll('#soundTasks [data-sound]');
+    var soundRows = document.querySelectorAll('.sound-options');
+    var lastTool = {};
+    var studioModes = {};
+    soundTabs.forEach(function (tab) {
+        var task = tab.parentNode.dataset.tools;
+        if (!lastTool[task]) lastTool[task] = tab;
+        if (tab.dataset.studio) studioModes[tab.dataset.tab] = tab.dataset.studio;
+    });
+    function syncSound(name) {
+        var tab = soundTabs.find(function (item) { return item.dataset.tab === name; });
+        if (!tab) return;
+        var task = tab.parentNode.dataset.tools;
+        lastTool[task] = tab;
+        soundTasks.forEach(function (btn) { btn.setAttribute('aria-pressed', String(btn.dataset.sound === task)); });
+        soundRows.forEach(function (row) { row.hidden = row.dataset.tools !== task; });
+    }
+    soundTasks.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var tab = lastTool[btn.dataset.sound];
+            if (tab && !tab.classList.contains('active')) tab.click();
+        });
+    });
+
     // 组定义：组名 → { members: [tab名...], default: 默认tab }
     var groups = {
         media: { members: ['media'], default: 'media' },
         progress: { members: ['progress'], default: 'progress' },
         sub: { members: ['subtitle', 'check'], default: 'subtitle' },
-        audio: { members: ['separate', 'clone', 'voiceconv', 'breeze', 'sfx', 'musiclib', 'music', 'bgm', 'soundtrack', 'audiocpp'], default: 'separate' },
+        audio: { members: soundTabs.map(function (tab) { return tab.dataset.tab; }), default: 'separate' },
         deliver: { members: ['export'], default: 'export' },
         script: { members: ['script'], default: 'script' },
         shenpian: { members: ['shenpian'], default: 'shenpian' },
@@ -150,6 +176,7 @@
         if (name === 'music' && window.__musicOnShow) {
             try { window.__musicOnShow(); } catch (e) {}
         }
+        if (name === 'soundtrack' && window.__soundtrackOnShow) window.__soundtrackOnShow();
         // 字幕识别：切到时刷新序列列表（PR 里可能新建/改名过序列）
         if (name === 'subtitle' && window.__subtitleOnShow) {
             try { window.__subtitleOnShow(); } catch (e) {}
@@ -206,17 +233,21 @@
 
     // 切到某个 tab（面板 + 组条 + 高亮同步）
     function switchTab(name) {
-        if (!panels[name]) return;
+        var target = studioModes[name] ? 'audiocpp' : name;
+        if (!panels[target]) return;
         var g = groupOf[name];
         if (!g) return;
         var changed = name !== activeName;
         if (changed) scrollPositions[activeName] = window.pageYOffset;
         activeName = name;
         currentInGroup[g] = name;
-        showPanel(name);
+        if (g === 'audio') syncSound(name);
+        showPanel(target);
         showGroupBar(g);
         syncGroupHighlight(g);
         syncTabHighlight(name);
+        if (studioModes[name] && window.__acOnShow) window.__acOnShow(studioModes[name]);
+        syncPanelArea();
         if (changed) {
             window.scrollTo(0, scrollPositions[name] || 0);
             document.dispatchEvent(new CustomEvent('vh:panelchange', { detail: name }));
@@ -228,7 +259,33 @@
     function switchGroup(g) {
         if (!groups[g]) return;
         var target = currentInGroup[g] || groups[g].default;
-        switchTab(target);
+        var button = g === 'audio' && soundTabs.find(function (item) { return item.dataset.tab === target; });
+        if (button) button.click();
+        else switchTab(target);
+    }
+
+    // 专注仅在本次使用中生效，找功能和当前面板的子导航仍可用。
+    var focusToggle = document.getElementById('atFocus');
+    var heading = document.getElementById('atHeading');
+    function updateHeading() {
+        var compact = document.body.classList.contains('at-focused');
+        var active = document.querySelector('.ws-subtabs .tab.active') || document.querySelector('.ws-group.active');
+        var title = active ? active.textContent.replace(/\d+\+?$/, '').trim() : '';
+        if (heading) {
+            heading.textContent = compact ? title : 'vh-Atelier';
+            heading.title = heading.textContent;
+        }
+    }
+    if (focusToggle) {
+        focusToggle.addEventListener('click', function () {
+            var compact = document.body.classList.toggle('at-focused');
+            focusToggle.setAttribute('aria-pressed', String(compact));
+            focusToggle.title = compact ? '退出专注模式，展开导航' : '专注模式，收起时间线和主导航';
+            updateHeading();
+            syncStickyOffsets();
+            window.dispatchEvent(new Event('resize'));
+        });
+        document.addEventListener('vh:panelchange', updateHeading);
     }
 
     // 首屏沿用进度页，不提前触发其他面板的加载钩子。
@@ -302,6 +359,12 @@
     // 避免写死像素导致字体或缩放变化时错位。
     var headBar = document.querySelector('.top-head');
     var groupBar = document.querySelector('.ws-groups');
+    function syncPanelArea() {
+        var panel = panels[activeName];
+        if (!panel || !/^(sfx|music|musiclib|soundtrack|script|media)$/.test(activeName)) return;
+        var top = Math.ceil(panel.getBoundingClientRect().top + window.pageYOffset);
+        panel.style.setProperty('--at-panel-area', 'max(330px, calc(100vh - ' + (top + 10) + 'px))');
+    }
     function syncStickyOffsets() {
         try {
             if (headBar && groupBar) {
@@ -309,6 +372,7 @@
                 var h2 = Math.ceil(groupBar.getBoundingClientRect().height);
                 document.documentElement.style.setProperty('--sticky-top-head', h1 + 'px');
                 document.documentElement.style.setProperty('--sticky-top-groups', (h1 + h2) + 'px');
+                syncPanelArea();
             }
         } catch (e) {}
     }
@@ -317,6 +381,11 @@
         var stickyObserver = new ResizeObserver(syncStickyOffsets);
         stickyObserver.observe(headBar);
         stickyObserver.observe(groupBar);
+        subTabBars.forEach(function (bar) { stickyObserver.observe(bar); });
+        ['#tlBar', '.sub'].forEach(function (selector) {
+            var el = document.querySelector(selector);
+            if (el) stickyObserver.observe(el);
+        });
     } else {
         window.addEventListener('resize', syncStickyOffsets);
     }

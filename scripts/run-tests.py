@@ -35,6 +35,10 @@ JOBS = [
     ("test-library-ux.js", "node", True, "两库试听、音量、连续切换、搜索与筛选", None),
     ("test-script-navigation.py", "python", True, "剧本跳集、查找、复制和翻译作用域", None),
     ("test-workbench.py", "python", True, "工作台窄栏、快速查找、时间线确认和进度筛选", None),
+    ("test-studio.py", "python", True, "声音任务、分离定位、跨页状态和音乐源重试", None),
+    ("test-subtitle-flow.py", "python", True, "字幕引擎与识别范围、结果状态", None),
+    ("test-voice-flow.py", "python", True, "语音克隆、朗读与换音色", None),
+    ("test-task-flow.py", "python", True, "交付、校对和超分流程", None),
     # check-ui.py 无论成败都返回 0，只能看输出里的失败标志，故归为冒烟
     ("check-ui.py",        "python", False, "UI 结构校验：div 配平 / id 完整性 / CSS 类是否都有定义", None),
     ("verify-ui-sync.py",  "python", False, "校验改动是否已同步到 CEP 安装目录（未同步时跳过）", None),

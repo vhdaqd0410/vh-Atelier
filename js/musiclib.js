@@ -1173,8 +1173,8 @@
     } catch (e) {}
     try {
         var savedDir = localStorage.getItem('mllibDir');
+        if (savedDir) el.dir.value = savedDir;
         if (savedDir && fs.existsSync(savedDir)) {
-            el.dir.value = savedDir;
             doLoad(savedDir, false);   // 内部（缓存/全扫完成点）会恢复上次浏览子目录
         }
     } catch (e) {}

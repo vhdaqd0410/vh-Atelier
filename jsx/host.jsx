@@ -192,9 +192,17 @@ function wsWriteBack(seqId) {
     }
 }
 
+// 仅字幕按入出点识别时需要时间轴终点与速度。其它调用者仍使用原片段信息。
+function wsClipTiming(item) {
+    var timing = { end: item.end.seconds, speed: null, reversed: null };
+    try { timing.speed = item.getSpeed(); } catch (e) {}
+    try { timing.reversed = item.isSpeedReversed(); } catch (e2) {}
+    return timing;
+}
+
 // ---------- 读取序列片段（三种识别基准）----------
 // mode: 'all' 整轴 | 'inout' 出入点区间 | 'selection' 选中块
-function wsGetSequenceClipsRange(seqId, mode) {
+function wsGetSequenceClipsRange(seqId, mode, includeTiming) {
     try {
         var seq = wsFindSequence(seqId);
         if (!seq) return JSON.stringify({ error: '找不到序列' });
@@ -234,6 +242,7 @@ function wsGetSequenceClipsRange(seqId, mode) {
         }
 
         // all / inout
+        var precise = (mode === 'inout' && includeTiming === true);
         var inSec = -1, outSec = -1;
         if (mode === 'inout') {
             // getInPoint()/getOutPoint() 正常返回 Real（秒），但个别版本可能返回 Time 对象或 -1，做双重兜底
@@ -259,7 +268,7 @@ function wsGetSequenceClipsRange(seqId, mode) {
                 if (!aMediaPath) continue;
                 var ast = aclip.start.seconds;
                 var adur = aclip.outPoint.seconds - aclip.inPoint.seconds;
-                if (mode === 'inout' && (ast + adur <= inSec || ast >= outSec)) continue;
+                if (mode === 'inout' && ((precise ? aclip.end.seconds : ast + adur) <= inSec || ast >= outSec)) continue;
                 audioClips.push({
                     mediaPath: aMediaPath,
                     seqStart: ast,
@@ -269,6 +278,7 @@ function wsGetSequenceClipsRange(seqId, mode) {
                     trackType: 'audio',
                     clipName: aclip.name
                 });
+                if (precise) audioClips[audioClips.length - 1].timing = wsClipTiming(aclip);
             }
         }
         for (i = 0; i < seq.videoTracks.numTracks; i++) {
@@ -279,7 +289,7 @@ function wsGetSequenceClipsRange(seqId, mode) {
                 if (!vMediaPath) continue;
                 var vst = vclip.start.seconds;
                 var vdur = vclip.outPoint.seconds - vclip.inPoint.seconds;
-                if (mode === 'inout' && (vst + vdur <= inSec || vst >= outSec)) continue;
+                if (mode === 'inout' && ((precise ? vclip.end.seconds : vst + vdur) <= inSec || vst >= outSec)) continue;
                 videoClips.push({
                     mediaPath: vMediaPath,
                     seqStart: vst,
@@ -289,6 +299,7 @@ function wsGetSequenceClipsRange(seqId, mode) {
                     trackType: 'video',
                     clipName: vclip.name
                 });
+                if (precise) videoClips[videoClips.length - 1].timing = wsClipTiming(vclip);
             }
         }
 
@@ -300,13 +311,18 @@ function wsGetSequenceClipsRange(seqId, mode) {
             return JSON.stringify({ error: '序列里没有可识别的音视频片段' });
         }
 
-        return JSON.stringify({
+        var rangeResult = {
             clips: clips,
             seqName: seq.name,
             seqEnd: seq.end.seconds,
             sourceTrack: audioClips.length > 0 ? 'audio' : 'video',
             mode: mode
-        });
+        };
+        if (precise) {
+            rangeResult.inSec = inSec;
+            rangeResult.outSec = outSec;
+        }
+        return JSON.stringify(rangeResult);
     } catch (e) {
         return JSON.stringify({ error: '读取序列失败: ' + e.toString() });
     }
@@ -346,7 +362,7 @@ function wsImportToBinStr(binName) {
 
 function wsGetAllSequencesStr() { return wsGetAllSequences(); }
 function wsGetSequenceClipsStr(seqId) { return wsGetSequenceClips(seqId); }
-function wsGetSequenceClipsRangeStr(seqId, mode) { return wsGetSequenceClipsRange(seqId, mode); }
+function wsGetSequenceClipsRangeStr(seqId, mode, includeTiming) { return wsGetSequenceClipsRange(seqId, mode, includeTiming); }
 function wsWriteBackStr(seqId) { return wsWriteBack(seqId); }
 
 // ==================== 板块二：语音克隆 ====================

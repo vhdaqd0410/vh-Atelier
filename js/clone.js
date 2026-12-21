@@ -31,6 +31,8 @@
     // 当前选中的合成引擎：cosyvoice = 本地克隆，volc2 = 火山豆包 2.0 云端
     var currentEngine = 'cosyvoice';
     var currentSpeaker = '';
+    // 只有当前参考音频且用户尚未编辑时，才接受异步识别结果。
+    var refRevision = 0;
 
     // 内置音色库：collect/voices/builtin/builtin_voices.json
     //   剪映复刻音色（engine=cosyvoice）+ 云端音色（engine=volc2）
@@ -68,6 +70,15 @@
         builtinList = loadBuiltin();
         var list = loadVoices();
         el.voiceLibSel.innerHTML = '';
+        if (builtinList.length || list.length) {
+            var placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = '选择内置或已保存的音色';
+            placeholder.disabled = true;
+            placeholder.selected = true;
+            el.voiceLibSel.appendChild(placeholder);
+            if (el.voiceLibHint) el.voiceLibHint.textContent = '';
+        }
 
         // 1) 内置音色
         if (builtinList.length) {
@@ -100,8 +111,7 @@
             var o0 = document.createElement('option');
             o0.value = ''; o0.textContent = '（还没有可用音色）';
             el.voiceLibSel.appendChild(o0);
-            el.btnUseVoice.disabled = true;
-            el.btnDelVoice.disabled = true;
+            syncVoiceBtns();
             if (el.voiceLibHint) el.voiceLibHint.textContent = '音色 = 参考音频 + 参考文字，保存后下次直接选。';
             return;
         }
@@ -131,9 +141,14 @@
                 ok = sel.item.wav && fs.existsSync(sel.item.wav);
             }
         }
+        el.btnUseVoice.hidden = !sel;
+        el.btnDelVoice.hidden = !sel || sel.builtin;
         el.btnUseVoice.disabled = !ok || busy;
         el.btnDelVoice.disabled = !ok || busy || (sel && sel.builtin);
-        if (el.btnAudition) el.btnAudition.disabled = !ok || auditionBusy;
+        if (el.btnAudition) {
+            el.btnAudition.hidden = !sel;
+            el.btnAudition.disabled = !ok || auditionBusy;
+        }
         if (ok && el.voiceLibHint) {
             var v = sel.item;
             if (v.engine === 'volc2') {
@@ -164,7 +179,7 @@
             list.unshift({ name: name, wav: dst, ref_text: text, at: Date.now() });
             saveVoices(list);
             renderVoiceLib();
-            el.voiceLibSel.value = '0';
+            el.voiceLibSel.value = 'u0';
             syncVoiceBtns();
             setStatus('已保存音色「' + name + '」，下次可直接从列表选用', 'ok');
         } catch (e) {
@@ -176,6 +191,7 @@
         if (!sel) { setStatus('请选择一个音色', 'err'); return; }
         var v = sel.item;
 
+        refRevision++;
         // 云端音色：不需要参考音频
         if (v.engine === 'volc2') {
             currentEngine = 'volc2';
@@ -185,9 +201,9 @@
             el.refInfo.textContent = '☁ 云端音色「' + v.name + '」';
             el.refInfo.classList.add('has');
             el.refText.value = '';
-            if (el.vcRefWave) el.vcRefWave.style.display = 'none';
+            clearRefWave();
             el.btnSaveVoice.disabled = true;
-            updateCloneEnabled();
+            setMode(mode);
             setStatus('已选择云端音色「' + v.name + '」，直接填文字生成', 'ok');
             return;
         }
@@ -207,7 +223,7 @@
         el.refInfo.classList.add('has');
         el.refText.value = v.ref_text || '';
         el.btnSaveVoice.disabled = busy;
-        updateCloneEnabled();
+        setMode(mode);
         setStatus('已载入音色「' + v.name + '」，填好要说的文字即可生成', 'ok');
     }
     // ---------- 音色试听 ----------
@@ -350,20 +366,32 @@
 
     // 按模式切换 UI 显隐
     var MODE_HINT = {
-        clone: '克隆：参考音频说什么语言，就合成什么语言。',
-        instruct: '情绪指令：用一句自然语言描述语气/口音，如「用四川话说这句话」。',
-        cross: '跨语言：参考音频说中文、文字写英文即可，用中文音色说外语。'
+        clone: '使用参考音色，台词与原音频语言一致。',
+        instruct: '在台词下方设置情绪、口音或语速。',
+        cross: '保留参考音色，用另一种语言说话。'
     };
     function setMode(m) {
         mode = (m === 'instruct' || m === 'cross') ? m : 'clone';
+        var cloud = currentEngine === 'volc2';
+        el.modeRow.hidden = cloud;
+        el.transcript.hidden = cloud || !refWavPath;
+        el.refInfo.hidden = !cloud && !refWavPath;
+        el.transcript.open = mode !== 'cross';
+        el.modelLabel.hidden = cloud;
+        if (el.modelSel.parentElement) el.modelSel.parentElement.hidden = cloud;
         Array.prototype.forEach.call(el.modeRow.querySelectorAll('.vc-mode'), function (b) {
             b.classList.toggle('active', b.dataset.mode === mode);
+            b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
         });
         if (el.instructWrap) el.instructWrap.style.display = (mode === 'instruct') ? '' : 'none';
         if (el.crossWrap) el.crossWrap.style.display = (mode === 'cross') ? '' : 'none';
-        if (el.modeHint) el.modeHint.textContent = MODE_HINT[mode] || '';
+        if (cloud) {
+            el.instructWrap.style.display = 'none';
+            el.crossWrap.style.display = 'none';
+        }
+        if (el.modeHint) el.modeHint.textContent = cloud ? '云端音色将在线合成台词，语速可调。' : MODE_HINT[mode];
         if (el.ttsText) {
-            el.ttsText.placeholder = (mode === 'cross')
+            el.ttsText.placeholder = (!cloud && mode === 'cross')
                 ? '输入要合成的话（写英文即可，用中文音色说外语）'
                 : '输入要合成的话，中英文均可';
         }
@@ -371,21 +399,28 @@
     }
     // 合成按钮启用条件随模式变化
     function updateCloneEnabled() {
-        if (busy) { el.btnClone.disabled = true; return; }
+        el.btnAutoRef.disabled = busy || !refWavPath;
+        el.btnSaveVoice.disabled = busy || !refWavPath;
+        el.btnSaveVoice.hidden = !refWavPath;
+        if (busy) { el.btnClone.disabled = true; el.needs.textContent = ''; return; }
         var isVolc = (currentEngine === 'volc2');
         var hasVoice = isVolc ? !!currentSpeaker : (refWavPath && fs.existsSync(refWavPath || ''));
         var refText = (el.refText.value || '').trim();
         var tts = (el.ttsText.value || '').trim();
         var instr = (el.instructText && el.instructText.value || '').trim();
-        var ok = hasVoice && tts;
-        // 云端音色不需要参考音频与参考文字；本地克隆才需要
-        if (!isVolc && mode !== 'cross') ok = ok && !!refText;
-        if (!isVolc && mode === 'instruct') ok = ok && !!instr;
-        el.btnClone.disabled = !ok;
+        var need = !hasVoice ? '先选择音色，或从时间轴、项目素材提取。'
+            : !isVolc && mode !== 'cross' && !refText ? '请填写参考音频原文，或点「自动识别」。'
+            : !tts ? '请填写要合成的台词。'
+            : !isVolc && mode === 'instruct' && !instr ? '请选择或输入语气指令。' : '';
+        el.needs.textContent = need;
+        el.btnClone.disabled = !!need;
     }
 
     // DOM 引用
     var el = {
+        needs: document.getElementById('vcNeeds'),
+        transcript: document.getElementById('vcTranscript'),
+        modelLabel: document.getElementById('vcModelLabel'),
         btnGrab: document.getElementById('btnGrab'),
         refInfo: document.getElementById('refInfo'),
         vcRefWave: document.getElementById('vcRefWave'),
@@ -446,12 +481,10 @@
         busy = b;
         if (!b) stopCloneTick();
         el.btnGrab.disabled = b;
-        el.btnClone.disabled = b || (currentEngine === 'volc2'
-            ? !currentSpeaker
-            : !refWavPath);
+        updateCloneEnabled();
         if (el.btnCloneStop) el.btnCloneStop.disabled = !b;
         if (el.btnInsertTimeline) el.btnInsertTimeline.disabled = b;
-        el.btnAutoRef.disabled = b || !refWavPath;
+        el.voiceLibSel.disabled = b;
         el.btnRefreshTrack.disabled = b;
         el.btnRefreshMedia.disabled = b;
         if (el.btnRefreshRefTrack) el.btnRefreshRefTrack.disabled = b;
@@ -461,15 +494,11 @@
         if (el.btnRefreshRefPreset) el.btnRefreshRefPreset.disabled = b;
         el.btnGrabFromMedia.disabled = b;
         el.projectMediaSel.disabled = b;
-        if (el.btnSaveVoice) el.btnSaveVoice.disabled = b || !refWavPath;
-        if (el.btnUseVoice) el.btnUseVoice.disabled = b || !el.voiceLibSel.value;
-        if (el.btnDelVoice) el.btnDelVoice.disabled = b || !el.voiceLibSel.value;
+        syncVoiceBtns();
         if (b) {
             el.progressWrap.classList.add('show');
         } else {
             el.progressWrap.classList.remove('show');
-            // 松手后按当前模式重算按钮可用性（比 at 未 busy && refWavPath 更准）
-            try { updateCloneEnabled(); } catch (e) {}
         }
     }
 
@@ -773,6 +802,7 @@
         }
         refWavPath = info.wav;
         mountRefWave();
+        useCapturedVoice();
         var kind = (track.type === 'audio') ? '音轨' : '视频内嵌音频';
         var how = (mode === 'solo') ? '独奏渲染' : '直取原素材';
         refClipMeta = {
@@ -903,17 +933,20 @@
                 '-y', refOut
             ];
 
+            setBusy(true);
             setStatus('正在提取参考音频（' + duration.toFixed(1) + ' 秒）...', '');
             child_process.execFile(ffmpegPath, args, {
                 timeout: 120000,
                 maxBuffer: 1024 * 1024 * 10
             }, function (err) {
                 if (err || !fs.existsSync(refOut)) {
+                    setBusy(false);
                     setStatus('提取参考音频失败: ' + (err ? err.message : '未生成 wav'), 'err');
                     return;
                 }
                 refWavPath = refOut;
                 mountRefWave();
+                useCapturedVoice();
                 el.refInfo.textContent = '✓ ' + (clip.clipName || clip.mediaPath) + '\n时长 ' + duration.toFixed(1) + ' 秒';
                 el.refInfo.classList.add('has');
                 setBusy(false);
@@ -995,6 +1028,7 @@
             }
             refWavPath = refOut;
             mountRefWave();
+            useCapturedVoice();
             refClipMeta = { clipName: media.name, mediaPath: media.mediaPath, inPoint: start, outPoint: start + dur };
             el.refInfo.textContent = '✓ ' + media.name + '\n片段 ' + start.toFixed(1) + 's ~ ' + (start + dur).toFixed(1) + 's';
             el.refInfo.classList.add('has');
@@ -1051,8 +1085,20 @@
         }
     }
 
+    function useCapturedVoice() {
+        refRevision++;
+        currentEngine = 'cosyvoice';
+        currentSpeaker = '';
+        el.refText.value = '';
+        el.voiceLibSel.value = '';
+        if (el.voiceLibHint) el.voiceLibHint.textContent = '';
+        syncVoiceBtns();
+        setMode(mode);
+    }
+
     function autoRecognizeRef() {
         if (!refWavPath) return;
+        var job = ++refRevision;
         var loc = locateWhisper();
         if (!loc) { setStatus('未找到 whisper 引擎，请手动填写参考文字', 'warn'); return; }
         if (!fs.existsSync(loc.modelPath)) { setStatus('未找到 whisper 模型，请手动填写参考文字', 'warn'); return; }
@@ -1061,12 +1107,14 @@
 
         // 参考音频转 16k 单声道喂 whisper
         var tmpDir = path.join(os.tmpdir(), 'vc_clone');
+        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
         var ref16k = path.join(tmpDir, 'ref16k_' + Date.now() + '.wav');
         var ffmpegPath = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
         child_process.execFile(ffmpegPath, ['-i', refWavPath, '-ar', '16000', '-ac', '1', '-y', ref16k], {
             timeout: 60000,
             maxBuffer: 1024 * 1024 * 10
         }, function (err) {
+            if (job !== refRevision) return;
             if (err || !fs.existsSync(ref16k)) {
                 setStatus('参考音频转码失败，请手动填写参考文字', 'warn');
                 return;
@@ -1086,6 +1134,7 @@
                 timeout: 300000,
                 maxBuffer: 1024 * 1024 * 50
             }, function (err2, stdout, stderr) {
+                if (job !== refRevision) return;
                 if (err2) {
                     setStatus('参考文字识别失败，请手动填写', 'warn');
                     return;
@@ -1100,6 +1149,7 @@
                 var text = subs.map(function (s) { return s.text.replace(/\n/g, ''); }).join('');
                 if (text) {
                     el.refText.value = text;
+                    updateCloneEnabled();
                     setStatus('已自动识别参考文字，请核对后使用', 'ok');
                 } else {
                     setStatus('参考文字识别为空，请手动填写', 'warn');
@@ -1190,7 +1240,7 @@
         var instructText = (el.instructText && el.instructText.value || '').trim();
         if (!ttsText) { setStatus('请填写要合成的文字', 'err'); return; }
         if (!isVolc && mode !== 'cross' && !refText) { setStatus('请填写参考音频对应文字', 'err'); return; }
-        if (mode === 'instruct' && !instructText) { setStatus('情绪指令模式需要填写语气指令（或点下方词条）', 'err'); return; }
+        if (!isVolc && mode === 'instruct' && !instructText) { setStatus('情绪指令模式需要填写语气指令（或点下方词条）', 'err'); return; }
         var speed = parseFloat(el.speedRange.value) || 1.0;
         var modelVariant = el.modelSel.value || 'base';
 
@@ -1204,6 +1254,8 @@
         if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
         var outWav = path.join(tmpDir, 'clone_' + Date.now() + '.wav');
         var cfgPath = path.join(tmpDir, 'clone_cfg.json');
+        var output = window.__vhAudioOut;
+        var destination = output && output.getCustom ? output.getCustom() : '';
 
         var cfg;
         if (isVolc) {
@@ -1291,6 +1343,13 @@
                 setStatus('克隆失败: ' + (res.error || '未知错误'), 'err');
                 return;
             }
+            var saveWarning = '';
+            if (destination && output.saveClone) {
+                try { res.out = output.saveClone(res.out, destination); }
+                catch (saveError) {
+                    saveWarning = '自定义目录保存失败，已保留临时成品 ' + res.out + '（' + saveError.message + '）';
+                }
+            }
             lastOutWav = res.out;
             setProgress(100, '完成');
             setBusy(false);
@@ -1327,7 +1386,7 @@
                     '<span class="k">RTF</span> ' + res.rtf + '<br>' +
                     '<span class="k">产物</span> ' + res.out;
             }
-            setStatus(modeName + '完成 —— 可点结果行的 ▶ 试听，或直接拖进时间轴', 'ok');
+            setStatus(saveWarning || '已生成，可试听或直接拖到时间轴。', saveWarning ? 'warn' : 'ok');
         });
 
         // 读取 stderr 里的 STAGE 标记，更新进度
@@ -1368,6 +1427,7 @@
     function renderVcResults() {
         var box = el.vcResultList;
         if (!box) return;
+        document.getElementById('vcRendered').hidden = !vcResults.length;
         if (!vcResults.length) {
             box.innerHTML = '<div class="sep-res-empty">还没有生成结果</div>';
             return;
@@ -1738,7 +1798,10 @@
     }
     // 文本变化 → 重算按钮可用性
     if (el.ttsText) el.ttsText.addEventListener('input', updateCloneEnabled);
-    if (el.refText) el.refText.addEventListener('input', updateCloneEnabled);
+    if (el.refText) el.refText.addEventListener('input', function () {
+        refRevision++;
+        updateCloneEnabled();
+    });
     if (el.instructText) el.instructText.addEventListener('input', updateCloneEnabled);
 
     el.speedRange.addEventListener('input', function () {
@@ -1754,7 +1817,10 @@
     renderVoiceLib();
     renderVcResults();
     updateCloneEnabled();
-    setStatus('就绪。选音色后填好要说的文字即可生成', '');
+    setStatus('', '');
     refreshTracks();
-    refreshProjectMedia();
+    var mediaSource = document.getElementById('vcMediaSource');
+    mediaSource.addEventListener('toggle', function () {
+        if (mediaSource.open && !projectMedia.length) refreshProjectMedia();
+    });
 })();

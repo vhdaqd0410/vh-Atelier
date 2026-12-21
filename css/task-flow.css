@@ -1,0 +1,128 @@
+/* 交付、校对与超分。隐藏状态优先于布局，避免不可见的任务仍可触发。 */
+#panel-export [hidden], #panel-check [hidden], #panel-upscale [hidden] { display: none !important; }
+#panel-export .group, #panel-check .card, #panel-upscale .en-card {
+    min-width: 0; padding: 9px; background: #22272e; border: 1px solid #363f49; border-radius: 7px;
+}
+#panel-export .group, #panel-check .card { margin-bottom: 7px; }
+#panel-export input, #panel-export select, #panel-check input, #panel-upscale select { min-width: 0; }
+#panel-check input[type="checkbox"], #panel-export input[type="checkbox"], #panel-upscale .en-seq-item input {
+    accent-color: #86b8f9;
+}
+#panel-check .card h2, #panel-export .group-title > :first-child {
+    font-size: 12px; font-weight: 600; color: #e6edf6; margin: 0;
+}
+#panel-check .card h2 { margin-bottom: 7px; }
+#panel-check button, #panel-export button, #panel-upscale .en-actions button { min-width: 0; }
+#panel-check #ckRun, #panel-check #ckApply, #panel-upscale .en-go, #panel-export #btn-go {
+    background: #335f95; color: #f8fbff; padding: 6px 8px; font-size: 12px; border-radius: 5px; border: 0;
+}
+#panel-check #ckRun:hover, #panel-check #ckApply:hover, #panel-export #btn-go:hover { background: #406fa7; }
+#panel-check #ckRun:disabled, #panel-check #ckApply:disabled, #panel-upscale .en-go:disabled, #panel-export #btn-go:disabled {
+    color: #a9b4c4; background: #384554;
+}
+#panel-check .ck-choices button.secondary, #panel-check .ck-source-row button.secondary,
+#panel-export .exp-seq-tools button, #panel-export #btn-open-out, #panel-export #btn-refresh {
+    border: 1px solid #404955; background: #2c333c; color: #e0e8f4; padding: 5px 7px;
+    font-size: 11.5px; border-radius: 5px; white-space: nowrap;
+}
+#panel-check .ck-choices button.secondary:hover, #panel-check .ck-source-row button.secondary:hover,
+#panel-export .exp-seq-tools button:hover, #panel-export #btn-open-out:hover, #panel-export #btn-refresh:hover {
+    background: #354354; border-color: #577496;
+}
+
+/* 交付。序列数量多时用网格与本地过滤，保持路径可见。 */
+#panel-export .group-title { flex-wrap: wrap; gap: 4px; }
+#panel-export .exp-seq-tools { display: flex; gap: 4px; margin-bottom: 6px; }
+#panel-export .exp-seq-tools button { flex: none; }
+#panel-export #expSeqSearch, #panel-check #ckDictSearch {
+    width: 100%; flex: 1; border: 1px solid #404955; background: #191f27; color: #ebf2fc;
+    font: inherit; padding: 5px 7px; border-radius: 5px; min-width: 0;
+}
+#panel-export #expSeqSearch:focus, #panel-check #ckDictSearch:focus { outline: 1px solid #8dbafb; }
+#panel-export #expFilterHint { margin-top: 5px; color: #f5c17d; }
+#panel-export .seq-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 3px; }
+#panel-export .seq-item { min-width: 0; background: #2b333d; gap: 5px; padding: 4px 6px; }
+#panel-export .seq-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panel-export .seq-item input { flex: none; margin: 0; }
+#panel-export .seq-item input:checked + span, #panel-export #expSeqCount,
+#panel-export #expVersionCount, #panel-check #ckDictCount { color: #a5ceff; }
+#panel-export .exp-fold { background: none; border: 0; }
+#panel-export .exp-fold > summary { padding: 0; }
+#panel-export .exp-fold-body { padding: 7px 0 0; margin-top: 6px; }
+#panel-export .tpl-row button, #panel-export .mini-btns button { font-size: 11px; padding: 5px; }
+#panel-export .mini-btns, #panel-export .rnd-row { flex-wrap: wrap; gap: 5px; }
+#panel-export .rnd-row .rnd-opt { min-width: 110px; }
+#panel-export .ver-card { padding: 8px; margin-bottom: 6px; background: #1c2128; border-color: #333d49; }
+#panel-export .ver-head, #panel-export .dir-row, #panel-export .tpl-row { gap: 5px; }
+#panel-export .ver-cols { grid-template-columns: minmax(0, 1.3fr) minmax(112px, 1fr); margin-bottom: 5px; }
+#panel-export .ver-card > label { color: #b0b9c5; font-size: 11px; }
+#panel-export .btns { display: grid; gap: 5px; grid-template-columns: 1fr auto auto auto; margin: 0 0 8px; }
+#panel-export #btn-stop { padding: 5px 8px; }
+#panel-export #expJobCount { grid-column: 1 / -1; font-size: 11px; color: #b9cce4; }
+#panel-export .log { min-height: 86px; }
+
+/* 字幕校对。把主动作与集数放在同一行，区分来源和写入目标。 */
+#panel-check .ck-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+#panel-check .ck-more { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#panel-check .ck-file, #panel-check .ck-dict-head, #panel-check .ck-source-row { display: flex; gap: 6px; align-items: center; margin: 0; }
+#panel-check .ck-file { margin: 5px 0 8px; }
+#panel-check .ck-file .ck-path { min-width: 0; color: #98a5b6; }
+#panel-check .ck-file .ck-path.has { color: #d1deef; }
+#panel-check .ck-file .ck-srt-badge { font-size: 10px; white-space: nowrap; }
+#panel-check .ck-source-row label { flex: 0 0 auto; margin: 0; color: #c8d3e2; }
+#panel-check .ck-source-row .secondary, #panel-check #ckEpisode { flex: 1 1 0; }
+#panel-check #ckRun { flex: none; }
+#panel-check .ck-dict-head { flex-wrap: wrap; }
+#panel-check .ck-dict-head .hint { margin: 0; font-size: 11px; }
+#panel-check #ckDictCount { font-size: 11px; }
+#panel-check #ckDictToggle { margin-left: auto; }
+#panel-check #ckDictTools .hint { margin: 6px 0; }
+#panel-check #ckStatus { margin-top: 6px; overflow-wrap: anywhere; }
+#panel-check .ck-issue-head { gap: 5px; flex-wrap: wrap; }
+#panel-check .ck-time { font-size: 10.5px; }
+#panel-check .ck-seek { color: #a6ceff; }
+#panel-check .ck-detail:empty { display: none; }
+#panel-check #ckApplyRow, #panel-check #ckTypeRow { gap: 4px; flex-wrap: wrap; }
+#panel-check #ckApplyRow button, #panel-check #ckTypeRow button { padding: 5px 6px; font-size: 11px; }
+#panel-check #ckApply { flex: 1; }
+#panel-check #ckList { max-height: 50vh; }
+
+/* 云端处理。范围与提交键同步切换，窄栏的任务与日志纵向堆叠。 */
+#panel-upscale .en-scope { display: flex; gap: 2px; flex: 1; border-radius: 5px; padding: 2px; background: #191e25; }
+#panel-upscale .en-scope button {
+    flex: 1; padding: 5px; border: 0; border-radius: 4px; background: transparent; color: #c5d0e0; font-size: 12px;
+}
+#panel-upscale .en-scope button[aria-pressed=true], #panel-upscale .en-seq-item.checked {
+    color: #d3e8fe; background: #294468; border-color: #466992;
+}
+#panel-upscale .en-seq-item { border-radius: 4px; padding: 4px 6px; }
+#panel-upscale .en-clip-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 5px; }
+#panel-upscale .en-clip-info { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+#panel-upscale .en-clip-info.err { color: #f5ab94; }
+#panel-upscale .en-act-hint { color: #b5c4d6; font-size: 11px; white-space: normal; }
+#panel-upscale .en-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 7px 0 9px; }
+#panel-upscale .en-f { min-width: 0; }
+#panel-upscale .en-f span { display: block; font-size: 11px; color: #b8c5d5; margin-bottom: 3px; }
+#panel-upscale .en-f select { width: 100%; font-size: 11.5px; }
+#panel-upscale .en-card-head, #panel-upscale .en-actions { flex-wrap: wrap; gap: 5px; }
+#panel-upscale .en-actions .secondary, #panel-upscale .en-card-head .secondary { padding: 5px 6px; font-size: 11px; }
+#panel-upscale .en-prog-fill { background: #7aacf6; }
+#panel-upscale #enTaskTitle { margin-right: auto; }
+#panel-upscale .en-split { min-height: 156px; }
+@media (max-width: 360px) {
+    #panel-export .exp-seq-tools { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+    #panel-export #expSeqSearch { grid-column: 1 / -1; }
+    #panel-check .ck-issue-head .ck-time { flex: auto; order: 1; width: 100%; text-align: left; }
+    #panel-check .ck-seek { margin-left: auto; }
+}
+@media (max-width: 599px) {
+    #panel-upscale:not(.en-exp-task):not(.en-exp-log) .en-split { flex-direction: column; flex: 1 0 auto; }
+    #panel-upscale:not(.en-exp-task):not(.en-exp-log) .en-split .en-col { flex: 1 0 148px; min-height: 128px; }
+}
+@media (min-width: 440px) {
+    #panel-check .ck-more { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 600px) {
+    #panel-upscale .en-row2 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #panel-export #versions-wrap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+}

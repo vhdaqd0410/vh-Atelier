@@ -23,7 +23,7 @@
                  dirname: function (x) { return String(x).replace(/[\\/][^\\/]*$/, ''); },
                  extname: function (x) { var m = String(x).match(/\.[^.]*$/); return m ? m[0] : ''; } };
         os = { tmpdir: function () { return ''; } };
-        child_process = { spawnSync: function () { return { stdout: '', stderr: 'Node 不可用', status: -1 }; } };
+        child_process = { execFile: function () { throw new Error('Node 不可用'); } };
     }
 
     var extRoot = '';
@@ -33,6 +33,8 @@
 
     // 状态
     var srtPath = null;       // 选中的 srt 文件（文件对话框或项目面板）
+    var linkedResult = null;  // 与所选 SRT 同一份识别结果，切换识别页后不改写另一序列
+    var sourceRevision = 0;
     var docxPath = null;      // 选中的剧本 docx
     var docxDir = null;       // 剧本目录（记忆用）
     var issues = [];          // 差异清单
@@ -93,7 +95,7 @@
     };
 
     // 字典列表折叠态 + 搜索关键词
-    var dictCollapsed = false;
+    var dictCollapsed = true;
     var dictSearchKey = '';
 
     // ---------- 记忆（剧本目录/docx/集数，跨会话记住，减少重复选择）----------
@@ -127,7 +129,7 @@
     // ---------- 集数推断：从序列名里提取「第X集」等，识别完直接校对时自动填入 ----------
     function inferEpisodeFromName(name) {
         if (!name) return '';
-        var s = String(name).trim();
+        var s = String(name).trim().replace(/\.srt$/i, '');
         var m = s.match(/第\s*[一二两三四五六七八九十百零0-9]+\s*集/);
         if (m) return m[0];
         var m2 = s.match(/ep(?:isode)?\.?\s*(\d+)/i);
@@ -226,12 +228,14 @@
         }
         // 折叠态：隐藏列表
         el.dictList.style.display = dictCollapsed ? 'none' : '';
-        if (el.dictToggle) el.dictToggle.textContent = dictCollapsed ? '展开列表' : '收起列表';
+        document.getElementById('ckDictTools').hidden = dictCollapsed;
+        el.dictToggle.textContent = dictCollapsed ? '管理' : '收起';
+        el.dictToggle.setAttribute('aria-expanded', String(!dictCollapsed));
         if (el.dictAddRow) el.dictAddRow.style.display = dictCollapsed ? 'none' : '';
 
         // 计数
         if (el.dictCount) {
-            el.dictCount.textContent = dict.length > 0 ? '共 ' + dict.length + ' 条' : '';
+            el.dictCount.textContent = dict.length + ' 条';
         }
         if (dictCollapsed) return;
 
@@ -242,6 +246,7 @@
             filtered = dict.filter(function (d) {
                 return d.from.toLowerCase().indexOf(key) >= 0 || d.to.toLowerCase().indexOf(key) >= 0;
             });
+            el.dictCount.textContent = filtered.length + ' / ' + dict.length;
         }
 
         if (dict.length === 0) {
@@ -414,6 +419,44 @@
         el.status.className = type || '';
     }
 
+    function invalidateCheck() {
+        sourceRevision++;
+        currentEpisode = '';
+        clearAfterApply();
+        el.aiCheckRow.style.display = 'none';
+    }
+
+    function chooseSource(file, label, result) {
+        invalidateCheck();
+        srtPath = file;
+        linkedResult = result ? {
+            seqId: result.seqId,
+            seqName: result.seqName,
+            subtitles: result.subtitles.map(function (s) { return { start: s.start, end: s.end, text: s.text }; })
+        } : null;
+        el.srtPathLabel.textContent = label;
+        el.srtPathLabel.title = file;
+        el.srtBadge.textContent = linkedResult ? '原序列' : '回写到活动序列';
+        refreshBadges();
+    }
+
+    function selectedResult() {
+        if (srtPath) return linkedResult;
+        // 保留未选文件时对识别结果直接套字典、翻译的快捷操作。
+        return window.__subtitleBridge ? window.__subtitleBridge.getCurrent() : null;
+    }
+    function syncLinkedResult(original, updated) {
+        if (!original || !window.__subtitleBridge) return;
+        var live = window.__subtitleBridge.getCurrent();
+        if (live && live.seqId === original.seqId && toSRT(live.subtitles) === toSRT(original.subtitles)) {
+            window.__subtitleBridge.applySubtitles(updated);
+        }
+        if (original === linkedResult) {
+            linkedResult.subtitles = updated;
+            try { fs.writeFileSync(srtPath, toSRT(updated), 'utf8'); } catch (e) {}
+        }
+    }
+
     // ---------- 共享工具（来自 utils.js，避免重复实现）----------
     var U = window.__vhUtils;
     var parseSRT = U.parseSRT;
@@ -479,6 +522,7 @@
             btn.className = 'ck-docx-item';
             btn.textContent = f;
             btn.addEventListener('click', function () {
+                invalidateCheck();
                 docxPath = path.join(dir, f);
                 el.docxPathLabel.textContent = f;
                 el.docxPathLabel.title = docxPath;
@@ -563,6 +607,7 @@
                 + (it.tag ? '<span style="flex:0 0 auto;font-size:10px;opacity:.65;margin-left:8px;">' + it.tag + '</span>' : '');
             btn.title = it.path + (it.project ? ('  · ' + it.project) : '');
             btn.addEventListener('click', function () {
+                invalidateCheck();
                 docxPath = it.path;
                 el.docxPathLabel.textContent = it.name;
                 el.docxPathLabel.title = it.path;
@@ -594,10 +639,9 @@
 
 
     // ---------- AI 复核（语义层，规则校对之上）----------
-    // 取当前字幕全文：优先内存（识别板块），否则读 srt 文件
+    // 始终以校对页选定的来源为准。
     function currentSubsForAI() {
-        var bridge = window.__subtitleBridge;
-        var cur = bridge ? bridge.getCurrent() : null;
+        var cur = selectedResult();
         if (cur && cur.subtitles && cur.subtitles.length) {
             return cur.subtitles.map(function (x) {
                 return { start: x.start, end: x.end, text: x.text };
@@ -651,9 +695,11 @@
         el.aiStop.style.display = '';
         el.aiProgress.textContent = '准备中…';
 
+        var revision = sourceRevision;
         window.__vhAICheck.run(
             { pairs: pairs, mode: 'typo-only' },
             function (done, total, note) {
+                if (revision !== sourceRevision) return;
                 var pct = total ? Math.round(done / total * 100) : 0;
                 el.aiProgress.textContent = (note || 'AI 复核中') + '　' + pct + '%（' + done + '/' + total + '）';
             },
@@ -661,6 +707,7 @@
                 el.btnAICheck.disabled = false;
                 el.btnRun.disabled = false;
                 el.aiStop.style.display = 'none';
+                if (revision !== sourceRevision) return;
 
                 if (err) {
                     el.aiProgress.textContent = '❌ ' + err.message;
@@ -682,8 +729,9 @@
                     issues.push({
                         type: x.type === 'SPLIT' ? 'ai-split' : (x.type === 'ASR' ? 'ai-asr' : 'ai-fluency'),
                         subIdx: x.idx,
-                        subStart: sub.start || '',
-                        subEnd: sub.end || '',
+                        subText: sub.text || x.before || '',
+                        subStart: sub.start == null ? '' : sub.start,
+                        subEnd: sub.end == null ? '' : sub.end,
                         before: x.before,
                         after: x.after,
                         fixedText: x.after,
@@ -714,10 +762,7 @@
                     setStatus(msg, 'warn');
                     return;
                 }
-                srtPath = data.mediaPath;
-                el.srtPathLabel.textContent = data.name;
-                el.srtPathLabel.title = data.mediaPath;
-                refreshBadges();
+                chooseSource(data.mediaPath, data.name);
                 // 从字幕素材名推断集数（如「第3集.srt」）
                 var inferred = inferEpisodeFromName(data.name || '');
                 if (inferred) {
@@ -744,17 +789,14 @@
             return;
         }
         var content = typeof bridge.toSRT === 'function' ? bridge.toSRT(cur.subtitles) : toSRT(cur.subtitles);
-        var tmpFile = path.join(os.tmpdir(), 'vh_link_' + (cur.seqName || cur.seqId || 'subtitle') + '_' + Date.now() + '.srt');
+        var tmpFile = path.join(os.tmpdir(), 'vh_link_' + Date.now() + '.srt');
         try {
             fs.writeFileSync(tmpFile, content, 'utf8');
         } catch (e) {
             setStatus('临时 srt 写入失败: ' + e.message, 'err');
             return;
         }
-        srtPath = tmpFile;
-        el.srtPathLabel.textContent = '（联动）' + (cur.seqName || cur.seqId) + ' · ' + cur.subtitles.length + ' 条';
-        el.srtPathLabel.title = tmpFile;
-        refreshBadges();
+        chooseSource(tmpFile, '识别 · ' + (cur.seqName || cur.seqId) + ' · ' + cur.subtitles.length + ' 条', cur);
         // 识别完直接校对：从序列名推断集数并自动填入（不对再手动改）
         var inferred = inferEpisodeFromName(cur.seqName || '');
         if (inferred) {
@@ -767,7 +809,7 @@
     }
 
     // ---------- 台词抽取/对齐（调用 Python 引擎）----------
-    function runCheck() {
+    async function runCheck() {
         if (!srtPath) { setStatus('请先选择字幕 SRT 文件', 'err'); return; }
         if (!docxPath) { setStatus('请先选择剧本 docx 文件', 'err'); return; }
 
@@ -782,16 +824,27 @@
 
         setStatus('校对中（对齐剧本与字幕词流）...', '');
         el.btnCheck.disabled = true;
+        el.btnAICheck.disabled = true;
+        el.btnCheck.textContent = '校对中…';
+        var revision = sourceRevision;
 
         var args = [scriptPath, '--docx', docxPath, '--srt', srtPath, '--episode', episode, '--out', outPath];
         try {
-            var r = child_process.spawnSync(py, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+            var r = await new Promise(function (resolve) {
+                child_process.execFile(py, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
+                    function (err, output, errors) {
+                        resolve({ stdout: output, stderr: errors || (err && err.message) });
+                    });
+            });
         } catch (e) {
-            el.btnCheck.disabled = false;
-            setStatus('调用 Python 失败: ' + e.message, 'err');
+            if (revision === sourceRevision) setStatus('调用 Python 失败: ' + e.message, 'err');
             return;
+        } finally {
+            el.btnCheck.disabled = false;
+            el.btnAICheck.disabled = false;
+            el.btnCheck.textContent = '开始校对';
         }
-        el.btnCheck.disabled = false;
+        if (revision !== sourceRevision) return;
 
         var stdout = (r.stdout || '').trim();
         var stderr = (r.stderr || '').trim();
@@ -814,6 +867,7 @@
         }
 
         issues = data.issues || [];
+        fixedSubs = null;
         checked = {};
         // 默认全不勾（用户先看再打勾）
         resultJsonPath = outPath;
@@ -824,7 +878,7 @@
 
         var typeCount = { replace: 0, insert: 0, delete: 0 };
         issues.forEach(function (it) { typeCount[it.type] = (typeCount[it.type] || 0) + 1; });
-        setStatus('第' + (data.episode || '?') + '集：台词 ' + data.dialogueCount + ' 句，字幕 ' + data.srtCount +
+        setStatus(currentEpisode + ' · 台词 ' + data.dialogueCount + ' 句，字幕 ' + data.srtCount +
             ' 条，发现 ' + issues.length + ' 处差异（替换 ' + (typeCount.replace || 0) +
             ' / 漏词 ' + (typeCount.insert || 0) + ' / 多余 ' + (typeCount.delete || 0) + '）',
             issues.length > 0 ? 'warn' : 'ok');
@@ -844,7 +898,9 @@
 
     function renderIssues() {
         el.list.innerHTML = '';
+        document.getElementById('ckResultCard').hidden = false;
         if (issues.length === 0) {
+            el.typeRow.style.display = 'none';
             el.list.innerHTML = '<div class="hint" style="padding:10px;">没有发现差异，字幕与剧本一致 🎉</div>';
             return;
         }
@@ -869,12 +925,13 @@
             tag.textContent = typeLabel(it.type);
             var time = document.createElement('span');
             time.className = 'ck-time';
-            time.textContent = (it.subStart || '') + ' → ' + (it.subEnd || '');
+            time.textContent = (typeof it.subStart === 'number' ? formatTime(it.subStart) : it.subStart || '') +
+                ' → ' + (typeof it.subEnd === 'number' ? formatTime(it.subEnd) : it.subEnd || '');
             head.appendChild(chk);
             head.appendChild(tag);
             head.appendChild(time);
             // 定位按钮：跳到 PR 时间轴对应位置（仅从识别板块联动时有 seqId）
-            if (it.subStart) {
+            if ((it.subStart || it.subStart === 0) && linkedResult) {
                 var seekBtn = document.createElement('button');
                 seekBtn.className = 'ck-seek';
                 seekBtn.textContent = '▶ 定位';
@@ -945,17 +1002,14 @@
     // 定位到 PR 时间轴：把播放头跳到该差异项对应字幕的开头
     function seekToIssue(idx) {
         var it = issues[idx];
-        if (!it || !it.subStart) return;
+        if (!it || (!it.subStart && it.subStart !== 0)) return;
         // 拿序列 ID：优先从识别板块联动；否则从记忆/项目面板选中的 srt 无法定位到时间轴
-        var seqId = '';
-        var bridge = window.__subtitleBridge;
-        var cur = bridge ? bridge.getCurrent() : null;
-        if (cur && cur.seqId) seqId = cur.seqId;
+        var seqId = linkedResult && linkedResult.seqId;
         if (!seqId) {
             setStatus('无法定位：请先从「字幕识别」板块联动带入字幕（项目面板选中的 srt 不在时间轴上）', 'warn');
             return;
         }
-        var sec = parseTime(it.subStart);
+        var sec = typeof it.subStart === 'number' ? it.subStart : parseTime(it.subStart);
         if (isNaN(sec)) { setStatus('时间解析失败: ' + it.subStart, 'err'); return; }
         csInterface.evalScript('ckSeekToStr("' + seqId + '", ' + sec + ')', function (result) {
             try {
@@ -974,7 +1028,8 @@
     function updateApplyBtn() {
         var n = 0;
         Object.keys(checked).forEach(function (k) { if (checked[k]) n++; });
-        el.btnApply.textContent = '应用选中的修正（' + n + '）';
+        el.btnApply.textContent = '应用修正 (' + n + ')';
+        el.btnSelectAll.textContent = n && n === issues.length ? '取消全选' : '全选';
         el.btnApply.disabled = n === 0;
     }
 
@@ -987,14 +1042,13 @@
         });
         if (picked.length === 0) return null;
 
-        // 从识别板块拿当前序列的字幕（内存），若没有则从 srt 文件读
-        var bridge = window.__subtitleBridge;
-        var cur = bridge ? bridge.getCurrent() : null;
+        var cur = selectedResult();
         var subs = null;
         if (cur && cur.subtitles && cur.subtitles.length > 0) {
             subs = cur.subtitles.map(function (s) { return { start: s.start, end: s.end, text: s.text }; });
         } else {
-            subs = parseSRT(fs.readFileSync(srtPath, 'utf8'));
+            try { subs = parseSRT(fs.readFileSync(srtPath, 'utf8')); }
+            catch (e) { return { error: '读取字幕失败：' + e.message }; }
         }
         if (!subs || subs.length === 0) return { error: '没有可用的字幕数据' };
 
@@ -1037,11 +1091,6 @@
         if (r.error) { setStatus(r.error, 'err'); return; }
         var newSubs = r.subs;
 
-        // 写回内存 bridge（识别板块）
-        var bridge = window.__subtitleBridge;
-        if (bridge && bridge.applySubtitles) {
-            bridge.applySubtitles(newSubs);
-        }
         fixedSubs = newSubs;
 
         // 生成新 SRT 并回写激活序列（传正确的 seqId，避免写到别的序列）
@@ -1050,25 +1099,27 @@
         var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
 
         setStatus('正在回写字幕轨...', '');
-        csInterface.evalScript(setScript, function () {
-            csInterface.evalScript('wsWriteBackStr("' + r.seqId + '")', function (result) {
+        var revision = sourceRevision;
+        csInterface.evalScript(setScript + 'wsWriteBackStr(' + JSON.stringify(r.seqId) + ')', function (result) {
+                if (revision !== sourceRevision) return;
                 try {
                     var data = JSON.parse(result);
                     if (data.ok) {
+                        syncLinkedResult(linkedResult, newSubs);
                         setStatus('已应用 ' + r.deletedCount + ' 处删除 + ' + r.editCount + ' 处改写，回写完成（' + data.fileName + '）', 'ok');
                         clearAfterApply();
                     } else {
-                        setStatus('修正已应用但回写失败: ' + (data.error || result), 'err');
+                        setStatus('回写失败，可导出修正 SRT：' + (data.error || result), 'err');
                     }
                 } catch (e) {
                     setStatus('回写解析失败: ' + result, 'err');
                 }
-            });
         });
     }
 
     // 应用/导出后清理：清差异清单、复位按钮，方便进下一集
     function clearAfterApply() {
+        document.getElementById('ckResultCard').hidden = true;
         issues = [];
         checked = {};
         fixedSubs = null;
@@ -1117,8 +1168,7 @@
     // ---------- 只套用字典（不校对，仅敏感词替换）----------
     function applyDictOnly() {
         if (dict.length === 0) { setStatus('字典为空，请先添加替换规则', 'err'); return; }
-        var bridge = window.__subtitleBridge;
-        var cur = bridge ? bridge.getCurrent() : null;
+        var cur = selectedResult();
         var subs = null;
         var seqName = '';
         var seqId = '';
@@ -1127,23 +1177,24 @@
             seqName = cur.seqName || '';
             seqId = cur.seqId || '';
         } else if (srtPath) {
-            subs = parseSRT(fs.readFileSync(srtPath, 'utf8'));
+            try { subs = parseSRT(fs.readFileSync(srtPath, 'utf8')); }
+            catch (e) { setStatus('读取字幕失败：' + e.message, 'err'); return; }
         }
         if (!subs || subs.length === 0) { setStatus('没有可用的字幕数据', 'err'); return; }
         var newSubs = subs.map(function (s) { return { start: s.start, end: s.end, text: applyDictToText(s.text) }; });
-        // 写回内存
-        if (bridge && bridge.applySubtitles) bridge.applySubtitles(newSubs);
-        fixedSubs = newSubs;
         // 回写 PR
         var srtContent = toSRT(newSubs);
         var payloadJson = JSON.stringify({ srt: srtContent, seqName: seqName, nameSuffix: '字典' });
         var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
         setStatus('正在套用字典并回写...', '');
-        csInterface.evalScript(setScript, function () {
-            csInterface.evalScript('wsWriteBackStr("' + seqId + '")', function (result) {
+        var revision = sourceRevision;
+        csInterface.evalScript(setScript + 'wsWriteBackStr(' + JSON.stringify(seqId) + ')', function (result) {
+                if (revision !== sourceRevision) return;
                 try {
                     var data = JSON.parse(result);
                     if (data.ok) {
+                        syncLinkedResult(cur, newSubs);
+                        fixedSubs = newSubs;
                         setStatus('已套用 ' + dict.length + ' 条替换规则并回写（' + data.fileName + '）', 'ok');
                     } else {
                         setStatus('字典已套用但回写失败: ' + (data.error || result), 'err');
@@ -1151,7 +1202,6 @@
                 } catch (e) {
                     setStatus('回写解析失败: ' + result, 'err');
                 }
-            });
         });
     }
 
@@ -1172,9 +1222,7 @@
         var trans = window.__translateBridge;
         if (!trans) { setStatus('翻译引擎未加载（translate.js）', 'err'); return; }
 
-        // 取字幕源：优先识别板块内存（已含应用修正），其次最近一次修正结果，再其次 srt 文件
-        var bridge = window.__subtitleBridge;
-        var cur = bridge ? bridge.getCurrent() : null;
+        var cur = selectedResult();
         var subs = null;
         var seqId = '';
         var seqName = '';
@@ -1199,7 +1247,8 @@
 
         var targetBtn = mode === 'bilingual' ? el.btnBilingual : el.btnTranslate;
         var suffix = mode === 'bilingual' ? '双语' : '中文';
-        var label = mode === 'bilingual' ? '导入双语字幕' : '翻译成中文（剧情参考）';
+        var label = targetBtn.textContent;
+        var revision = sourceRevision;
 
         transBusy = true;
         targetBtn.disabled = true;
@@ -1208,10 +1257,11 @@
         trans.runTranslate(subs, mode, function (done, total) {
             targetBtn.textContent = '翻译中 ' + done + '/' + total + '…';
         }, function (err, res) {
-            if (err) {
+            if (err || revision !== sourceRevision) {
                 transBusy = false;
                 targetBtn.disabled = false;
                 targetBtn.textContent = label;
+                if (revision !== sourceRevision) return;
                 setStatus('翻译失败: ' + err.message, 'err');
                 return;
             }
@@ -1222,8 +1272,11 @@
             var payloadJson = JSON.stringify({ srt: srtContent, seqName: seqName, nameSuffix: suffix });
             var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
             setStatus('正在回写' + suffix + '轨...', '');
-            csInterface.evalScript(setScript, function () {
-                csInterface.evalScript('wsWriteBackStr("' + seqId + '")', function (result) {
+            csInterface.evalScript(setScript + 'wsWriteBackStr(' + JSON.stringify(seqId) + ')', function (result) {
+                    transBusy = false;
+                    targetBtn.disabled = false;
+                    targetBtn.textContent = label;
+                    if (revision !== sourceRevision) return;
                     try {
                         var data = JSON.parse(result);
                         if (data.ok) {
@@ -1235,10 +1288,6 @@
                     } catch (e) {
                         setStatus('回写解析失败: ' + result, 'err');
                     }
-                    transBusy = false;
-                    targetBtn.disabled = false;
-                    targetBtn.textContent = label;
-                });
             });
         });
     }
@@ -1250,14 +1299,17 @@
     }
 
     el.btnPickSelected.addEventListener('click', pickSelectedSrt);
+    document.getElementById('ckFromResult').addEventListener('click', ingestFromSubtitle);
 
     el.btnPickSrt.addEventListener('click', function () {
         pickFile('srt').then(function (p) {
             if (p) {
-                srtPath = p;
-                el.srtPathLabel.textContent = p;
-                el.srtPathLabel.title = p;
-                refreshBadges();
+                var name = path.basename(p);
+                chooseSource(p, name);
+                var inferred = inferEpisodeFromName(name);
+                if (inferred) el.inpEpisode.value = inferred;
+                saveMemory();
+                setStatus('已选择 ' + name + (inferred ? ' · ' + inferred : ''), 'ok');
             }
         });
     });
@@ -1337,7 +1389,7 @@
     });
 
     el.btnSelectAll.addEventListener('click', function () {
-        var all = issues.length > 0 && Object.keys(checked).length !== issues.length;
+        var all = issues.some(function (_, i) { return !checked[i]; });
         checked = {};
         if (all) issues.forEach(function (_, i) { checked[i] = true; });
         renderIssues();
@@ -1345,7 +1397,8 @@
     });
 
     // 初始化
-    setStatus('就绪。选 SRT + 剧本 docx + 集数，点「开始校对」', '');
+    setStatus('选好字幕和剧本，输入集数后按回车校对。', '');
+    document.getElementById('ckResultCard').hidden = true;
     el.applyRow.style.display = 'none';
     if (el.typeRow) el.typeRow.style.display = 'none';
     loadDict();
@@ -1353,7 +1406,17 @@
     loadMemory();
     refreshBadges();
     // 集数输入时记忆
-    el.inpEpisode.addEventListener('input', saveMemory);
+    el.inpEpisode.addEventListener('input', function () {
+        invalidateCheck();
+        saveMemory();
+        setStatus('按回车校对当前集。', '');
+    });
+    el.inpEpisode.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.repeat) return;
+        event.preventDefault();
+        event.stopPropagation();
+        el.btnCheck.click();
+    });
 
     // 暴露给「字幕识别」板块联动调用：接收识别字幕并切到校对 tab
     window.__checkIngest = function () {

@@ -55,6 +55,8 @@
     var refWavPath = null;       // 当前参考音频
     var refDuration = 0;
     var mode = 'design';
+    var refRevision = 0, voiceRequest = 0;
+    var activeAsr = 0;
     var waveInst = null, resultWaveInst = null;
     var voiceMap = {};           // 中文名映射
 
@@ -64,6 +66,8 @@
 
     function initEl() {
         el.modelCard = $('bzModelCard');
+        el.reference = $('bzReference');
+        el.transcript = $('bzTranscript');
         el.modelBar = $('bzModelBar');
         el.modelStat = $('bzModelStat');
         el.btnDlModel = $('bzBtnDlModel');
@@ -143,7 +147,8 @@
         if (el.btnGen) el.btnGen.disabled = b;
         if (el.btnStop) el.btnStop.disabled = !b;
         if (el.btnGrab) el.btnGrab.disabled = b;
-        if (el.btnAsr) el.btnAsr.disabled = b;
+        if (el.btnAsr) el.btnAsr.disabled = b || !!activeAsr || !refWavPath;
+        if (el.voiceSel) el.voiceSel.disabled = b;
         if (el.btnSaveVoice) el.btnSaveVoice.disabled = b;
         if (el.btnUseVoice) el.btnUseVoice.disabled = b || !el.voiceSel.value;
         if (el.btnDlModel) el.btnDlModel.disabled = b;
@@ -239,6 +244,7 @@
     // ---------- 音色库（直接读 engine/voices 目录）----------
     function loadVoices() {
         if (!el.voiceSel) return;
+        var request = ++voiceRequest;
         var list = [];
         try {
             if (fs.existsSync(VOICES_DIR)) {
@@ -253,6 +259,8 @@
 
         // 同时尝试从 Node 服务拿（带秒数和逐字稿）
         var fill = function (arr) {
+            if (request !== voiceRequest) return;
+            var previous = el.voiceSel.value;
             el.voiceSel.innerHTML = '<option value="">（用下方参考音频）</option>';
             arr.forEach(function (v) {
                 var o = document.createElement('option');
@@ -261,10 +269,17 @@
                 o.textContent = cn + (v.seconds ? '（' + v.seconds.toFixed(1) + 's）' : '');
                 el.voiceSel.appendChild(o);
             });
+            if (previous) {
+                el.voiceSel.value = previous;
+                if (!el.voiceSel.value) {
+                    el.voiceSel.value = '';
+                    setRefAudio(null, '音色库已更新，请重新选择。', 0);
+                }
+            }
             if (el.btnUseVoice) el.btnUseVoice.disabled = busy || !el.voiceSel.value;
             if (el.voiceHint) {
                 el.voiceHint.textContent = arr.length
-                    ? ('共 ' + arr.length + ' 个音色，选中后点「使用」')
+                    ? ('共 ' + arr.length + ' 个音色，选择后自动载入。')
                     : '还没有保存的音色。抓取参考音频后可在下方「保存当前参考音频为音色」。';
             }
         };
@@ -287,11 +302,13 @@
         if (!id) return;
 
         setRefAudio(null, '音色库：' + (voiceMap[id] || id), 0);
+        var selection = refRevision;
 
         // 从 Node 服务拿逐字稿
         fetch('http://127.0.0.1:' + PORT + '/v1/voices')
             .then(function (r) { return r.json(); })
             .then(function (arr) {
+                if (refRevision !== selection || el.voiceSel.value !== id) return;
                 var v = (arr || []).filter(function (x) { return x.id === id; })[0];
                 if (v && v.ref_text && el.refText) {
                     el.refText.value = v.ref_text;
@@ -310,8 +327,20 @@
 
     // ---------- 参考音频 ----------
     function setRefAudio(wavPath, label, duration) {
+        refRevision++;
+        activeAsr = 0;
         refWavPath = wavPath;
         refDuration = duration || 0;
+        // 抓取后立即取消音色库选择，否则生成时 --voice 会覆盖新片段。
+        if (wavPath) el.voiceSel.value = '';
+        if (el.btnUseVoice) el.btnUseVoice.disabled = !el.voiceSel.value || busy;
+        if (el.btnAsr) el.btnAsr.disabled = busy || !wavPath;
+        if (el.transcript) el.transcript.hidden = !!el.voiceSel.value;
+        if (el.refText) {
+            el.refText.value = '';
+            el.refText.placeholder = '音频里说了什么就填什么';
+        }
+        if (el.asrHint) el.asrHint.textContent = '抓取后自动识别，请核对原文。';
 
         if (el.refInfo) {
             el.refInfo.textContent = label || (wavPath ? path.basename(wavPath) : '尚未选择参考音频');
@@ -552,7 +581,8 @@
     // 抓取完成后自动识别参考文字（与语音克隆面板行为一致）
     function autoRecognizeRef() {
         if (!refWavPath) return;
-        setTimeout(function () { runAsr(true); }, 150);
+        var selection = refRevision;
+        setTimeout(function () { if (selection === refRevision) runAsr(true); }, 150);
     }
 
     function runAsr(isAuto) {
@@ -573,16 +603,18 @@
         var wav16 = tmp + '_16k.wav';
         var ffmpeg = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
 
+        var job = ++refRevision;
+        activeAsr = job;
         if (el.btnAsr) el.btnAsr.disabled = true;
-        if (!isAuto) setProgress(-1, 'whisper 识别中（约 10-30 秒）…', true);
         if (el.asrHint) el.asrHint.textContent = isAuto ? '正在自动识别参考文字…' : '识别中…';
 
         childProcess.execFile(ffmpeg, ['-y', '-v', 'error', '-i', refWavPath,
                                        '-ar', '16000', '-ac', '1', wav16],
             { timeout: 60000 }, function (e1) {
+                if (job !== activeAsr) return;
                 if (e1 || !fs.existsSync(wav16)) {
-                    if (!isAuto) hideProgress();
-                    if (el.btnAsr) el.btnAsr.disabled = false;
+                    activeAsr = 0;
+                    if (el.btnAsr) el.btnAsr.disabled = busy;
                     if (el.asrHint) el.asrHint.textContent = '音频转码失败，请手动填写';
                     return;
                 }
@@ -591,9 +623,10 @@
                      '-of', tmp, '-nf', '-sns', wav16],
                     { cwd: path.dirname(exe), timeout: 300000, maxBuffer: 50 * 1024 * 1024 },
                     function (e2) {
-                        if (!isAuto) hideProgress();
-                        if (el.btnAsr) el.btnAsr.disabled = false;
                         try { fs.unlinkSync(wav16); } catch (e) {}
+                        if (job !== activeAsr) return;
+                        activeAsr = 0;
+                        if (el.btnAsr) el.btnAsr.disabled = busy;
 
                         var srt = tmp + '.srt';
                         if (e2 || !fs.existsSync(srt)) {
@@ -1179,7 +1212,15 @@
         if (el.btnRefreshVoice) el.btnRefreshVoice.addEventListener('click', loadVoices);
         if (el.btnUseVoice) el.btnUseVoice.addEventListener('click', useVoice);
         if (el.voiceSel) el.voiceSel.addEventListener('change', function () {
-            if (el.btnUseVoice) el.btnUseVoice.disabled = !el.voiceSel.value || busy;
+            if (el.voiceSel.value) useVoice();
+            else setRefAudio(null, '', 0);
+        });
+        if (el.btnAsr) el.btnAsr.disabled = true;
+        if (el.refText) el.refText.addEventListener('input', function () {
+            refRevision++;
+            activeAsr = 0;
+            if (el.btnAsr) el.btnAsr.disabled = busy || !refWavPath;
+            if (el.asrHint) el.asrHint.textContent = '使用手动填写的原文。';
         });
 
         if (el.srcSel) el.srcSel.addEventListener('change', function () {
@@ -1209,23 +1250,25 @@
                 var b = e.target.closest('.vc-mode');
                 if (!b) return;
                 mode = b.dataset.mode;
+                el.reference.hidden = mode === 'design';
                 Array.prototype.forEach.call(el.modeRow.querySelectorAll('.vc-mode'), function (x) {
                     x.classList.toggle('active', x === b);
+                    x.setAttribute('aria-pressed', String(x === b));
                 });
                 if (el.designWrap) el.designWrap.style.display = (mode === 'design') ? '' : 'none';
                 if (el.directWrap) el.directWrap.style.display = (mode === 'direct') ? '' : 'none';
                 if (el.modeHint) {
                     el.modeHint.textContent = {
-                        design: '声音设计：不需要参考音频，用一句话描述想要的嗓音。',
-                        clone: '声音克隆：用参考音频复刻音色，说出新内容。',
-                        direct: '语气导演：保留音色，用指令控制语气、情绪、语速。'
+                        design: '描述想要的嗓音，无需参考音频。',
+                        clone: '选择音色或抓取一段人声，合成新的台词。',
+                        direct: '选择参考音色，再用指令控制语气、情绪和语速。'
                     }[mode];
                 }
             });
         }
 
         // 语气快捷 chips
-        document.querySelectorAll('.vc-chip').forEach(function (c) {
+        document.querySelectorAll('#bzDirectWrap .vc-chip').forEach(function (c) {
             c.addEventListener('click', function () {
                 if (el.directText) el.directText.value = c.dataset.v || c.textContent;
             });

@@ -32,10 +32,15 @@
         progress: '项目 缺集 剪辑师 工作台', script: '台词 人名条 分集 翻译 docx pdf',
         media: '素材库 文件 导入', upscale: '去字幕 放大 清晰度 降噪',
         subtitle: '语音转文字 转录 srt whisper', check: '校对 纠错',
-        separate: '消音 伴奏 分轨', clone: '配音 tts cosyvoice',
-        voiceconv: '变声', breeze: '配音 tts', musiclib: '配乐 bgm',
+        separate: '分离 人声分离 消音 伴奏 分轨 Spleeter 双轨 二轨 2轨', clone: '配音 tts cosyvoice',
+        voiceconv: '变声', breeze: '配音 Breeze 朗读 tts 声音设计 声音克隆 语气导演 参考音', musiclib: '配乐 bgm',
         sfx: '音效库 特效音 拟音 sfx', music: '网易云音乐', bgm: '扒歌 bgm',
-        audiocpp: '生成音效 音乐 拆分 audio.cpp', shenpian: '分秒帧 审核',
+        soundtrack: '声轨 多平台 歌曲 歌手 soundtrack musicdl',
+        audiocpp: '音频工坊 拆声音 人声分离 三轨分离 拆分 分轨 3轨 DBS audio.cpp',
+        'ac-sfx': '音频工坊 文字转音效 Stable Audio audio.cpp',
+        'ac-music': '音频工坊 作曲 ACE-Step audio.cpp',
+        'ac-create': '音频工坊 创造声音 录制 分层配方 二维声场',
+        'ac-voice': '音频工坊 生成 配音 克隆 TTS audio.cpp', shenpian: '分秒帧 审核',
         export: '导出 渲染 队列 ame', colorxml: '调色 扁平化', prconv: '工程 降级',
         ai: '聊天 助手', admin: '管理台'
     };
@@ -46,9 +51,12 @@
         function add(button) {
             var name = button.dataset.tab || key;
             var label = button === group ? title : button.textContent.trim();
+            var task = button.parentNode.dataset.tools;
+            var category = task && document.querySelector('#soundTasks [data-sound="' + task + '"]');
+            var groupLabel = category ? '声音 · ' + category.textContent.trim() : title;
             entries.push({
-                name: name, title: title, label: label, button: button, group: group,
-                index: (label + ' ' + title + ' ' + (aliases[name] || '')).toLowerCase()
+                name: name, title: groupLabel, label: label, button: button, group: group,
+                index: (label + ' ' + groupLabel + ' ' + (aliases[name] || '')).toLowerCase()
             });
         }
         if (tabs.length) tabs.forEach(add);
@@ -139,7 +147,8 @@
         if (!entry) return;
         closeFinder();
         entry.button.click();
-        entry.group.focus({ preventScroll: true });
+        var anchor = entry.group.offsetWidth ? entry.group : find;
+        anchor.focus({ preventScroll: true });
     }
     find.addEventListener('click', openFinder);
     close.addEventListener('click', closeFinder);

@@ -74,9 +74,18 @@ stage.onload = () => {
             check(!$('.ws-subtabs[data-group="progress"]').offsetHeight, '隐藏重复的单功能栏');
             check($('.sub').getBoundingClientRect().top >= $('.top-head').getBoundingClientRect().bottom, '序列栏不被遮盖');
             click('.ws-group[data-group="audio"]');
-            const controls=all('.top-head > button,.tl-btn,.ws-group,.ws-subtabs[data-group="audio"] .tab');
-            const bad=controls.filter(b=>b.scrollWidth > b.clientWidth+1 || b.scrollHeight > b.clientHeight+1 || !b.offsetHeight);
-            check(!bad.length, width+' 控件溢出 '+bad.map(b=>b.textContent.trim()).join(','));
+            for (const task of ['split','score','fx','voice']) {
+                click('[data-sound="'+task+'"]');
+                const controls=all('.top-head > button,.tl-btn,.ws-group,#soundTasks button,.sound-options:not([hidden]) .tab');
+                const bad=controls.filter(b=>b.scrollWidth > b.clientWidth+1 || b.scrollHeight > b.clientHeight+1 || !b.offsetHeight);
+                check(!bad.length, width+' 控件溢出 '+bad.map(b=>b.textContent.trim()).join(','));
+                check(all('.sound-options:not([hidden])').length===1 && $('.sound-options:not([hidden])').dataset.tools===task, '只显示当前任务');
+                check(doc.documentElement.scrollWidth <= win.innerWidth, width+' '+task+' 不横溢');
+            }
+            click('#atFocus');
+            check(!$('.ws-groups').offsetHeight && $('#soundTasks').offsetHeight && $('#atHeading').textContent===$('.sound-options .tab.active').textContent,'专注模式保留可见的声音任务');
+            click('#atFocus');
+            check(!!$('.ws-groups').offsetHeight,'专注模式可恢复');
             check(doc.documentElement.scrollWidth <= win.innerWidth, width+' 声音页不横溢');
             for (const id of ['colorxml','clone','breeze','subtitle','voiceconv','musiclib','sfx']) {
                 win.__atSwitchTab(id);
@@ -99,7 +108,7 @@ stage.onload = () => {
         key('#atMoreBtn','Escape');
         check($('#atMore').hidden,'Esc 关闭菜单');
         key('body','/',{altKey:true,code:'Slash'});
-        check(doc.activeElement===$('#atQuery') && all('#atResults [role="option"]').length===24, '快捷键和全部入口');
+        check(doc.activeElement===$('#atQuery') && all('#atResults [role="option"]').length===28, '快捷键和全部入口');
         query('不存在的词');
         key('#atQuery','Enter');
         check(!$('#atFinder').hidden && !$('#atResults [role="option"]'),'无结果不误跳');
@@ -131,7 +140,7 @@ stage.onload = () => {
         check(all('.prg-item').length===2 && $('#prgReset').hidden && !$('#prgSearch').value, '清空筛选');
         for (const tab of all('.ws-subtabs .tab').map(el=>el.dataset.tab).concat('admin','shenpian')) {
             win.__atSwitchTab(tab);
-            const panel=$('#panel-'+(tab==='separate'?'sep':tab));
+            const panel=$('#panel-'+(tab==='separate'?'sep':tab.startsWith('ac-')?'audiocpp':tab));
             check(panel && win.getComputedStyle(panel).display!=='none' && !panel.classList.contains('at-pane-hidden'),tab+' 面板可见');
         }
         fails.push(...win.mockErrors);
@@ -141,7 +150,7 @@ stage.onload = () => {
 </script>'''
 
 
-def main():
+def run_panel(mock, probe, scripts, label):
     candidates = [Path(os.environ.get(base, '')) / rel
                   for base in ('ProgramFiles', 'ProgramFiles(x86)')
                   for rel in ('Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe')]
@@ -151,15 +160,15 @@ def main():
         return 1
     with tempfile.TemporaryDirectory(prefix='vh_ui_', ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
-        for name in ('main', 'workbench', 'timeline-bar', 'progress'):
+        for name in scripts:
             shutil.copy(ROOT / 'js' / (name + '.js'), folder)
         shutil.copytree(ROOT / 'css', folder / 'css')
         source = (ROOT / 'index.html').read_text(encoding='utf-8')
         markup, split, _ = source.partition('<script src="js/CSInterface.js">')
         assert split and 'js/workbench.js' in source
-        (folder / 'panel.html').write_text(markup + MOCK + '</body></html>', encoding='utf-8')
+        (folder / 'panel.html').write_text(markup + mock + '</body></html>', encoding='utf-8')
         page = folder / 'test.html'
-        page.write_text(PROBE, encoding='utf-8')
+        page.write_text(probe, encoding='utf-8')
         output = subprocess.run([str(chrome), '--headless=new', '--disable-gpu', '--no-first-run',
                                  '--disable-background-networking', '--allow-file-access-from-files',
                                  '--user-data-dir=' + str(folder / 'profile'), '--dump-dom', page.as_uri()],
@@ -169,11 +178,11 @@ def main():
         print('无渲染结果', output.stderr[-500:])
         return 1
     result = json.loads(html.unescape(match.group(1)))
-    print('工作台验证通过', result['passed'], '项')
+    print(label + '验证通过', result['passed'], '项')
     for fail in result['fails']:
         print('[FAIL]', fail)
     return int(bool(result['fails']))
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(run_panel(MOCK, PROBE, ('main', 'workbench', 'timeline-bar', 'progress'), '工作台'))

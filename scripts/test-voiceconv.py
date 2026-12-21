@@ -75,7 +75,9 @@ def main():
     chk("有 panel-voiceconv", 'id="panel-voiceconv"' in html)
     chk("引入了 js/voiceconv.js", 'src="js/voiceconv.js"' in html)
     chk("main.js 注册面板", "voiceconv: document.getElementById('panel-voiceconv')" in mainjs)
-    chk("main.js 归入声音组", re.search(r"audio:\s*\{\s*members:\s*\[[^\]]*'voiceconv'", mainjs) is not None)
+    chk("main.js 归入声音组", "audio: { members: soundTabs.map(" in mainjs and
+        "document.querySelectorAll('.sound-options .tab')" in mainjs and
+        re.search(r'data-tools="voice"[^>]*>[^<]*(?:(?!</div>).)*data-tab="voiceconv"', html, re.S) is not None)
 
     ids = ["vcvGen", "vcvStop", "vcvInsBtn", "vcvBinBtn", "vcvGrabClip", "vcvRefSel",
            "vcvSrcRow", "vcvProg", "vcvOutWave", "vcvInsTrack", "vcvInsPos", "vcvPkgSave",

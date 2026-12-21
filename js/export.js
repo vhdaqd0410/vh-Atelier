@@ -18,6 +18,13 @@
 
   // ── UI 元素 ──────────────────────────────────
   var seqList = document.getElementById('seq-list');
+  var seqSearch = document.getElementById('expSeqSearch');
+  var seqCount = document.getElementById('expSeqCount');
+  var filterHint = document.getElementById('expFilterHint');
+  var jobCount = document.getElementById('expJobCount');
+  var versionCount = document.getElementById('expVersionCount');
+  var seqProject = null;
+  var seqRequest = 0;
   var btnSelAll = document.getElementById('btn-sel-all');
   var btnSelNone = document.getElementById('btn-sel-none');
   var versionsWrap = document.getElementById('versions-wrap');
@@ -376,7 +383,30 @@
   }
 
   // ── 序列列表 ──────────────────────────────────
-  function renderSeqList() {
+  function updateDeliveryCount() {
+    var selected = seqList.querySelectorAll('input:checked').length;
+    var active = enabledVersions().length;
+    var hidden = seqList.querySelectorAll('[hidden] input:checked').length;
+    seqCount.textContent = '已选 ' + selected + ' / ' + allSeqs.length;
+    versionCount.textContent = '启用 ' + active + ' / ' + versions.length;
+    jobCount.textContent = selected + ' 个序列 × ' + active + ' 个版本，共 ' + selected * active + ' 项' +
+      (hidden ? '（含 ' + hidden + ' 个筛选外序列）' : '');
+    var matches = seqList.querySelectorAll('.seq-item:not([hidden])').length;
+    filterHint.hidden = matches > 0 && !hidden;
+    filterHint.textContent = (matches ? '' : allSeqs.length ? '没有匹配的序列。' : '当前工程没有序列。') +
+      (hidden ? '筛选外仍勾选 ' + hidden + ' 个。' + (matches ? '点「只选匹配」可排除。' : '清空搜索可查看。') : '');
+  }
+  function filterSequences() {
+    var key = seqSearch.value.trim().toLowerCase();
+    seqList.querySelectorAll('.seq-item').forEach(function (item) {
+      item.hidden = key !== '' && item.textContent.toLowerCase().indexOf(key) < 0;
+    });
+    btnSelAll.textContent = key ? '只选匹配' : '全选';
+    btnSelAll.disabled = !seqList.querySelector('.seq-item:not([hidden])');
+    updateDeliveryCount();
+  }
+  function renderSeqList(previous) {
+    var top = seqList.scrollTop;
     seqList.innerHTML = '';
     allSeqs.forEach(function (s) {
       var lab = document.createElement('label');
@@ -384,13 +414,16 @@
       var cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.value = s.name;
-      if (/^\d+$/.test(s.name)) cb.checked = true;
+      cb.checked = previous ? previous.has(s.name) : /^\d+$/.test(s.name);
       var span = document.createElement('span');
       span.textContent = s.name;
+      span.title = s.name;
       lab.appendChild(cb);
       lab.appendChild(span);
       seqList.appendChild(lab);
     });
+    filterSequences();
+    if (previous) seqList.scrollTop = top;
   }
   function getCheckedSeqs() {
     var out = [];
@@ -400,10 +433,20 @@
     return out;
   }
   async function refreshSequences() {
-    var r = await evalHost('meListSequences()');
+    // 同一次宿主调用读取工程和序列，避免自动刷新跨工程沿用勾选。
+    var request = ++seqRequest;
+    var raw = await evalHost('JSON.stringify([meProjectInfo(), meListSequences()])');
+    if (request !== seqRequest) return;
+    var pair = JSON.parse(raw);
+    var project = JSON.parse(pair[0]);
+    var key = project.path || project.name || '';
+    var r = pair[1];
     if (r.indexOf('OK:') !== 0) { setLog('读取序列失败：' + r, true); return; }
+    var previous = key && key === seqProject && allSeqs.length ? new Set(getCheckedSeqs()) : null;
+    if (!previous) seqSearch.value = '';
+    seqProject = key;
     allSeqs = JSON.parse(r.slice(3));
-    renderSeqList();
+    renderSeqList(previous);
     setLog('已加载 ' + allSeqs.length + ' 个序列', 'success');
   }
 
@@ -897,6 +940,7 @@
       versionsWrap.appendChild(createVersionCard(v));
     });
     saveVersions(); // 回写 createVersionCard 里自动选中的预设
+    updateDeliveryCount();
   }
 
   function addVersion() {
@@ -2092,6 +2136,7 @@
     } else if (e.target.classList.contains('v-enabled')) {
       v.enabled = e.target.checked;
       saveVersions();
+      updateDeliveryCount();
     } else if (e.target.classList.contains('v-keep-cb')) {
       v.keepList = [];
       card.querySelectorAll('.v-keep-cb:checked').forEach(function (cb) {
@@ -2101,17 +2146,23 @@
     }
   });
 
+  seqSearch.addEventListener('input', filterSequences);
   btnSelAll.addEventListener('click', function () {
-    seqList.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = true; });
+    var first = getCheckedSeqs()[0];
+    seqList.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = !cb.parentNode.hidden; });
+    updateDeliveryCount();
+    if (first !== getCheckedSeqs()[0]) refreshAudioTracks();
   });
   btnSelNone.addEventListener('click', function () {
     seqList.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = false; });
+    updateDeliveryCount();
   });
 
   seqList.addEventListener('change', async function () {
+    updateDeliveryCount();
     var first = getCheckedSeqs()[0];
     if (first) {
-      await evalHost('meActivateSequence(' + JSON.stringify(first) + ')');
+      // meListAudioTracks 已按第一个勾选的序列激活并读取，不重复切换时间轴。
       await refreshAudioTracks();
     }
   });

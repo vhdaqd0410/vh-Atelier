@@ -4,10 +4,17 @@
     <meta charset="utf-8">
     <title>vh-Atelier</title>
     <link rel="stylesheet" href="css/atelier.css">
+    <link rel="stylesheet" href="css/studio.css">
+    <link rel="stylesheet" href="css/subtitle-flow.css">
+    <link rel="stylesheet" href="css/voice-flow.css">
+    <link rel="stylesheet" href="css/task-flow.css">
 </head>
 <body>
     <div class="top-head">
-        <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#76adff" d="M0 4h6l5.3 11.2L8.5 21z"/><path fill="#97e1d7" d="M15 4h6l-8 17H7z"/></svg>vh-Atelier</h1>
+        <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#76adff" d="M0 4h6l5.3 11.2L8.5 21z"/><path fill="#97e1d7" d="M15 4h6l-8 17H7z"/></svg><span id="atHeading">vh-Atelier</span></h1>
+        <button type="button" id="atFocus" aria-pressed="false" title="专注模式，收起时间线和主导航" aria-label="专注模式">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></svg><span>展开</span>
+        </button>
         <button type="button" id="atFindBtn" title="查找功能（Alt + /）" aria-haspopup="dialog" aria-controls="atFinder">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>找功能<kbd>Alt /</kbd>
         </button>
@@ -163,16 +170,34 @@
         <button class="tab" data-tab="check">字幕校对</button>
     </div>
     <div class="tabs ws-subtabs" data-group="audio" style="display:none;">
-        <button class="tab" data-tab="separate">人声分离</button>
-        <button class="tab" data-tab="clone">语音克隆</button>
-        <button class="tab" data-tab="voiceconv">换音色</button>
-        <button class="tab" data-tab="breeze">Breeze 朗读</button>
-        <button class="tab" data-tab="musiclib">音乐库</button>
-        <button class="tab" data-tab="sfx">音效库</button>
-        <button class="tab" data-tab="music">网易云</button>
-        <button class="tab" data-tab="soundtrack">声轨</button>
-        <button class="tab" data-tab="bgm">短剧扒歌</button>
-        <button class="tab" data-tab="audiocpp">音频工坊</button>
+        <div id="soundTasks" role="group" aria-label="声音任务">
+            <button type="button" data-sound="split" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 12h4c5 0 5-7 10-7h4m-4-3 4 3-4 3M7 12c5 0 5 7 10 7h4m-4-3 4 3-4 3"/></svg>分离</button>
+            <button type="button" data-sound="voice" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/></svg>配音</button>
+            <button type="button" data-sound="score" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 18V6l12-3v12M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/></svg>音乐</button>
+            <button type="button" data-sound="fx" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-16v20m4-14v8m4-12v16m4-10v4"/></svg>音效</button>
+        </div>
+        <div class="sound-options" data-tools="split">
+            <button class="tab" data-tab="separate" title="人声分离 · Spleeter">两轨 · 人声与伴奏</button>
+            <button class="tab" data-tab="audiocpp" data-studio="split" title="音频工坊 · DBS">三轨 · 人声、音乐、音效</button>
+        </div>
+        <div class="sound-options" data-tools="voice" hidden>
+            <button class="tab" data-tab="clone" title="用指定的音色朗读文字">语音克隆</button>
+            <button class="tab" data-tab="breeze" title="Breeze 朗读与声音设计">朗读设计</button>
+            <button class="tab" data-tab="voiceconv" title="替换录音中的音色，保留表演">换音色</button>
+            <button class="tab" data-tab="ac-voice" data-studio="voice" title="音频工坊 · TTS 与克隆">多模型合成</button>
+        </div>
+        <div class="sound-options" data-tools="score" hidden>
+            <button class="tab" data-tab="musiclib">音乐库</button>
+            <button class="tab" data-tab="music">网易云</button>
+            <button class="tab" data-tab="soundtrack" title="声轨 · 多平台搜索">聚合搜歌</button>
+            <button class="tab" data-tab="bgm">短剧扒歌</button>
+            <button class="tab" data-tab="ac-music" data-studio="music" title="音频工坊 · ACE-Step">生成音乐</button>
+        </div>
+        <div class="sound-options" data-tools="fx" hidden>
+            <button class="tab" data-tab="sfx">音效库</button>
+            <button class="tab" data-tab="ac-sfx" data-studio="sfx" title="音频工坊 · Stable Audio">生成音效</button>
+            <button class="tab" data-tab="ac-create" data-studio="create" title="音频工坊 · 二维声场与分层录制">声场设计</button>
+        </div>
     </div>
     <div class="tabs ws-subtabs" data-group="deliver" style="display:none;">
         <button class="tab" data-tab="export">多版本导出</button>
@@ -201,72 +226,73 @@
 
     <!-- ==================== 板块一：字幕识别 ==================== -->
     <div class="tab-panel" id="panel-subtitle" style="display:none;">
-        <div class="card">
-            <h2>1 · 序列（可多选）</h2>
-            <div class="row">
-                <button id="btnRefreshSeq" class="secondary">刷新序列列表</button>
-                <button id="btnToggleAll" class="secondary">全选</button>
+        <div class="card ws-source">
+            <div class="ws-controls">
+                <h2>序列 <span id="wsSeqCount" aria-live="polite"></span></h2>
+                <button id="wsCurrentSeq" title="只选择 Premiere 当前活动的序列">只选当前</button>
+                <button id="btnToggleAll">全选</button>
+                <button id="btnRefreshSeq" title="刷新序列列表">刷新</button>
             </div>
-            <div id="seqList"><div class="hint" style="padding:6px 8px;">点「刷新序列列表」加载项目所有序列</div></div>
+            <div class="ws-filter" id="wsFilter" hidden>
+                <input type="search" id="wsSeqQuery" aria-label="筛选序列名称" placeholder="筛选序列名或集数">
+                <span id="wsFiltered"></span>
+            </div>
+            <div id="seqList"><div class="hint">正在读取序列…</div></div>
+            <div id="wsSeqNote" class="note" hidden></div>
         </div>
 
-        <div class="card">
-            <h2>2 · 识别设置</h2>
-            <label>语言</label>
-            <select id="selLang">
-                <option value="zh">中文</option>
-                <option value="en" selected>英文</option>
-                <option value="auto">自动检测</option>
-                <option value="ja">日语</option>
-                <option value="ko">韩语</option>
-            </select>
-            <label style="margin-top:10px;">识别基准</label>
-            <select id="selRange">
-                <option value="all" selected>整条时间轴</option>
-                <option value="inout">入点到出点</option>
-                <option value="selection">选中的片段</option>
-            </select>
-            <div class="note" style="margin-top:4px;">入点/出点：先在时间轴按 I / O 设置范围；选中片段：先在时间轴点选块</div>
-            <label style="margin-top:10px;">模型</label>
-            <select id="selModel">
-                <option value="fw-medium" selected>faster-whisper medium（推荐，词级时间·气口准确）</option>
-                <option value="fw-large-v3">faster-whisper large-v3（更准，需先下载模型）</option>
-                <option value="fw-small">faster-whisper small（更快，准确率略低）</option>
-                <option value="funasr-zh">FunASR（中文·paraformer，仅在特殊情况下使用）</option>
-            </select>
-            <div class="note" style="margin-top:4px;">
-                默认走 faster-whisper：用词级时间戳配合 VAD，在真实停顿处断句，
-                不会有字幕铺满整段的问题。中英文都适用。
+        <div class="card ws-setup">
+            <div class="ws-fields">
+                <label for="selLang">对白语言
+                    <select id="selLang">
+                        <option value="zh">中文</option>
+                        <option value="en" selected>英文</option>
+                        <option value="auto">自动检测</option>
+                        <option value="ja">日语</option>
+                        <option value="ko">韩语</option>
+                    </select>
+                </label>
+                <label for="selRange">识别范围
+                    <select id="selRange">
+                        <option value="all" selected>整条时间轴</option>
+                        <option value="inout">入点到出点</option>
+                        <option value="selection">选中的片段</option>
+                    </select>
+                </label>
             </div>
-            <label style="margin-top:10px;">气口阈值（秒）</label>
-            <div class="row">
-                <input type="text" id="inpGap" value="0.45" style="flex:0 0 80px;text-align:center;">
-                <span class="note" style="margin:0;flex:1;">
-                    停顿超过这个时长就断句。0.4~0.5 适合正常对白；语速快、停顿短可调到 0.3。
-                </span>
+            <div class="note" id="wsRangeHint" hidden></div>
+            <div class="ws-model">
+                <label for="selModel">模型</label>
+                <select id="selModel">
+                    <option value="fw-medium" selected>faster-whisper medium · 均衡</option>
+                    <option value="fw-large-v3">faster-whisper large-v3 · 大模型</option>
+                    <option value="fw-small">faster-whisper small · 轻量</option>
+                    <option value="funasr-zh">FunASR · 中文 Paraformer</option>
+                </select>
             </div>
-            <div class="check-row">
-                <input type="checkbox" id="chkGpu" checked>
-                <label for="chkGpu" style="margin:0; display:inline;">使用 GPU 加速（NVIDIA CUDA）</label>
-            </div>
-            <div class="note" style="margin-top:4px;">faster-whisper 支持 GPU（CUDA float16），速度约为 CPU 的数倍</div>
-        </div>
-
-        <div class="card">
-            <h2>3 · 执行</h2>
-            <div class="row">
-                <button id="btnBatch">批量识别选中序列</button>
-                <button id="btnStop" class="danger" style="flex:0 0 64px; display:none;">停止</button>
-            </div>
-            <div class="row" style="margin-top:6px;">
-                <button id="btnDiag" class="secondary" style="font-size:11.5px;">环境自检（识别不了时点这个）</button>
+            <div class="note" id="wsModelHint" hidden></div>
+            <details id="wsAdvanced">
+                <summary>断句与加速<span id="wsTuning"></span></summary>
+                <div class="ws-gap">
+                    <label for="inpGap">气口阈值</label>
+                    <input type="number" id="inpGap" min="0.15" max="2" step="0.01" value="0.45"> 秒
+                    <button data-ws-gap="0.3">快对白</button>
+                    <button data-ws-gap="0.45">默认</button>
+                </div>
+                <div class="note">停顿达到阈值就断句，范围 0.15 至 2 秒。</div>
+                <label class="ws-gpu"><input type="checkbox" id="chkGpu" checked>优先使用 NVIDIA GPU，不可用时切换 CPU</label>
+            </details>
+            <div class="row ws-actions">
+                <button id="btnBatch" disabled>开始识别</button>
+                <button id="btnStop" class="danger" style="display:none;">停止</button>
+                <button id="btnDiag" class="secondary" title="检查识别引擎与依赖，导出诊断报告">环境自检</button>
             </div>
             <div class="progress-wrap" id="wsProgressWrap">
                 <div class="progress-bar"><div class="fill indet" id="wsProgressFill"></div></div>
                 <div id="wsProgressText"></div>
                 <div id="wsProgressTime"></div>
             </div>
-            <div id="wsStatus"></div>
+            <div id="wsStatus" role="status"></div>
         </div>
 
         <div class="card" id="dlBox" style="display:none;">
@@ -284,17 +310,23 @@
         </div>
 
         <div class="card" id="resultCard" style="display:none;">
-            <h2>4 · 识别结果</h2>
+            <h2>识别结果 <span id="wsResultMeta"></span></h2>
             <div id="resultSummary"></div>
-            <div id="subtitleList"></div>
-            <div class="row" style="margin-top:10px;">
-                <button id="btnWriteBack">回写当前序列</button>
-                <button id="btnExportSrt" class="secondary">导出当前 SRT</button>
-                <button id="btnToCheck" class="secondary">校对当前字幕</button>
-            </div>
-            <div class="row" style="margin-top:6px;">
-                <button id="btnTranslate" class="secondary">翻译成中文（剧情参考）</button>
-                <button id="btnBilingual" class="secondary">导入双语字幕</button>
+            <div id="wsResultEditor" hidden>
+                <div class="ws-edit-head">
+                    <span id="wsCurrentName"></span>
+                    <span>点击字幕编辑</span>
+                </div>
+                <div id="subtitleList"></div>
+                <div class="row ws-output">
+                    <button id="btnWriteBack">回写序列</button>
+                    <button id="btnExportSrt" class="secondary">导出 SRT</button>
+                    <button id="btnToCheck" class="secondary">校对字幕</button>
+                </div>
+                <div class="row ws-output">
+                    <button id="btnTranslate" class="secondary" title="将英文对白在线翻译成中文并回写中文轨，供剧情参考">翻译并导入中文</button>
+                    <button id="btnBilingual" class="secondary" title="在线翻译并回写双语轨，英文在上，中文在下">导入双语字幕</button>
+                </div>
             </div>
         </div>
 
@@ -306,26 +338,31 @@
     <!-- 人声分离（从字幕工作台迁至声音工作台） -->
     <div class="tab-panel" id="panel-sep" style="display:none;">
         <div class="card">
-            <h2>人声分离</h2>
-            <div class="note" style="margin-bottom:8px;">先在时间轴选中含人声+伴奏的音频块，再点分离。Spleeter 本地引擎，无需联网。</div>
+            <div class="stem-title"><h2>人声分离</h2><span>Spleeter · 本地</span></div>
+            <div class="stem-route" aria-label="从时间线音频分离出人声和伴奏">
+                <span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="M2 10v4m4-8v12m4-9v6m4-12v18m4-13v8m4-11v14m4-16v18m4-12v6m4-8v10m4-7v4"/></svg>时间线选区</span>
+                <svg viewBox="0 0 34 48" preserveAspectRatio="none" aria-hidden="true"><path d="M0 24h9q8 0 8-8v-1q0-4 5-4h12M9 24q8 0 8 8v1q0 4 5 4h12"/></svg>
+                <div><span>人声</span><span>伴奏</span></div>
+            </div>
+            <p class="stem-note">在时间线上选中一个音频片段，多选时只处理第一个。</p>
             <div class="row">
-                <button id="btnSeparate">分离人声 / 伴奏</button>
-                <button id="btnImportVocals" class="secondary mini" disabled>全部导入素材箱</button>
+                <button id="btnSeparate">开始分离</button>
             </div>
             <div class="progress-wrap" id="sepProgressWrap">
                 <div class="progress-bar"><div class="fill indet" id="sepProgressFill"></div></div>
                 <div id="sepProgressText"></div>
             </div>
-            <div id="sepStatus"></div>
+            <div id="sepStatus" role="status"></div>
         </div>
 
         <!-- 分离结果：直接拖拽进时间轴（与音乐库手感一致） -->
         <div class="card">
             <div class="sep-res-head">
                 <h2 style="margin:0;">分离结果</h2>
-                <button id="btnSepClear" class="secondary mini" style="margin-left:auto;">清空</button>
+                <button id="btnImportVocals" class="secondary mini" style="margin-left:auto;" disabled>全部导入素材箱</button>
+                <button id="btnSepClear" class="secondary mini" title="仅清空列表，保留本地文件">清空</button>
             </div>
-            <div class="hint" style="margin-bottom:8px;">分离完的结果列在这里：▶ 试听、拖到时间轴直接插入（音频轨）、或点「导入」进「人声分离」素材箱。</div>
+            <p class="stem-note">可试听、拖入时间线，或导入「人声分离」素材箱。</p>
             <div id="sepResultList" class="sep-res-list">
                 <div class="sep-res-empty">还没有分离结果</div>
             </div>
@@ -333,7 +370,7 @@
     </div>
 
 <!-- ==================== 板块二：语音克隆 ==================== -->
-    <div class="tab-panel" id="panel-clone" style="display:none;">
+    <div class="tab-panel" id="panel-clone" style="display:none;" data-voice-flow>
         <!-- 0 · 引擎状态 -->
         <div class="card" id="ceCard" style="padding:8px 10px;">
             <div class="ce-bar" id="ceBar">
@@ -387,20 +424,17 @@
                     <button class="secondary mini" id="ceRootAuto">恢复自动探测</button>
                 </div>
             </div>
-        
-        <!-- 音频保存位置（与朗读共用同一个设置） -->
-        <div class="ao-mount" data-ao="clone"></div>
-</div>
+        </div>
 
         <!-- 1 · 选音色 -->
         <div class="card">
-            <h2>1 · 选音色</h2>
+            <h2>选择音色</h2>
 
             <!-- 音色库优先 -->
             <div class="vc-lib">
                 <div class="row" style="align-items:center;gap:6px;">
-                    <label style="margin:0;flex:1;">音色库（内置 + 我的）</label>
-                    <button id="btnSaveVoice" class="secondary mini" disabled>💾 保存当前音色</button>
+                    <label for="voiceLibSel" style="margin:0;flex:1;">音色库</label>
+                    <button id="btnSaveVoice" class="secondary mini" disabled>保存当前音色</button>
                 </div>
                 <div class="row" style="margin-top:6px;">
                     <select id="voiceLibSel" style="flex:1;"><option value="">（还没有保存的音色）</option></select>
@@ -411,7 +445,7 @@
                 <div class="hint" id="voiceLibHint">内置音色含剪映复刻音色（本地）和云端音色（☁ 标记）。选好后点「使用」。</div>
             </div>
 
-            <div class="vc-sep"><span>或从人声新建音色</span></div>
+            <div class="vc-sep"><span>或提取新音色</span></div>
 
             <details class="vc-fold">
                 <summary>从时间轴抓取</summary>
@@ -445,12 +479,12 @@
                     <div class="row" style="margin-top:6px;">
                         <button id="btnGrabInOut">从入点出点抓取</button>
                     </div>
-                    <div class="hint">先在时间轴按 I / O 设好起止（≤30 秒）。抓取时<b>独奏所选轨</b>再渲染该区间，其他轨（配乐、其他人声）不会混进来；拿到的是这条轨经过时间轴处理后的声音。和「交付」里按轨静音是同一套逻辑。</div>
+                    <div class="hint">按 I / O 标记 30 秒内的区间，只渲染所选轨道，保留轨道效果。</div>
                     <div class="hint" id="refRangeInfo" style="display:none;"></div>
                 </div>
             </details>
 
-            <details class="vc-fold">
+            <details class="vc-fold" id="vcMediaSource">
                 <summary>从项目素材截取</summary>
                 <div class="row" style="margin-top:8px;">
                     <select id="projectMediaSel" style="flex:1;"><option value="">（点「刷新」加载项目素材）</option></select>
@@ -470,17 +504,19 @@
             <div class="ref-box" id="refInfo" style="margin-top:10px;">尚未选择参考音频</div>
             <div id="vcRefWave" style="display:none;margin-top:8px;"></div>
 
-            <label style="margin-top:10px;">参考音频对应文字（说什么就填什么）</label>
+            <details id="vcTranscript" class="vc-fold" open>
+            <summary>参考音频原文</summary>
             <div class="row" style="margin-top:4px;">
                 <input type="text" id="refText" placeholder="例如：今天天气真不错" style="flex:1;">
                 <button id="btnAutoRef" class="secondary mini">自动识别</button>
             </div>
-            <div class="hint">跨语言模式不需要填（音色由音频决定）。</div>
+            <div class="hint">逐字核对参考音频。跨语言合成可留空。</div>
+            </details>
         </div>
 
         <!-- 2 · 说什么 -->
         <div class="card">
-            <h2>2 · 说什么</h2>
+            <h2>合成台词</h2>
             <div class="vc-modes" id="modeRow">
                 <button class="vc-mode active" data-mode="clone">克隆</button>
                 <button class="vc-mode" data-mode="instruct">情绪指令</button>
@@ -488,30 +524,30 @@
             </div>
             <div class="hint" id="modeHint">克隆：参考音频说什么语言，就合成什么语言。</div>
 
-            <label style="margin-top:10px;">要克隆说出的文字</label>
+            <label for="ttsText" style="margin-top:8px;">台词</label>
             <textarea id="ttsText" rows="3" placeholder="输入要合成的话，中英文均可"></textarea>
 
             <!-- 仅「情绪指令」模式显示 -->
             <div id="instructWrap" style="display:none;margin-top:10px;">
-                <label>语气 / 指令（自然语言，留空则无效）</label>
+                <label for="instructText">语气指令，输入或选择下方示例</label>
                 <input type="text" id="instructText" placeholder="例如：用四川话说这句话 / 愤怒地大声喊 / 温柔地轻声说">
                 <div class="vc-chips" id="instructChips">
-                    <span class="vc-chip" data-v="用四川话说这句话">四川话</span>
-                    <span class="vc-chip" data-v="用愤怒的语气大声喊出来">愤怒</span>
-                    <span class="vc-chip" data-v="温柔地轻声说">温柔</span>
-                    <span class="vc-chip" data-v="悲伤地说，语速缓慢">悲伤</span>
-                    <span class="vc-chip" data-v="冷漠平淡地说">冷漠</span>
-                    <span class="vc-chip" data-v="急促地说，语速加快">急促</span>
+                    <button type="button" class="vc-chip" data-v="用四川话说这句话">四川话</button>
+                    <button type="button" class="vc-chip" data-v="用愤怒的语气大声喊出来">愤怒</button>
+                    <button type="button" class="vc-chip" data-v="温柔地轻声说">温柔</button>
+                    <button type="button" class="vc-chip" data-v="悲伤地说，语速缓慢">悲伤</button>
+                    <button type="button" class="vc-chip" data-v="冷漠平淡地说">冷漠</button>
+                    <button type="button" class="vc-chip" data-v="急促地说，语速加快">急促</button>
                 </div>
             </div>
 
             <!-- 仅「跨语言」模式显示 -->
             <div id="crossWrap" style="display:none;margin-top:10px;">
-                <div class="hint" style="color:var(--fg-info);">ℹ 参考音频说中文、文字写英文即可 —— 用中文音色说外语，无需英文参考音频。</div>
+                <div class="hint">直接填写目标语言的台词，参考音频原文可留空。</div>
             </div>
 
             <details class="vc-fold" style="margin-top:10px;">
-                <summary>高级：语速与模型</summary>
+                <summary>语速<span id="vcModelLabel">与模型</span></summary>
                 <div class="grid2" style="margin-top:8px;">
                     <div>
                         <label>语速 <span id="speedVal" style="color:var(--accent);font-weight:600;">1.0</span>×</label>
@@ -521,17 +557,17 @@
                         </div>
                     </div>
                     <div>
-                        <label>模型</label>
+                        <label for="modelSel">模型</label>
                         <select id="modelSel">
                             <option value="base" selected>基础版（音色稳）</option>
                             <option value="rl">RL 版（字准）</option>
                         </select>
                     </div>
                 </div>
-                <div class="hint">基础版音色稳定；RL 版内容准确度更高（官方 CER 0.81 vs 1.21）。</div>
             </details>
 
-            <div class="row" style="margin-top:12px;">
+            <div class="hint" id="vcNeeds" role="status"></div>
+            <div class="row" style="margin-top:8px;">
                 <button id="btnClone" disabled style="flex:1;">生成</button>
                 <button id="btnCloneStop" class="danger" disabled style="flex:0 0 76px;">停止</button>
             </div>
@@ -539,16 +575,17 @@
                 <div class="progress-bar"><div class="fill indet" id="vcProgressFill"></div></div>
                 <div id="vcProgressText"></div>
             </div>
-            <div id="vcStatus"></div>
+            <div id="vcStatus" role="status"></div>
         </div>
 
         <!-- 3 · 结果 -->
         <div class="card">
-            <h2>3 · 结果</h2>
+            <div id="vcRendered" hidden>
+            <h2>合成结果</h2>
             <div id="vcResultList" class="sep-res-list"><div class="sep-res-empty">还没有生成结果</div></div>
 
             <details class="vc-fold" style="margin-top:10px;">
-                <summary>插入到时间线（精确控制）</summary>
+                <summary>指定轨道和插入位置</summary>
                 <div class="grid2" style="margin-top:8px;">
                     <div>
                         <label>目标音轨</label>
@@ -577,7 +614,12 @@
                 <div class="hint">新片段插到指定轨道，后续片段整体后移，不覆盖任何已有音频。</div>
             </details>
 
-            <div class="hint" style="margin-top:8px;">结果行可直接拖进 PR 时间轴；双击导入「语音克隆」素材箱。</div>
+            <div class="hint" style="margin-top:8px;">拖到时间轴，或双击导入「语音克隆」素材箱。</div>
+            </div>
+            <details class="vc-fold vf-output">
+                <summary>音频保存位置</summary>
+                <div class="ao-mount" data-ao="clone"></div>
+            </details>
         </div>
 
         <!-- 隐藏：兼容旧逻辑 -->
@@ -811,7 +853,7 @@
 
 <!-- ==================== Breeze 语音合成 ==================== -->
     <!-- ==================== 板块：换音色（Seed-VC 语音转换） ==================== -->
-    <div class="tab-panel" id="panel-voiceconv" style="display:none;">
+    <div class="tab-panel" id="panel-voiceconv" style="display:none;" data-voice-flow>
         <div class="card" style="padding:8px 10px;">
             <div style="display:flex;align-items:center;gap:8px;">
                 <span id="vcvDot" style="width:8px;height:8px;border-radius:50%;background:#8a8a8a;flex:0 0 auto;"></span>
@@ -831,13 +873,13 @@
         </div>
 
         <div class="card">
-            <h2>1 路 源音频</h2>
+            <h2>原始台词</h2>
             <div class="vc-modes" id="vcvSrcRow">
                 <button class="vc-mode active" data-src="clip" type="button">时间轴选中片段</button>
                 <button class="vc-mode" data-src="file" type="button">本地文件</button>
             </div>
             <div class="hint" id="vcvSrcInfo" style="margin-top:6px;">在时间轴选中一个音频块，点「读取选中」</div>
-            <div class="row" style="margin-top:8px;">
+            <div class="row vf-grab" style="margin-top:6px;">
                 <button class="secondary mini" id="vcvGrabClip">读取选中</button>
                 <button class="secondary mini" id="vcvPickFile">选择文件…</button>
             </div>
@@ -845,30 +887,31 @@
         </div>
 
         <div class="card">
-            <h2>2 路 参考音色</h2>
+            <h2>目标音色</h2>
             <div class="row">
                 <select id="vcvRefSel" style="flex:1;"></select>
-                <button class="secondary mini" id="vcvRefBrowse">浏览…</button>
-            </div>
-            <div class="row" style="margin-top:6px;">
-                <button class="secondary mini" id="vcvRefPlay">▶ 试听</button>
-                <button class="secondary mini" id="vcvRefEdit">📂 定位</button>
+                <button class="secondary mini" id="vcvRefBrowse">浏览</button>
+                <button class="secondary mini" id="vcvRefPlay">试听</button>
+                <button class="secondary mini" id="vcvRefEdit">定位</button>
             </div>
             <div id="vcvRefWave" style="margin-top:8px;"></div>
             <div class="hint" style="margin-top:6px;">参考音频决定换成谁的音色，建议 10~30 秒干净人声。</div>
         </div>
 
         <div class="card">
-            <h2>3 路 参数</h2>
+            <h2>转换设置</h2>
             <div class="row">
                 <label style="width:52px;">引擎</label>
                 <select id="vcvEngine" style="flex:1;">
-                    <option value="v1">v1 · 22k 通用（快，参数少）</option>
-                    <option value="v2">v2 · 22k 抑制源音色（更像参考）</option>
+                    <option value="v1">v1 · 通用快速</option>
+                    <option value="v2">v2 · 抑制原音色</option>
                 </select>
                 <button class="secondary mini" id="vcvFetchV2" title="下载 v2 四个权重（约 870MB，断点续传；下完才能用 v2）">⬇ v2 权重</button>
             </div>
-            <div class="hint" style="margin-top:4px;">v1 是零样本通用模型，速度快；v2 是新一代，最擅长抹掉「原来那个人的音色痕迹」，代价是参数更敏感。</div>
+            <div class="hint" style="margin-top:4px;">v1 生成快。v2 更贴近目标音色，需另下载权重。</div>
+
+            <details class="vc-fold" id="vcvAdvanced">
+            <summary>高级参数</summary>
 
             <div class="row" style="margin-top:9px;">
                 <label style="width:52px;">步数</label>
@@ -919,21 +962,22 @@
                 </div>
                 <div class="hint">v2 专属。勾上会连口音和情绪一起往参考音靠，更自然也更容易失控；建议先关着。</div>
             </div>
+            </details>
         </div>
 
         <div class="card">
-            <h2>4 路 生成与落位</h2>
             <div class="row">
-                <button class="primary" id="vcvGen" style="flex:1;">🎙 开始换音色</button>
+                <button class="primary" id="vcvGen" style="flex:1;">开始换音色</button>
                 <button class="danger" id="vcvStop" disabled>停止</button>
             </div>
             <div style="margin-top:8px;height:6px;background:#2a2a2a;border-radius:3px;overflow:hidden;">
                 <div id="vcvProg" style="height:100%;width:0;background:#537d96;transition:width .3s;"></div>
             </div>
             <div class="hint" id="vcvProgText" style="margin-top:4px;">待命</div>
+            <div id="vcvResult" hidden>
             <div id="vcvOutWave" style="display:none;margin-top:8px;"></div>
             <div class="hint" id="vcvOutInfo" style="margin-top:6px;"></div>
-            <div class="row" style="margin-top:8px;">
+            <div class="row vf-route" style="margin-top:8px;">
                 <label style="width:40px;">轨道</label><select id="vcvInsTrack" style="width:90px;"></select>
                 <label style="width:40px;margin-left:8px;">位置</label>
                 <select id="vcvInsPos" style="flex:1;">
@@ -944,21 +988,20 @@
                 <input type="text" id="vcvInsCustom" placeholder="秒" style="width:64px;display:none;">
             </div>
             <div class="row" style="margin-top:8px;">
-                <button class="secondary mini" id="vcvInsBtn" style="flex:1;">⬇ 插入时间轴</button>
-                <button class="secondary mini" id="vcvBinBtn" style="flex:1;">📥 导入素材箱</button>
+                <button class="secondary mini" id="vcvInsBtn" style="flex:1;">插入时间轴</button>
+                <button class="secondary mini" id="vcvBinBtn" style="flex:1;">导入素材箱</button>
+            </div>
             </div>
         </div>
 
-        <div class="card">
-            <div style="display:flex;align-items:center;gap:8px;">
-                <h2 style="margin:0;flex:1;">运行日志</h2>
-                <button class="secondary mini" id="vcvLogClear">清空</button>
-            </div>
+        <details class="vc-fold">
+            <summary>运行日志</summary>
+            <button class="secondary mini" id="vcvLogClear">清空</button>
             <div id="vcvLogBody" style="margin-top:6px;max-height:160px;overflow:auto;font-family:Consolas,monospace;font-size:10.5px;line-height:1.6;"></div>
-        </div>
+        </details>
     </div>
 
-    <div class="tab-panel" id="panel-breeze" style="display:none;">
+    <div class="tab-panel" id="panel-breeze" style="display:none;" data-voice-flow>
 
         <!-- 1 · 模型状态 -->
         <div class="card bz-model-card" id="bzModelCard" style="display:none;">
@@ -969,14 +1012,19 @@
                 <span class="hint" id="bzModelStat" style="flex:1;margin:0;">尚未开始</span>
                 <button id="bzBtnDlModel" class="secondary mini">开始下载</button>
             </div>
-        
-        <!-- 音频保存位置（与语音克隆共用同一个设置） -->
-        <div class="ao-mount" data-ao="breeze"></div>
-</div>
+        </div>
 
-        <!-- 2 · 选音色 -->
         <div class="card">
-            <h2>1 · 选音色</h2>
+            <div class="vc-modes" id="bzModeRow">
+                <button class="vc-mode active" data-mode="design" aria-pressed="true">声音设计</button>
+                <button class="vc-mode" data-mode="clone" title="用 Breeze 克隆参考音色朗读">参考音朗读</button>
+                <button class="vc-mode" data-mode="direct">语气导演</button>
+            </div>
+            <div class="hint" id="bzModeHint">描述想要的嗓音，无需参考音频。</div>
+        </div>
+
+        <div class="card" id="bzReference" hidden>
+            <h2>选择音色</h2>
 
             <!-- 已保存音色 -->
             <div class="row" style="align-items:center;gap:6px;">
@@ -1026,25 +1074,28 @@
             <div class="ref-box" id="bzRefInfo" style="margin-top:10px;">尚未选择参考音频</div>
             <div id="bzWaveBox" style="display:none;margin-top:8px;"></div>
 
-            <label style="margin-top:10px;">参考音频对应文字</label>
+            <div id="bzTranscript">
+            <label for="bzRefText" style="margin-top:10px;">参考音频原文</label>
             <div class="row" style="margin-top:4px;">
                 <input type="text" id="bzRefText" placeholder="音频里说了什么就填什么" style="flex:1;">
                 <button id="bzBtnAsr" class="secondary mini">自动识别</button>
             </div>
-            <div class="hint" id="bzAsrHint">抓取后会自动识别文字，请核对错字；也可点「自动识别」重跑。</div>
+            <div class="hint" id="bzAsrHint">抓取后自动识别，请核对原文。</div>
+            <!-- 保存音色 -->
+            <details class="vc-fold" id="bzSaveWrap" style="margin-top:10px;">
+                <summary style="cursor:pointer;font-size:12px;color:#9fb4c7;">保存当前参考音频为音色</summary>
+                <div class="row" style="margin-top:8px;">
+                    <input type="text" id="bzSaveName" placeholder="音色名称（可中文）" style="flex:1;">
+                    <button id="bzBtnSaveVoice" class="secondary mini">保存</button>
+                </div>
+                <div class="hint">保存后出现在上方「音色库」下拉里，下次直接选。</div>
+            </details>
+            </div>
         </div>
 
         <!-- 3 · 说什么 -->
         <div class="card">
-            <h2>2 · 说什么</h2>
-            <div class="vc-modes" id="bzModeRow">
-                <button class="vc-mode active" data-mode="design">声音设计</button>
-                <button class="vc-mode" data-mode="clone">声音克隆</button>
-                <button class="vc-mode" data-mode="direct">语气导演</button>
-            </div>
-            <div class="hint" id="bzModeHint">声音设计：不需要参考音频，用一句话描述想要的嗓音。</div>
-
-            <label style="margin-top:10px;">要朗读的文字</label>
+            <h2><label for="bzText">朗读台词</label></h2>
             <textarea id="bzText" rows="3" placeholder="输入要合成的内容，中英文均可"></textarea>
 
             <!-- 声音设计：描述 -->
@@ -1059,14 +1110,16 @@
                 <label style="margin-top:10px;">语气指令</label>
                 <input type="text" id="bzDirectText" placeholder="例如：用悲伤的语气慢慢说 / 愤怒地大声喊">
                 <div class="vc-chips" style="margin-top:6px;">
-                    <span class="vc-chip" data-v="用悲伤的语气慢慢说">悲伤</span>
-                    <span class="vc-chip" data-v="愤怒地大声喊出来">愤怒</span>
-                    <span class="vc-chip" data-v="温柔地轻声细语">温柔</span>
-                    <span class="vc-chip" data-v="语速加快，显得很着急">急促</span>
-                    <span class="vc-chip" data-v="冷漠平淡地说">冷漠</span>
+                    <button type="button" class="vc-chip" data-v="用悲伤的语气慢慢说">悲伤</button>
+                    <button type="button" class="vc-chip" data-v="愤怒地大声喊出来">愤怒</button>
+                    <button type="button" class="vc-chip" data-v="温柔地轻声细语">温柔</button>
+                    <button type="button" class="vc-chip" data-v="语速加快，显得很着急">急促</button>
+                    <button type="button" class="vc-chip" data-v="冷漠平淡地说">冷漠</button>
                 </div>
             </div>
 
+            <details class="vc-fold">
+                <summary>贴合度与随机种子</summary>
             <div class="grid2" style="margin-top:10px;">
                 <div>
                     <label>贴合度 <span id="bzCfgVal" style="color:#537d96;font-weight:600;">4</span></label>
@@ -1080,21 +1133,12 @@
                     </div>
                 </div>
             </div>
-
-            <!-- 保存音色 -->
-            <details id="bzSaveWrap" style="margin-top:10px;">
-                <summary style="cursor:pointer;font-size:12px;color:#9fb4c7;">保存当前参考音频为音色</summary>
-                <div class="row" style="margin-top:8px;">
-                    <input type="text" id="bzSaveName" placeholder="音色名称（可中文）" style="flex:1;">
-                    <button id="bzBtnSaveVoice" class="secondary mini">保存</button>
-                </div>
-                <div class="hint">保存后出现在上方「音色库」下拉里，下次直接选。</div>
             </details>
         </div>
 
         <!-- 4 · 生成与结果 -->
         <div class="card">
-            <h2>3 · 生成</h2>
+            <div class="vf-license">Breeze 仅限研究和非商业用途，请勿商用。</div>
 
             <!-- 进度 -->
             <div id="bzProgWrap" style="display:none;margin-bottom:10px;">
@@ -1103,7 +1147,7 @@
             </div>
 
             <div class="row">
-                <button id="bzBtnGen" class="primary" style="flex:1;">开始生成</button>
+                <button id="bzBtnGen" class="primary" style="flex:1;">生成朗读</button>
                 <button id="bzBtnStop" class="secondary" disabled>停止</button>
             </div>
 
@@ -1112,7 +1156,7 @@
                 <div class="ref-box" id="bzResultInfo" style="margin:0;"></div>
                 <div id="bzResultWave" style="margin-top:8px;"></div>
                 <div class="hint" style="margin-top:6px;color:#7fd68b;">
-                    💡 直接把这行或波形<b>拖进时间轴</b>，松手即插入（推荐）
+                    拖动波形到时间轴，或指定轨道和位置。
                 </div>
                 <div class="bz-insert-row">
                     <label class="bz-ir-label">目标轨道</label>
@@ -1141,9 +1185,10 @@
             </div>
         </div>
 
-        <div class="hint" style="padding:8px 4px;color:#e0a04a;">
-            ⚠ Breeze 模型权重为研究/非商业许可，生成内容请勿用于商业交付项目。
-        </div>
+        <details class="vc-fold vf-output">
+            <summary>音频保存位置</summary>
+            <div class="ao-mount" data-ao="breeze"></div>
+        </details>
     </div>
 
     <!-- ==================== 板块三：音效库 ==================== -->
@@ -1153,12 +1198,12 @@
             <div class="sfx-toolbar">
                 <div class="tr">
                     <input type="text" id="sfxDir" placeholder="音效文件夹路径">
-                    <button id="btnSfxBrowse" class="tbtn">浏览</button>
+                    <button id="btnSfxBrowse" class="tbtn">选目录</button>
                     <button id="btnSfxScan" class="tbtn">扫描</button>
                 </div>
                 <div class="tr">
                     <input type="text" id="sfxSearch" placeholder="搜索音效名 / 文件夹名...">
-                    <button id="btnSfxAll" class="tbtn on">浏览</button>
+                    <button id="btnSfxAll" class="tbtn on">全部</button>
                     <button id="btnSfxFav" class="tbtn">★ 收藏</button>
                     <span id="sfxCount" style="margin-left:auto;"></span>
                 </div>
@@ -1264,7 +1309,7 @@
             <div class="mllib-toolbar">
                 <div class="tr">
                     <input type="text" id="mllibDir" placeholder="音乐文件夹路径">
-                    <button id="btnMllibBrowse" class="tbtn">浏览</button>
+                    <button id="btnMllibBrowse" class="tbtn">选目录</button>
                     <button id="btnMllibScan" class="tbtn">扫描</button>
                 </div>
                 <div class="tr">
@@ -1371,8 +1416,8 @@
                     <button id="btnMusicRecent" class="tbtn">最近播放</button>
                     <button id="btnMusicBack" class="tbtn" style="display:none;">← 返回</button>
                     <span style="flex:1;"></span>
-                    <button id="btnMusicOpenApp" class="tbtn" title="快捷打开网易云音乐客户端（本机 D:\\vhdaqd\\CloudMusic）">🎵 网易云客户端</button>
-                    <button id="btnMusicIdentify" class="tbtn" style="background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;" title="抓取电脑正在播放的声音，识别是什么歌（适用于红果/抖音等外放 BGM）">🎵 听歌识曲</button>
+                    <button id="btnMusicOpenApp" class="tbtn" title="快捷打开网易云音乐客户端（本机 D:\\vhdaqd\\CloudMusic）">打开客户端</button>
+                    <button id="btnMusicIdentify" class="tbtn" style="background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;" title="抓取电脑正在播放的声音，识别是什么歌（适用于红果/抖音等外放 BGM）">听歌识曲</button>
                     <button id="btnMusicIdentifyStop" class="tbtn danger" style="display:none;">⏹ 停止</button>
                 </div>
                 <div id="musicIdentifyProgress" style="display:none;margin-top:6px;padding:8px;border:1px solid #3a5d8a;border-radius:6px;background:#1a2a3d;font-size:12px;"></div>
@@ -1380,7 +1425,7 @@
                 <div class="tr" style="margin-top:6px;">
                     <button id="btnMusicSelectAll" class="tbtn">全选</button>
                     <span id="musicSelCount" style="font-size:11px;color:var(--muted);"></span>
-                    <button id="btnMusicBatchDl" class="tbtn" style="background:var(--accent,#537d96);color:#fff;">批量下载选中</button>
+                    <button id="btnMusicBatchDl" class="tbtn" style="background:var(--accent,#537d96);color:#fff;">下载选中</button>
                     <button id="btnMusicSetDir" class="tbtn" title="设置下载保存到音乐库的哪个目录">下载目录…</button>
                     <span id="musicDlDirLabel" style="font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px;"></span>
                 </div>
@@ -1761,13 +1806,15 @@
             <span class="exp-ver" id="version"></span>
         </div>
         <div class="group">
-            <div class="group-title"><span>序列</span><span>勾选要导出的（支持多选）</span></div>
-            <div class="seq-list" id="seq-list"></div>
-            <div class="mini-btns">
-                <button id="btn-sel-all">全选</button>
-                <button id="btn-sel-none">全不选</button>
-                <button id="btn-refresh-seq">🔄 刷新序列</button>
+            <div class="group-title"><span>导出序列</span><span id="expSeqCount" role="status">读取中…</span></div>
+            <div class="exp-seq-tools">
+                <input id="expSeqSearch" type="search" placeholder="搜索序列名" aria-label="筛选序列名称">
+                <button id="btn-sel-all" type="button">全选</button>
+                <button id="btn-sel-none" type="button">清空</button>
+                <button id="btn-refresh-seq" type="button" title="刷新项目序列并保留当前勾选">刷新</button>
             </div>
+            <div class="seq-list" id="seq-list"></div>
+            <div id="expFilterHint" class="hint" hidden></div>
         </div>
 
         <div class="group" id="tpl-group">
@@ -1817,15 +1864,14 @@
         </div>
 
         <div class="group">
-            <div class="group-title"><span>交付结构</span><span>选中 000交付 根目录，一键填充各版本路径</span></div>
-            <label class="flabel">交付根目录</label>
+            <div class="group-title"><label for="delivery-root">交付根目录</label><span>选择「000交付」文件夹</span></div>
             <div class="dir-row">
                 <input type="text" id="delivery-root" placeholder="例如 D:\交付\000交付">
                 <button type="button" id="btn-browse-root">浏览…</button>
             </div>
             <label class="chk-line" style="margin-top:6px;">
                 <input type="checkbox" id="chk-autofill" checked>
-                填完根目录后自动填充各版本路径
+                自动填充各版本路径
             </label>
             <div class="mini-btns">
                 <button id="btn-autofill">重新填充各版本路径</button>
@@ -1836,13 +1882,13 @@
         </div>
 
         <div class="group">
-            <div class="group-title"><span>交付版本</span><span>勾选「启用」才参与导出</span></div>
+            <div class="group-title"><span>交付版本</span><span id="expVersionCount">仅导出已勾选的版本</span></div>
             <div id="versions-wrap"></div>
             <button id="btn-add-version" class="btn-add">＋ 添加版本</button>
         </div>
 
         <div class="group">
-            <div class="group-title"><span>字幕</span><span>由「无字幕」版本的预设产生 sidecar 字幕</span></div>
+            <div class="group-title"><span>字幕</span><span>由「无字幕」预设另存</span></div>
             <label class="chk-line">
                 <input type="checkbox" id="chk-subtitle"> 导出字幕 srt（自动改名并归位）
             </label>
@@ -1863,10 +1909,11 @@
         </div>
 
         <div class="btns">
+            <span id="expJobCount" role="status"></span>
             <button id="btn-go">一键导出</button>
             <button id="btn-stop" disabled>停止</button>
-            <button id="btn-refresh">刷新</button>
-            <button id="btn-open-out" title="导出完成后用文件管理器打开输出文件夹">📂 打开输出目录</button>
+            <button id="btn-refresh" title="重新读取预设、序列及音轨">全部刷新</button>
+            <button id="btn-open-out" title="导出完成后用文件管理器打开输出文件夹">打开目录</button>
         </div>
 
         <div class="log" id="log"></div>
@@ -1875,46 +1922,47 @@
     <!-- ==================== 板块五：字幕校对 ==================== -->
     <div class="tab-panel" id="panel-check" style="display:none;">
         <div class="card">
-            <h2>1 · 选字幕与剧本</h2>
-            <label>字幕 SRT（在项目面板点选一个字幕素材，然后点「读取选中」）</label>
-            <div class="row" style="margin-top:4px;">
-                <button id="ckPickSelected" class="secondary">读取项目选中的字幕</button>
+            <h2>字幕来源</h2>
+            <div class="ck-choices">
+                <button id="ckFromResult" class="secondary" title="使用字幕识别中当前查看的结果">识别结果</button>
+                <button id="ckPickSelected" class="secondary" title="读取 Premiere 项目面板中选中的字幕素材">项目选中</button>
+                <button id="ckPickSrt" class="secondary" title="选择本地字幕 SRT 文件">本地 SRT</button>
+            </div>
+            <div class="row ck-file">
                 <span class="ck-path" id="ckSrtPath">未选择</span>
-                <span class="ck-srt-badge" id="ckSrtBadge">✓ 已选择</span>
+                <span class="ck-srt-badge" id="ckSrtBadge">已选</span>
             </div>
-            <div class="row" style="margin-top:6px;">
-                <button id="ckPickSrt" class="secondary">或选择 SRT 文件…</button>
+            <div class="row ck-source-row">
+                <label>对照剧本</label>
+                <button id="ckPickDocx" class="secondary" title="选择在剧本面板打开过的剧本">最近剧本</button>
+                <button id="ckDocxBrowse" class="secondary" title="浏览文件夹中的 docx 与 docm 剧本">浏览目录</button>
             </div>
-            <label style="margin-top:10px;">剧本 docx（台词标准答案）</label>
-            <div class="row">
-                <button id="ckPickDocx" class="secondary">从剧本板块选择…</button>
+            <div class="row ck-file">
                 <span class="ck-path" id="ckDocxPath">未选择</span>
-                <span class="ck-srt-badge" id="ckDocxBadge">✓ 已选择</span>
-            </div>
-            <div class="hint" style="margin-top:4px;">
-                自动列出剧本板块打开过的剧本；也可以在剧本面板打开一个新剧本，这里会立即出现。
-                <a href="javascript:void 0" id="ckDocxBrowse" style="color:#8fb8e8;">仍要手动找文件？</a>
+                <span class="ck-srt-badge" id="ckDocxBadge">已选</span>
             </div>
             <div id="ckDocxList" style="display:none;"></div>
-            <label style="margin-top:10px;">校对集数</label>
-            <div class="row">
-                <input type="text" id="ckEpisode" value="第一集" placeholder="例如：第一集 / 1 / 第2集" style="flex:1;">
+            <div class="row ck-source-row">
+                <label for="ckEpisode">校对集数</label>
+                <input type="text" id="ckEpisode" value="第一集" placeholder="数字或第 2 集" title="可输入 1、第一集或第2集，按回车开始校对">
+                <button id="ckRun">开始校对</button>
             </div>
-            <div class="hint" style="margin-top:6px;">集数写「第一集」「1」「第2集」都行；剧本台词是标准答案，字幕应逐字对齐。</div>
         </div>
 
         <div class="card">
-            <h2>2 · 全局替换字典（所有项目通用，应用修正时自动生效）</h2>
-            <div class="hint" style="margin-bottom:6px;">中英文通用：英文如 bitch → b*tch（按词边界），中文如 傻逼 → **（直接替换）。字典存成本地文件，可手动批量编辑，长期维护。</div>
-            <div class="row" style="margin-top:4px;">
-                <button id="ckDictToggle" class="secondary mini">收起列表</button>
-                <span id="ckDictCount" style="font-size:11px;color:var(--muted);flex:0 0 auto;"></span>
-                <input type="text" id="ckDictSearch" placeholder="搜索原词或替换词…" style="flex:1;">
+            <div class="row ck-dict-head">
+                <strong>全局字典</strong>
+                <span id="ckDictCount"></span>
+                <span class="hint">应用修正时生效</span>
+                <button id="ckDictToggle" class="secondary mini" aria-controls="ckDictTools" aria-expanded="false">管理</button>
             </div>
+            <div id="ckDictTools" hidden>
+            <div class="hint">所有项目共用。英文按完整单词匹配，中文直接替换。</div>
+            <input type="search" id="ckDictSearch" placeholder="搜索原词或替换词…" aria-label="搜索字典">
             <div class="row" id="ckDictAddRow" style="margin-top:6px;">
-                <input type="text" id="ckDictFrom" placeholder="原词，如 bitch / 傻逼" style="flex:1;">
+                <input type="text" id="ckDictFrom" placeholder="原词" aria-label="原词" style="flex:1;">
                 <span class="ck-dict-arrow">→</span>
-                <input type="text" id="ckDictTo" placeholder="替换为，如 b*tch / **" style="flex:1;">
+                <input type="text" id="ckDictTo" placeholder="替换为" aria-label="替换为" style="flex:1;">
                 <button id="ckDictAdd" class="secondary">添加</button>
             </div>
             <div id="ckDictList"></div>
@@ -1923,32 +1971,25 @@
                 <button id="ckDictReload" class="secondary mini">重新加载</button>
                 <span class="ck-path" id="ckDictPath" title=""></span>
             </div>
+            </div>
         </div>
 
         <div class="card">
-            <h2>3 · 执行校对</h2>
-            <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin:0;">
-                <button id="ckRun" style="flex:1 1 120px;min-width:0;">开始校对</button>
-                <button id="ckAICheck" class="secondary" style="flex:1 1 110px;min-width:0;white-space:nowrap;" title="在规则校对之上，让 AI 再看一遍语义与通顺度">🤖 AI 复核</button>
-                <button id="ckDictOnly" class="secondary" style="flex:1 1 140px;min-width:0;">只套用字典</button>
+            <div class="ck-choices ck-more">
+                <button id="ckAICheck" class="secondary" title="将当前字幕交给已配置的 AI 复核，建议需手动确认">AI 复核</button>
+                <button id="ckDictOnly" class="secondary" title="跳过校对，直接替换字幕并写回">只套用字典</button>
+                <button id="ckTranslate" class="secondary" title="翻译成中文，供剧情参考">翻译成中文</button>
+                <button id="ckBilingual" class="secondary">导入双语字幕</button>
             </div>
             <div class="row" id="ckAICheckRow" style="margin-top:6px;display:none;align-items:center;gap:8px;">
                 <span id="ckAIProgress" style="font-size:11px;color:var(--muted);flex:1;"></span>
                 <button id="ckAIStop" class="secondary mini" style="display:none;">停止</button>
             </div>
-            <div class="hint" style="margin-top:4px;">
-                AI 复核会读取「剧本面板打开过的剧本」与当前字幕，只报规则查不出的问题（听错字、不通顺、断句）。
-                结果会合并到下面的差异列表，仍需你逐条勾选确认。
-            </div>
-            <div class="row" style="margin-top:6px;">
-                <button id="ckTranslate" class="secondary">翻译成中文（剧情参考）</button>
-                <button id="ckBilingual" class="secondary">导入双语字幕</button>
-            </div>
-            <div id="ckStatus"></div>
+            <div id="ckStatus" role="status"></div>
         </div>
 
         <div class="card" id="ckResultCard">
-            <h2>4 · 差异清单</h2>
+            <h2>差异清单</h2>
             <div id="ckSummary"></div>
             <div class="row" id="ckTypeRow" style="margin-top:6px; display:none;">
                 <button id="ckSelReplace" class="secondary mini">全选听错</button>
@@ -2333,29 +2374,29 @@
             <!-- 卡1：序列 + 设置 合栏紧凑 -->
             <div class="en-card">
                 <div class="en-card-head">
-                    <span>🎞 选择序列 · 设置</span>
-                    <button id="enRefSeq" class="secondary mini" style="margin-left:auto;">🔄 刷新</button>
+                    <div class="en-scope" role="group" aria-label="处理范围">
+                        <button type="button" id="enWhole" aria-pressed="true">整集</button>
+                        <button type="button" id="enRange" aria-pressed="false">时间轴区间</button>
+                    </div>
+                    <button id="enRefSeq" class="secondary mini" style="margin-left:auto;">刷新序列</button>
                 </div>
                 <div id="enSeqList" class="en-seqs"><div class="hint" style="padding:4px 6px;">点「刷新」加载序列，默认选当前活动序列</div></div>
                 <!-- 快捷：从时间轴选中片段整段处理（不用先导出整集） -->
-                <div class="en-clip-row">
-                    <button id="enGrabClip" class="secondary mini">✂ 从时间轴读取区间</button>
-                    <span id="enClipInfo" class="en-clip-info">未读取（在时间轴选中片段，或按 I / O 设好入出点）</span>
-                </div>
-                <div class="en-row2" style="margin-top:4px;">
+                <div class="en-clip-row" id="enRangeFields" hidden>
                     <label class="en-f"><span>区间来源</span>
                         <select id="enClipSrc">
                             <option value="selection" selected>选中片段</option>
                             <option value="inout">入点→出点</option>
                         </select>
                     </label>
-                    <span style="font-size:10px;color:#8a8a8a;">选「入点→出点」时，按时间轴 I / O 设定的区间处理</span>
+                    <button id="enGrabClip" class="secondary mini">读取区间</button>
+                    <span id="enClipInfo" class="en-clip-info" role="status"></span>
                 </div>
                 <div class="en-row2">
                     <label class="en-f"><span>处理类型</span>
                         <select id="enMode">
-                            <option value="enhance" selected>⚡ 超分（去字幕底版）</option>
-                            <option value="erase">🧹 去字幕（擦除硬字幕）</option>
+                            <option value="enhance" selected>超分 · 无字幕底版</option>
+                            <option value="erase">去除硬字幕</option>
                         </select>
                     </label>
                     <label class="en-f"><span>导出预设</span>
@@ -2373,11 +2414,11 @@
                     </label>
                 </div>
                 <div class="en-actions">
-                    <button id="enGo" class="en-go" title="导出所选序列并提交到云端；提交后可立即选其他序列继续，不必等云端处理完">🚀 导出并超分</button>
-                    <button id="enGoClip" class="en-go" title="对时间轴读取的区间跑完整流程（支持选中片段或入点→出点）；提交后即可继续处理其他片段，不必等云端处理完">🎬 处理选中区间</button>
+                    <button id="enGo" class="en-go" title="导出所选序列并提交到云端，后台完成后自动下载导入">整集超分</button>
+                    <button id="enGoClip" class="en-go" title="按时间轴当前选区导出并提交云端，后台完成后自动下载导入" hidden>区间超分</button>
                     <button id="enStop" class="secondary mini" disabled>停止</button>
-                    <button id="enEnv" class="secondary mini" title="检查 Python 与 ddddocr">🔧 环境</button>
-                    <button id="enAccount" class="secondary mini" title="设置超分站账号（每台机器各用各的）">⚙ 账号</button>
+                    <button id="enEnv" class="secondary mini" title="检查 Python 与 ddddocr">环境</button>
+                    <button id="enAccount" class="secondary mini" title="设置超分站账号（每台机器各用各的）">账号</button>
                 </div>
                 <div class="en-acc-hint" id="enAccHint"></div>
                 <!-- 进度 -->
@@ -2392,13 +2433,13 @@
             <div class="en-split">
                 <div class="en-card en-col" id="enTaskCard">
                     <div class="en-card-head">
-                        <span id="enTaskTitle">📥 超分任务</span>
+                        <span id="enTaskTitle">超分任务</span>
                         <label class="en-pickall" title="全选/取消全选已完成的任务">
                             <input type="checkbox" id="enTaskPickAll">
                             <span>全选</span>
                         </label>
-                        <button id="enTaskDlSel" class="secondary mini" disabled>⬇ 下载选中</button>
-                        <button id="enTaskRefresh" class="secondary mini">🔄</button>
+                        <button id="enTaskDlSel" class="secondary mini" disabled>下载选中</button>
+                        <button id="enTaskRefresh" class="secondary mini" title="刷新任务列表">刷新</button>
                         <button id="enTaskExpand" class="wb-nav-btn en-card-exp" title="展开：任务列表占满面板（再点还原）">⤢</button>
                     </div>
                     <div class="en-task-hint" id="enTaskHint"></div>
@@ -2406,7 +2447,7 @@
                 </div>
                 <div class="en-card en-col" id="enLogCard">
                     <div class="en-card-head">
-                        <span>📋 运行日志</span>
+                        <span>运行日志</span>
                         <button id="enLogClear" class="secondary mini" style="margin-left:auto;">清空</button>
                         <button id="enLogExpand" class="wb-nav-btn en-card-exp" title="展开：日志占满面板（再点还原）">⤢</button>
                     </div>
@@ -2916,9 +2957,9 @@
             <!-- 顶部：我的电脑/盘符 根入口 + 常用根 + 设根 -->
             <div class="md-bar">
                 <select id="mdRootSel" style="flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:4px;font-size:11px;padding:4px;"></select>
-                <button id="mdAddRoot" class="secondary mini" title="添加常用根目录">📂 设根…</button>
-                <button id="mdAddSubRoot" class="secondary mini" title="把当前选中目录加入常用根">📌 存当前</button>
-                <button id="mdRefresh" class="secondary mini" title="重新扫描当前目录（外部新增的文件/文件夹立刻可见）">🔄 刷新</button>
+                <button id="mdAddRoot" class="secondary mini" title="添加常用根目录">添加目录</button>
+                <button id="mdAddSubRoot" class="secondary mini" title="把当前选中目录加入常用根">收藏当前</button>
+                <button id="mdRefresh" class="secondary mini" title="重新扫描当前目录（外部新增的文件/文件夹立刻可见）">刷新</button>
             </div>
             <!-- 工程信息 + 导入目标 -->
             <div class="md-bar" style="flex-wrap:wrap;">

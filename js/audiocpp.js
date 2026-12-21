@@ -1,4 +1,4 @@
-// vh-Atelier：音频工坊（audio.cpp）——独立面板，不改动现有声音板块
+// vh-Atelier：音频工坊（audio.cpp）。五项任务从声音导航直达，共用引擎和模型目录。
 // 引擎：外部 audio.cpp 发行包（audiocpp_server.exe），HTTP API 在本机端口
 // 交互沿用插件习惯：波形、时间轴抓取、拖拽进时间轴、插入时间轴
 (function () {
@@ -44,7 +44,8 @@
         });
         return best;
     }
-    var DEFAULT_PKG = autoPkg() || 'F:\\OH-WorkSpace\\audio-v0.9.7-bin-windows-x64-cuda12.4';
+    var detectedPkg;
+    var DEFAULT_PKG = 'F:\\OH-WorkSpace\\audio-v0.9.7-bin-windows-x64-cuda12.4';
 
     var state = {
         pkg: '', running: false, models: [], packs: [], specs: [], selectedPkg: '', selectedModel: '',
@@ -60,13 +61,18 @@
     }
     function card(title) {
         var c = el('div', 'background:var(--bg-soft,#141414);border:1px solid var(--line,#2a2a2a);border-radius:8px;padding:10px 12px;margin-top:8px;');
+        c.className = 'ac-card';
         if (title) {
             var h = el('h2', 'font-size:12px;margin:0 0 8px;color:#e8ecf4;font-weight:600;', title);
             c.appendChild(h);
         }
         return c;
     }
-    function row(css) { return el('div', 'display:flex;gap:8px;align-items:center;' + (css || '')); }
+    function row(css) {
+        var line = el('div', 'display:flex;gap:8px;align-items:center;' + (css || ''));
+        line.className = 'ac-line';
+        return line;
+    }
     function btn(label, css, fn) {
         var b = el('button', 'border-radius:5px;padding:4px 10px;cursor:pointer;font-size:11.5px;border:1px solid #3a4a5a;background:#1e2a33;color:#cfe0ee;' + (css || ''), label);
         if (fn) b.addEventListener('click', fn);
@@ -81,7 +87,8 @@
         d.style.cssText = 'margin-top:8px;border:1px solid var(--line,#2a2a2a);border-radius:8px;background:var(--bg-soft,#141414);';
         var s = document.createElement('summary');
         s.style.cssText = 'cursor:pointer;padding:8px 12px;font-size:12px;font-weight:600;color:#e8ecf4;list-style:none;user-select:none;';
-        s.textContent = title + (note ? '　' + note : '');
+        s.textContent = title;
+        if (note) s.appendChild(el('span', 'font-weight:400;margin-left:8px;color:#96a6bb;font-size:11px;', note));
         d.appendChild(s);
         var b = el('div', 'padding:0 12px 10px;');
         d.appendChild(b);
@@ -135,14 +142,15 @@
     function pkgOf() {
         var saved = '';
         try { saved = state.pkg || localStorage.getItem(PKG_KEY) || ''; } catch (e) {}
-        var best = autoPkg();
+        if (detectedPkg === undefined) detectedPkg = autoPkg();
+        if (state.manualPkg && saved) return saved;
+        var best = detectedPkg;
         var hasDbs = function (p) { try { return !!p && fs.existsSync(path.join(p, 'model_specs', 'dbs.json')); } catch (e) { return false; } };
         if (!saved) return best || DEFAULT_PKG;
         if (!fs.existsSync(path.join(saved, 'audiocpp_server.exe'))) return best || saved;
         if (!hasDbs(saved) && hasDbs(best)) {
-            try { localStorage.setItem(PKG_KEY, best); } catch (e) {}
-            state.pkg = best;
-            log('已切到支持三轨分离的新版 audio.cpp：' + path.basename(best), 'warn');
+            // 新版仅用于本次会话。保留用户指定的路径，除非主动点击保存。
+            log('本次使用支持三轨的 ' + path.basename(best) + '，原路径设置保留', 'warn');
             return best;
         }
         return saved;
@@ -436,13 +444,18 @@
         state.sepStatus.style.color = type === 'ok' ? '#7fd68b' : type === 'err' ? '#f2879a' : '#c8cdd6';
     }
 
+    var sourceTicket = 0;
     function grabSepSource() {
-        if (!cs) return;
+        if (!cs || state.sepRunning || state.inserting) return;
+        var ticket = ++sourceTicket;
         cs.evalScript('vcGetSelectedClipStr()', function (r) {
             var d = null;
             try { d = JSON.parse(r); } catch (e) {}
+            if (ticket !== sourceTicket) return;
             if (!d || !d.clip) { setSepStatus('先在时间轴选中一个片段', 'err'); return; }
             var c = d.clip;
+            var start = typeof c.seqStart === 'number' ? c.seqStart : c.start;
+            if (!Number.isFinite(start)) { setSepStatus('无法读取片段位置，请重新选择', 'err'); return; }
             var ff = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
             if (!fs.existsSync(ff)) { setSepStatus('FFmpeg 缺失', 'err'); return; }
             var dur = Math.max(0.5, Math.min(300, (c.outPoint - c.inPoint)));
@@ -453,24 +466,30 @@
             cp.execFile(ff, ['-y', '-hide_banner', '-loglevel', 'error',
                 '-ss', String(c.inPoint), '-t', String(dur), '-i', c.mediaPath,
                 '-vn', '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', out], { timeout: 300000 }, function (err) {
+                if (ticket !== sourceTicket) return;
                 if (err || !fs.existsSync(out)) { setSepStatus('取源失败：' + (err && err.message || ''), 'err'); return; }
                 state.sepSrc = out;
-                state.sepStartSec = c.start;
+                state.sepStartSec = start;
+                state.sepSequence = c.seqName || '';
                 state.sepDur = dur;
                 mountWave(state.sepWave, out, 48);
-                state.sepInfo.textContent = '源：' + path.basename(c.mediaPath) + ' · ' + dur.toFixed(2) + 's（序列 ' + c.start.toFixed(2) + 's 起）';
+                state.sepInfo.textContent = '源：' + path.basename(c.mediaPath) + ' · ' + dur.toFixed(2) + 's（序列 ' + start.toFixed(2) + 's 起）' + (c.outPoint - c.inPoint > dur ? ' · 仅截取前 5 分钟' : '');
                 setSepStatus('源已就绪，可以拆了', 'ok');
             });
         });
     }
 
     function pickSepFile() {
+        if (state.sepRunning || state.inserting) return;
         try {
             var input = document.createElement('input');
             input.type = 'file';
             input.accept = 'audio/*,.wav,.mp3,.m4a,.flac';
             input.onchange = function () {
                 if (!input.files || !input.files[0]) return;
+                if (state.sepRunning || state.inserting) return;
+                sourceTicket++;
+                state.sepSequence = '';
                 state.sepSrc = input.files[0].path;
                 state.sepStartSec = null;
                 mountWave(state.sepWave, state.sepSrc, 48);
@@ -482,17 +501,20 @@
     }
 
     function runSep() {
-        if (state.sepRunning) return;
+        if (state.sepRunning || state.inserting) return;
         if (!state.sepSrc || !fs.existsSync(state.sepSrc)) { setSepStatus('先选一段音频（时间轴选中或本地文件）', 'err'); return; }
         var pkg = pkgOf();
         var cli = path.join(pkg, 'audiocpp_cli.exe');
         if (!fs.existsSync(cli)) { setSepStatus('找不到 audiocpp_cli.exe：' + cli, 'err'); return; }
+        sourceTicket++;
         var model = dbsModelPath();
         if (!modelReady(model, 1)) {
             setSepStatus('正在下载三轨模型（约 4MB）…');
             state.sepRunning = true;
+            state.sepBtn.disabled = true;
             msDownload('DBS-GGUF/dbs-tiger-dnr-f32.gguf', model, function (err) {
                 state.sepRunning = false;
+                state.sepBtn.disabled = false;
                 if (err) { setSepStatus('模型下载失败：' + err.message, 'err'); return; }
                 log('三轨模型已就绪', 'ok');
                 runSep();
@@ -535,6 +557,8 @@
                     log('拆分失败 ' + txt.slice(-300), 'err');
                     return;
                 }
+                state.stemStart = state.sepStartSec;
+                state.stemSequence = state.sepSequence;
                 state.stems = found;
                 state.stemsDir = outDir;
                 renderStems();
@@ -554,33 +578,48 @@
         } catch (e) {}
     }
 
-    function insertStem(key, trackIdx, posSec) {
+    function insertStem(key, trackIdx, posSec, done) {
         var f = state.stems && state.stems[key];
-        if (!f) return;
-        var idx = (typeof trackIdx === 'number') ? trackIdx : (DBS_FILES[key] || {}).track || 0;
-        var sec = (typeof posSec === 'number') ? posSec : (state.sepStartSec != null ? state.sepStartSec : 0);
-        var payload = { wavPath: f, trackIndex: idx, positionSec: sec, colorLabel: 3 };
-        cs.evalScript('vcInsertPayload = ' + JSON.stringify(payload) + ';', function () {
-            cs.evalScript('vcInsertToTimelineStr()', function (r2) {
-                var ok = false;
-                try { ok = JSON.parse(r2).ok; } catch (e) {}
-                if (!ok) log('插入失败：' + key + ' ' + r2, 'err');
-            });
-        });
+        insertAudioFile(f, trackIdx, posSec, done, state.stemSequence);
     }
 
-    function insertAllStems() {
-        if (!state.stems) return;
-        var sec = (state.sepStartSec != null ? state.sepStartSec : 0);
+    function insertAllStems(only) {
+        if (!state.stems || state.inserting || state.sepRunning) return;
+        var sec = state.stemStart != null ? state.stemStart : 0;
         var i = 0;
-        var order = ['speech', 'music', 'sfx'];
+        var order = typeof only === 'string' ? [only] : ['speech', 'music', 'sfx'];
+        if (order.some(function (key) { return !state.stems[key] || !fs.existsSync(state.stems[key]); })) {
+            setSepStatus('分轨文件不完整，请逐条插入可用的音轨', 'err');
+            return;
+        }
+        state.inserting = true;
+        function end(message, type) {
+            state.inserting = false;
+            setSepStatus(message, type);
+        }
         var step = function () {
-            if (i >= order.length) { setSepStatus('三轨已铺回 A1~A3 @ ' + sec.toFixed(2) + 's，记得把原片段静音对比', 'ok'); return; }
-            insertStem(order[i], (DBS_FILES[order[i]] || {}).track, sec);
-            i++;
-            setTimeout(step, 400);
+            if (i >= order.length) {
+                end('已插入 ' + (i === 3 ? 'A1 至 A3' : 'A' + (DBS_FILES[order[0]].track + 1)) + ' · ' + sec.toFixed(2) + ' 秒', 'ok');
+                return;
+            }
+            var key = order[i];
+            setSepStatus('正在插入' + DBS_FILES[key].label + '…');
+            insertStem(key, DBS_FILES[key].track, sec, function (err) {
+                if (err) { end('已插入 ' + i + ' 轨，' + err, 'err'); return; }
+                i++;
+                step();
+            });
         };
-        step();
+        cs.evalScript('vcGetAudioTracks()', function (raw) {
+            var tracks;
+            try { tracks = JSON.parse(raw); } catch (e) {}
+            if (!tracks || !tracks.tracks) { end('无法读取音轨，请打开目标序列', 'err'); return; }
+            if (state.stemSequence && tracks.seqName !== state.stemSequence) { end('请切回来源序列，或拖动波形到目标序列', 'err'); return; }
+            if (order.some(function (key) { return DBS_FILES[key].track >= tracks.tracks.length; })) {
+                end('请先添加目标音轨，或拖动波形到现有音轨', 'err'); return;
+            }
+            step();
+        });
     }
 
     function renderStems() {
@@ -598,8 +637,7 @@
             var pb = btn('试听', 'padding:2px 8px;font-size:10.5px;', function () { playFile(f); });
             head.appendChild(pb);
             var ib = btn('插入 A' + (meta.track + 1), 'padding:2px 8px;font-size:10.5px;', function () {
-                insertStem(k, meta.track);
-                setSepStatus(meta.label + ' → A' + (meta.track + 1), 'ok');
+                insertAllStems(k);
             });
             head.appendChild(ib);
             box.appendChild(head);
@@ -611,24 +649,24 @@
         });
         var all = row('margin-top:8px;');
         all.appendChild(btn('⬇ 三轨铺回时间轴', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;', insertAllStems));
-        all.appendChild(hint('放到 A1/A2/A3，起点对齐原片段；原片段建议先静音', 'flex:1;margin-top:0;'));
+        all.appendChild(hint('插入 A1 / A2 / A3，起点 ' + Number(state.stemStart || 0).toFixed(2) + ' 秒。', 'flex:1;margin-top:0;'));
         state.stemsBox.appendChild(all);
     }
 
     function buildSepCard() {
-        var c = card('① 拆声音 · 三轨（人声 / 音乐 / 音效）');
-        c.appendChild(hint('DBS 三轨模型：一次分出 speech / music / sfx，专为影视混音设计；不是把音乐和音效硬塞进同一轨。'));
+        var c = card('拆声音 · DBS 三轨分离');
+        c.appendChild(hint('分别提取人声、背景音乐和环境音效。支持时间线片段和本地文件。'));
         var r = row('margin-top:6px;');
         r.appendChild(btn('读取时间轴选中', '', grabSepSource));
         r.appendChild(btn('选本地文件…', '', pickSepFile));
         r.appendChild(el('span', 'flex:1;'));
         c.appendChild(r);
-        state.sepInfo = el('div', 'font-size:10.5px;color:#8a8a8a;margin-top:4px;', '未选择源音频（时间轴选中片段，或本地文件）');
+        state.sepInfo = el('div', 'font-size:10.5px;color:#8a8a8a;margin-top:4px;', '还未选择源音频');
         c.appendChild(state.sepInfo);
         state.sepWave = el('div', 'margin-top:6px;');
         c.appendChild(state.sepWave);
         var r2 = row('margin-top:8px;');
-        state.sepBtn = btn('▶ 开始拆（三轨）', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 14px;font-size:12px;', runSep);
+        state.sepBtn = btn('开始分离', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 14px;font-size:12px;', runSep);
         r2.appendChild(state.sepBtn);
         state.sepStatus = el('span', 'font-size:11px;color:#c8cdd6;flex:1;', '待命');
         r2.appendChild(state.sepStatus);
@@ -734,23 +772,41 @@
         });
     }
 
-    function refreshPlayhead() {
-        try {
-            cs.evalScript('vcGetPlayerPosition()', function (r) {
-                try { var p = JSON.parse(r); if (p && typeof p.positionSec === 'number') state.playheadSec = p.positionSec; } catch (e) {}
+    function refreshPlayhead(done) {
+        cs.evalScript('vcGetPlayerPosition()', function (raw) {
+            var answer;
+            try { answer = JSON.parse(raw); } catch (e) {}
+            if (!answer || !Number.isFinite(answer.positionSec)) {
+                done((answer && answer.error) || '无法读取播放头位置，已取消插入');
+                return;
+            }
+            done(null, answer.positionSec);
+        });
+    }
+    function insertAtPlayhead(file, trackIdx, report) {
+        refreshPlayhead(function (error, sec) {
+            if (error) { report(error, 'err'); return; }
+            insertAudioFile(file, trackIdx, sec, function (err, actual) {
+                if (err) report(err, 'err');
+                else report('已插入 A' + (actual + 1) + ' · ' + sec.toFixed(2) + ' 秒', 'ok');
             });
-        } catch (e) {}
+        });
     }
 
-    function insertAudioFile(file, trackIdx, posSec) {
-        if (!file || !fs.existsSync(file)) return;
+    function insertAudioFile(file, trackIdx, posSec, done, sequence) {
+        if (!file || !fs.existsSync(file)) { done('音频文件不存在'); return; }
         var payload = { wavPath: file, trackIndex: (typeof trackIdx === 'number' ? trackIdx : 1),
             positionSec: (typeof posSec === 'number' ? posSec : 0), colorLabel: 3 };
-        cs.evalScript('vcInsertPayload = ' + JSON.stringify(payload) + ';', function () {
-            cs.evalScript('vcInsertToTimelineStr()', function (r) {
-                var ok = false; try { ok = JSON.parse(r).ok; } catch (e) {}
-                if (!ok) log('插入失败：' + r, 'err');
-            });
+        // 一次提交定位数据和插入命令，避免并发操作改写共享的 vcInsertPayload。
+        var script = '(function(){var s=app.project.activeSequence;if(!s) return "没有激活的序列";' +
+            (sequence ? 'if(s.name!==' + JSON.stringify(sequence) + ') return "请切回来源序列";' : '') +
+            'if(s.audioTracks.numTracks<=' + trackIdx + ') return "目标音轨不存在";' +
+            'vcInsertPayload=' + JSON.stringify(payload) + ';return vcInsertToTimelineStr();})()';
+        cs.evalScript(script, function (raw) {
+            var result;
+            try { result = JSON.parse(raw); } catch (e) {}
+            if (!result || !result.ok) { done('插入失败，' + ((result && result.error) || raw)); return; }
+            done(null, typeof result.trackIndex === 'number' ? result.trackIndex : trackIdx);
         });
     }
 
@@ -776,8 +832,7 @@
             head.appendChild(btn('试听', 'padding:2px 8px;font-size:10.5px;', function () { playFileOnly(it.path); }));
             head.appendChild(btn('插入', 'padding:2px 8px;font-size:10.5px;', function () {
                 var idx = Number((state.sfxTrack && state.sfxTrack.value) || 2);
-                refreshPlayhead();
-                setTimeout(function () { insertAudioFile(it.path, idx, state.playheadSec || 0); }, 150);
+                insertAtPlayhead(it.path, idx, setSfxStatus);
             }));
             box.appendChild(head);
             var w = el('div', 'margin-top:4px;');
@@ -788,9 +843,15 @@
         });
     }
 
+    function trackControl(select) {
+        var label = el('label', 'display:flex;align-items:center;gap:5px;margin:0;color:#aab7c9;', '插入到');
+        label.appendChild(select);
+        return label;
+    }
+
     function buildSfxCard() {
-        var c = card('③ 生成音效（Stable Audio）');
-        c.appendChild(hint('文字描述 → 1~30 秒音效。英文描述更稳；生成的是立体声 44.1k wav，可直接拖进时间轴。'));
+        var c = card('生成音效 · Stable Audio');
+        c.appendChild(hint('用文字描述 1 至 30 秒的音效。生成的立体声 WAV 可直接拖入时间线。'));
         state.sfxPrompt = document.createElement('textarea');
         state.sfxPrompt.placeholder = '描述要什么声音，例：rain hitting a metal roof, close and dense / 老式木门吱呀推开';
         state.sfxPrompt.style.cssText = 'width:100%;height:52px;margin-top:6px;font-size:12px;line-height:1.5;padding:6px;background:#0f0f0f;border:1px solid #333;color:#ddd;border-radius:4px;box-sizing:border-box;';
@@ -808,14 +869,13 @@
         state.sfxSteps.style.cssText = 'width:46px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
         r.appendChild(state.sfxSteps);
         r.appendChild(el('span', 'flex:1;'));
-        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '插入到'));
         state.sfxTrack = document.createElement('select');
         state.sfxTrack.style.cssText = 'font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
         [['0', 'A1'], ['1', 'A2'], ['2', 'A3'], ['3', 'A4']].forEach(function (x) {
             var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; state.sfxTrack.appendChild(o);
         });
         state.sfxTrack.value = '2';
-        r.appendChild(state.sfxTrack);
+        r.appendChild(trackControl(state.sfxTrack));
         c.appendChild(r);
 
         state.sfxNeg = document.createElement('input');
@@ -833,8 +893,6 @@
 
         state.sfxList = el('div', 'margin-top:8px;');
         c.appendChild(state.sfxList);
-        state.sfxResults = loadSfxHist().slice(0, 12);
-        renderSfxResults();
         return c;
     }
 
@@ -939,8 +997,7 @@
             head.appendChild(btn('试听', 'padding:2px 8px;font-size:10.5px;', function () { playFileOnly(it.path); }));
             head.appendChild(btn('插入', 'padding:2px 8px;font-size:10.5px;', function () {
                 var idx = Number((state.musicTrack && state.musicTrack.value) || 1);
-                refreshPlayhead();
-                setTimeout(function () { insertAudioFile(it.path, idx, state.playheadSec || 0); }, 150);
+                insertAtPlayhead(it.path, idx, setMusicStatus);
             }));
             box.appendChild(head);
             var w = el('div', 'margin-top:4px;');
@@ -952,8 +1009,8 @@
     }
 
     function buildMusicCard() {
-        var c = card('④ 生成音乐（ACE-Step）');
-        c.appendChild(hint('文字 → 配乐；可填歌词出歌。8G 显卡实测：10~15 秒约 40 秒出，30 秒会因显存溢出飙到 8 分钟以上——长配乐请分段生成再拼。'));
+        var c = card('生成音乐 · ACE-Step');
+        c.appendChild(hint('描述风格生成配乐，填入歌词可生成歌曲。显存有限时建议按 10 至 15 秒分段生成。'));
         state.musicPrompt = document.createElement('textarea');
         state.musicPrompt.placeholder = '风格描述，例：cinematic suspense strings, slow build, 80 bpm / 温暖钢琴，轻快';
         state.musicPrompt.style.cssText = 'width:100%;height:46px;margin-top:6px;font-size:12px;line-height:1.5;padding:6px;background:#0f0f0f;border:1px solid #333;color:#ddd;border-radius:4px;box-sizing:border-box;';
@@ -976,14 +1033,13 @@
         state.musicBpm.style.cssText = 'width:56px;font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
         r.appendChild(state.musicBpm);
         r.appendChild(el('span', 'flex:1;'));
-        r.appendChild(el('span', 'font-size:10.5px;color:#8a8a8a;', '插入到'));
         state.musicTrack = document.createElement('select');
         state.musicTrack.style.cssText = 'font-size:11px;padding:3px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
         [['0', 'A1'], ['1', 'A2'], ['2', 'A3'], ['3', 'A4']].forEach(function (x) {
             var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; state.musicTrack.appendChild(o);
         });
         state.musicTrack.value = '1';
-        r.appendChild(state.musicTrack);
+        r.appendChild(trackControl(state.musicTrack));
         c.appendChild(r);
 
         var r2 = row('margin-top:8px;');
@@ -995,19 +1051,17 @@
 
         state.musicList = el('div', 'margin-top:8px;');
         c.appendChild(state.musicList);
-        state.musicResults = loadMusicHist().slice(0, 10);
-        renderMusicResults();
         return c;
     }
 
     // ---------- 创造声音（二维声场 + 配方 + 录制） ----------
     function buildCreateCard() {
-        var c = card('⑤ 创造声音（二维声场 · 分层配方 · 录制）');
-        c.appendChild(hint('从左栏选素材 → 拖二维声场（左右=远近，上下=强弱）→ 试听 → 录最多 60 秒，导出即成品。素材来自你的音效库索引。'));
+        var c = card('声场设计 · 分层与录制');
+        c.appendChild(hint('选择音效，拖动声场试听。可分层混合，最长录制 60 秒。'));
         var box = el('div', 'margin-top:6px;');
         c.appendChild(box);
         var stateC = { mounted: null };
-        var b = btn('打开创造声音', 'background:#1e2a3a;border-color:#2a3a5d;color:#8ec4e0;padding:6px 14px;font-size:12px;', function () {
+        var b = btn('载入声场素材', 'background:#1e2a3a;border-color:#2a3a5d;color:#8ec4e0;padding:6px 14px;font-size:12px;', function () {
             if (!window.__acCreate) { box.appendChild(hint('模块未加载：js/audiocpp-create.js 缺失', 'color:#f2879a;')); return; }
             if (stateC.mounted) return;
             try {
@@ -1016,8 +1070,10 @@
                     outDir: path.join(extRoot, 'collect', 'audiocpp', 'creations'),
                     log: log,
                     insert: function (f) {
-                        refreshPlayhead();
-                        setTimeout(function () { insertAudioFile(f, 2, state.playheadSec || 0); }, 150);
+                        insertAtPlayhead(f, 2, function (message, type) {
+                            state.createStatus.textContent = message;
+                            state.createStatus.style.color = type === 'err' ? '#ff9a9a' : '#7fd68b';
+                        });
                     }
                 });
                 b.style.display = 'none';
@@ -1026,6 +1082,10 @@
             }
         });
         c.appendChild(b);
+        state.openField = b;
+        state.createStatus = hint('');
+        state.createStatus.setAttribute('role', 'status');
+        c.appendChild(state.createStatus);
         return c;
     }
 
@@ -1201,18 +1261,7 @@
             try { d = JSON.parse(r); } catch (e) {}
             var idx = 0;
             if (d && d.tracks && d.tracks.length > 1) idx = 1;   // 默认 A2，避开对白
-            cs.evalScript('vcGetPlayerPosition()', function (r2) {
-                var sec = 0;
-                try { var p = JSON.parse(r2); if (p && typeof p.positionSec === 'number') sec = p.positionSec; } catch (e) {}
-                var payload = { wavPath: state.outWav, trackIndex: idx, positionSec: sec, colorLabel: 3 };
-                cs.evalScript('vcInsertPayload = ' + JSON.stringify(payload) + ';', function () {
-                    cs.evalScript('vcInsertToTimelineStr()', function (r3) {
-                        var ok = false;
-                        try { ok = JSON.parse(r3).ok; } catch (e) {}
-                        setStatus(ok ? ('已插入 A' + (idx + 1) + ' @ ' + sec.toFixed(2) + 's') : ('插入失败：' + r3), ok ? 'ok' : 'err');
-                    });
-                });
-            });
+            insertAtPlayhead(state.outWav, idx, setStatus);
         });
     }
 
@@ -1243,7 +1292,9 @@
         state.pkg = pkgOf();
 
         // 引擎卡
-        var c0 = card('引擎（audio.cpp）');
+        var engine = fold('引擎与路径', false, 'audio.cpp');
+        state.engine = engine.wrap;
+        var c0 = engine.body;
         var er = row('');
         state.engineDot = el('span', 'width:8px;height:8px;border-radius:50%;background:#8a8a8a;flex:0 0 auto;');
         state.engineText = el('span', 'font-size:11.5px;color:#c8cdd6;flex:1;', '未启动');
@@ -1262,8 +1313,11 @@
         c0.appendChild(state.pkgInput);
         var pr = row('margin-top:6px;');
         pr.appendChild(btn('保存路径', '', function () {
+            detectedPkg = undefined;
+            state.manualPkg = true;
             state.pkg = state.pkgInput.value.trim();
-            try { localStorage.setItem(PKG_KEY, state.pkg); } catch (e) {}
+            try { localStorage.setItem(PKG_KEY, state.pkg); }
+            catch (e) { setEngine('无法保存引擎路径，本次修改仅临时有效', 'err'); return; }
             state.specs = loadSpecs();
             renderCatalog();
             checkHealth();
@@ -1271,19 +1325,27 @@
         }));
         pr.appendChild(hint('目录里应有 audiocpp_server.exe 与 model_specs/', 'flex:1;margin-top:0;'));
         c0.appendChild(pr);
-        root.appendChild(c0);
+        engine.wrap.className = 'ac-engine';
+        root.appendChild(engine.wrap);
 
         // ① 拆声音（三轨）
-        root.appendChild(buildSepCard());
+        state.cards = {};
+        function addTask(mode, node) {
+            node.dataset.mode = mode;
+            node.hidden = true;
+            state.cards[mode] = node;
+            root.appendChild(node);
+        }
+        addTask('split', buildSepCard());
 
         // ③ 生成音效
-        root.appendChild(buildSfxCard());
+        addTask('sfx', buildSfxCard());
 
         // ④ 生成音乐
-        root.appendChild(buildMusicCard());
+        addTask('music', buildMusicCard());
 
         // ⑤ 创造声音
-        root.appendChild(buildCreateCard());
+        addTask('create', buildCreateCard());
 
         // 模型库（折叠）
         var _f1 = fold('模型库', false, '按需下载 · 已装模型会在列表里标绿');
@@ -1308,7 +1370,7 @@
         root.appendChild(_f1.wrap);
 
         // 生成
-        var c2 = card('② 生成（TTS / 克隆）');
+        var c2 = card('多模型生成（TTS / 克隆）');
         var mr = row('');
         state.modelSel = document.createElement('select');
         state.modelSel.style.cssText = 'flex:1;font-size:11px;padding:4px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';
@@ -1368,7 +1430,15 @@
         }));
         ir.appendChild(hint('提示：结果波形也能直接拖进时间轴（和语音克隆一样）', 'flex:1;margin-top:0;'));
         c2.appendChild(ir);
-        root.appendChild(c2);
+        addTask('voice', c2);
+        [state.sepBtn, state.genBtn, state.musicBtn, state.sfxBtn].forEach(function (button) {
+            button.classList.add('ac-submit');
+        });
+        [state.sepStatus, state.sfxStatus, state.musicStatus, state.statusText].forEach(function (status) {
+            status.setAttribute('role', 'status');
+        });
+        state.modelSel.setAttribute('aria-label', '合成模型');
+        state.pkgInput.setAttribute('aria-label', '引擎路径');
 
         // 日志（折叠）
         var _f3 = fold('运行日志', false, '');
@@ -1379,19 +1449,38 @@
 
         state.specs = loadSpecs();
         renderCatalog();
-        checkHealth().then(function (ok) { if (ok) { refreshInstalled().then(renderModelPick); } });
+        renderModelPick();
+    }
+
+    function showTask(mode) {
+        build();
+        if (!state.cards[mode]) mode = 'split';
+        Object.keys(state.cards).forEach(function (key) {
+            state.cards[key].hidden = key !== mode;
+        });
+        // 只有多模型合成依赖常驻服务。其余任务用命令行或本地素材。
+        if (state.mode !== mode) state.engine.open = mode === 'voice';
+        state.mode = mode;
+        if (mode === 'sfx' && !state.sfxResults) {
+            state.sfxResults = loadSfxHist().slice(0, 12);
+            renderSfxResults();
+        }
+        if (mode === 'music' && !state.musicResults) {
+            state.musicResults = loadMusicHist().slice(0, 10);
+            renderMusicResults();
+        }
+        if (mode === 'create' && state.openField.style.display !== 'none') state.openField.click();
+        if (!state.specs.length) { state.specs = loadSpecs(); renderCatalog(); }
+        if (!state.probing) {
+            state.probing = checkHealth().then(function (ok) {
+                if (ok) return refreshInstalled().then(renderModelPick);
+            }).catch(function (err) { log(err.message, 'warn'); })
+              .then(function () { state.probing = null; });
+        }
     }
 
     function init() {
-        build();
-        var tab = document.querySelector('[data-tab="audiocpp"]');
-        if (tab) {
-            tab.addEventListener('click', function () {
-                if (!state.specs.length) { state.specs = loadSpecs(); renderCatalog(); }
-                checkHealth();
-            });
-        }
-        window.__acOnShow = function () { build(); checkHealth(); refreshPlayhead(); };
+        window.__acOnShow = showTask;
     }
 
     init();

@@ -7,7 +7,7 @@
 //
 // 存储：collect/audio-out.json（主）+ localStorage（备），清缓存不丢设置。
 // 校验：设置时立即试写，不可写的目录直接拒绝并说明原因。
-// 兜底：没设置或设置失效时回到默认目录 <插件>/breeze/output。
+// 未自定义时保持各自原有位置。克隆使用临时目录，朗读使用 <插件>/breeze/output。
 (function () {
     'use strict';
 
@@ -78,13 +78,21 @@
         return String(j.dir || '').trim();
     }
 
-    function defaultDir() { return DEFAULT_DIR; }
+    function defaultDir(tag) {
+        return tag === 'clone' ? path.join(os.tmpdir(), 'vc_clone') : DEFAULT_DIR;
+    }
 
-    // 实际生效目录：自定且存在则用它，否则回默认
-    function getDir() {
-        var c = getCustom();
-        if (c) return c;
-        return DEFAULT_DIR;
+    function getDir(tag) {
+        return getCustom() || defaultDir(tag);
+    }
+
+    // 引擎仍在临时目录合成，完成后才复制，避免引擎处理中文路径失败或覆盖同名成品。
+    function saveClone(source, custom) {
+        if (!custom || path.resolve(custom) === path.resolve(path.dirname(source))) return source;
+        var dest = path.join(custom, path.basename(source));
+        if (!fs.existsSync(custom)) fs.mkdirSync(custom, { recursive: true });
+        fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
+        return dest;
     }
 
     // 目录是否可用（存在 + 能写）。不存在会尝试创建。
@@ -97,7 +105,7 @@
         }
         try {
             var t = path.join(dir, '.vh_write_test_' + Date.now());
-            fs.writeFileSync(t, 'ok');
+            fs.writeFileSync(t, 'ok', { flag: 'wx' });
             fs.unlinkSync(t);
         } catch (e) {
             return { ok: false, msg: '目录不可写：' + (e.message || e) };
@@ -212,7 +220,7 @@
         mount.innerHTML = [
             '<div class="card ao-card">',
             '  <h2>音频保存位置</h2>',
-            '  <div class="hint" style="margin:0 0 8px;">朗读与语音克隆的产物都保存到这里，两处共用同一个设置。</div>',
+            '  <div class="hint" style="margin:0 0 8px;">自定义目录由朗读与语音克隆共用。留空恢复各自默认位置。</div>',
             '  <div class="row" style="gap:6px;align-items:center;">',
             '    <input type="text" id="' + idIn + '" placeholder="默认：插件目录\\breeze\\output" style="flex:1;">',
             '    <button id="' + idBrowse + '" class="secondary mini">浏览…</button>',
@@ -237,15 +245,18 @@
         function syncHint() {
             var c = getCustom();
             if (!c) {
-                setHint('当前使用默认位置：' + DEFAULT_DIR);
+                setHint('默认位置 · ' + defaultDir(tag));
             } else {
                 var r = probe(c);
                 if (r.ok) setHint('已自定义：' + c + '（点「打开目录」查看）');
-                else setHint('⚠ 自定义目录不可用：' + r.msg + '，将回退默认位置', 'err');
+                else setHint('⚠ 自定义目录不可用：' + r.msg + '，请重新选择', 'err');
             }
         }
 
-        if (inp) inp.value = getCustom();
+        if (inp) {
+            inp.value = getCustom();
+            inp.placeholder = tag === 'clone' ? '默认使用临时目录' : '默认使用 Breeze 输出目录';
+        }
 
         // 输入框失焦 / 回车时保存
         function commit() {
@@ -256,7 +267,7 @@
                 return;
             }
             if (inp) inp.value = getCustom();
-            if (r.reset) setHint('已恢复默认位置：' + DEFAULT_DIR, 'ok');
+            if (r.reset) setHint('已恢复默认位置 · ' + defaultDir(tag), 'ok');
             else setHint('✓ 已保存：' + r.dir, 'ok');
             notify();
         }
@@ -285,7 +296,7 @@
 
         var bO = mount.querySelector('#' + idOpen);
         if (bO) bO.addEventListener('click', function () {
-            var d = getDir();
+            var d = getDir(tag);
             var r = probe(d);
             if (!r.ok) { setHint('✗ 目录不可用：' + r.msg, 'err'); return; }
             openDir(d);
@@ -325,6 +336,7 @@
         getDir: getDir,
         getCustom: getCustom,
         defaultDir: defaultDir,
+        saveClone: saveClone,
         setDir: setDir,
         ensure: ensure,
         probe: probe,

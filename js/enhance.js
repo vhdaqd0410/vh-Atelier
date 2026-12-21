@@ -26,6 +26,12 @@
   var enGoClip = document.getElementById('enGoClip');
   var enClipInfo = document.getElementById('enClipInfo');
   var enGo = document.getElementById('enGo');
+  var enWhole = document.getElementById('enWhole');
+  var enRange = document.getElementById('enRange');
+  var rangeMode = false;
+  var clipRequest = 0;
+  var seqRequest = 0;
+  var seqProject = null;
   var enStop = document.getElementById('enStop');
   var enLog = document.getElementById('enLog');
   var enActHint = document.getElementById('enActHint');
@@ -259,14 +265,25 @@
 
   // 序列列表
   async function refreshSeqs() {
+    if (busy) return;
+    var request = ++seqRequest;
     try {
-      var r = await evalHost('meListSequences()');
+      var pair = JSON.parse(await evalHost('JSON.stringify([meProjectInfo(), meListSequences()])'));
+      if (request !== seqRequest || busy) return;
+      var project = JSON.parse(pair[0]);
+      var r = pair[1];
       if (r.indexOf('OK:') !== 0) { log('读取序列失败：' + r, 'err'); return; }
+      var key = project.path || project.name;
+      var firstLoad = !key || key !== seqProject || !seqs.length;
+      seqProject = key;
       seqs = JSON.parse(r.slice(3));
+      var names = new Set(seqs.map(function (s) { return s.name; }));
+      checked = firstLoad ? [] : checked.filter(function (name) { return names.has(name); });
+      if (firstLoad && seqs.length) checked.push(names.has(project.seq) ? project.seq : seqs[0].name);
     } catch (e) { log('解析序列失败：' + e.message, 'err'); return; }
     try { log('📋 读到 ' + seqs.length + ' 个序列：' + seqs.map(function (s) { return s.name; }).join(' | ')); } catch (e) {}
     enSeqList.innerHTML = '';
-    if (!seqs.length) { enSeqList.innerHTML = '<div class="hint" style="padding:6px 8px;">项目里没有序列</div>'; return; }
+    if (!seqs.length) { enSeqList.innerHTML = '<div class="hint" style="padding:6px 8px;">项目里没有序列</div>'; updateHint(); return; }
     seqs.forEach(function (s) {
       var lab = document.createElement('label');
       lab.className = 'en-seq-item';
@@ -288,9 +305,6 @@
       lab.className = 'en-seq-item' + ((checked.indexOf(s.name) >= 0) ? ' checked' : '');
       enSeqList.appendChild(lab);
     });
-    // 默认勾当前活动序列（第一个）
-    if (!checked.length && seqs.length) { checked.push(seqs[0].name); }
-    syncCheck();
     updateHint();
   }
   function syncCheck() {
@@ -304,7 +318,35 @@
     });
   }
   function updateHint() {
-    if (enActHint) enActHint.textContent = checked.length ? ('将导出并超分：' + checked.join('、')) : '未勾选序列';
+    var action = taskMode === 'erase' ? '去字幕' : '超分';
+    enGo.textContent = '整集' + action + (checked.length ? ' (' + checked.length + ')' : '');
+    enGoClip.textContent = '区间' + action;
+    enGo.disabled = busy || !checked.length;
+    enGoClip.disabled = busy;
+    enActHint.textContent = rangeMode ? '提交时重读当前区间，上传云端处理后自动导入。'
+      : checked.length ? '完整导出 ' + checked.length + ' 个序列，上传云端处理后自动导入。' : '请勾选要处理的序列。';
+  }
+  function setScope(range) {
+    if (busy) return;
+    rangeMode = range;
+    enWhole.setAttribute('aria-pressed', String(!range));
+    enRange.setAttribute('aria-pressed', String(range));
+    enRefSeq.hidden = enSeqList.hidden = enGo.hidden = range;
+    document.getElementById('enRangeFields').hidden = enGoClip.hidden = !range;
+    if (range) {
+      grabbedClip = null;
+      renderClipInfo();
+    }
+    clipRequest++;
+    updateHint();
+  }
+  function setSubmitting(active) {
+    busy = active;
+    enStop.disabled = !active;
+    [enRefSeq, enWhole, enRange, enMode, enPreset, enRes, enFolder, enGrabClip, document.getElementById('enClipSrc')]
+      .forEach(function (field) { field.disabled = active; });
+    enSeqList.querySelectorAll('input').forEach(function (cb) { cb.disabled = active; });
+    updateHint();
   }
 
   // 激活序列 + 导出到临时目录
@@ -489,10 +531,9 @@
 
   // 主流程：阶段1 逐序列 导出→立即提交（不等超分）；阶段2 并行轮询所有任务 → 逐个下载导入
   async function runAll() {
-    if (busy) return;
-    busy = true;
+    if (busy || rangeMode) return;
+    setSubmitting(true);
     stopFlag = false;
-    enGo.disabled = true; enStop.disabled = false;
     var isErase = (taskMode === 'erase');
     var modeCN = isErase ? '去字幕' : '超分';
     var binName = isErase ? '去字幕' : '超分';
@@ -540,29 +581,7 @@
       await resolveResultDir();
       if (projCtx) projCtx.targetDir = resultDir;
 
-      // 区间来源：选了「入点→出点」则只导出该区间（而不是整集）
-      var useRange = (enClipSrcMode() === 'inout');
-      var inoutInfo = null;
-      if (useRange) {
-        // 入点出点是当前活动序列的时间区间，多选无意义 → 只处理第一个签选项
-        if (checked.length > 1) {
-          log('⚠ 入点→出点模式只对当前序列生效，将只处理第一个签选项：' + checked[0] + '（其余忽略）', 'warn');
-          checked = [checked[0]];
-          syncCheck(); updateHint();
-        }
-        var ir = await evalHost('meGetSequenceInOut()');
-        if (!ir || ir.indexOf('OK:') !== 0) {
-          log('✗ 入点→出点模式：' + (ir ? ir.replace(/^ERR:/, '') : '读取失败') + '。请先在时间轴按 I / O 设好入出点', 'err');
-          return;
-        }
-        try { inoutInfo = JSON.parse(ir.slice(3)); } catch (e) {
-          log('✗ 解析入出点失败：' + e.message, 'err');
-          return;
-        }
-        log('📐 区间来源：入点→出点　' + fmtSec(inoutInfo.inSec) + ' → ' + fmtSec(inoutInfo.outSec) +
-            '（' + fmtSec(inoutInfo.durationSec) + '）', 'ok');
-      }
-
+      // 区间任务单独走 runClip，整集任务始终导出勾选的完整序列。
       // ===== 阶段1：逐集 导出 → 提交任务（导出串行，因为 AME 一次一个） =====
       var totalN = checked.length;
       var tasks = [];   // { seqName, taskId, status }
@@ -573,7 +592,6 @@
         var outFile = path.join(tmpRoot, safe + (isErase ? '.mp4' : '_nosub.mp4'));
         try { if (fs.existsSync(outFile)) fs.unlinkSync(outFile); } catch (e) {}
         setProg((i / totalN) * 55, '[' + (i + 1) + '/' + totalN + '] 导出 ' + seqName + ' …');
-        var rangeArg = useRange ? { startSec: inoutInfo.inSec, endSec: inoutInfo.outSec } : null;
         try { await exportOne(seqName, presetPath, outFile); } catch (e) {
           if (e && e.message === '__STOPPED__') break;
           log('✗ 导出失败 ' + seqName + '：' + e.message, 'err');
@@ -602,8 +620,7 @@
     } catch (e) {
       log('✗ ' + e.message, 'err');
     } finally {
-      busy = false;
-      enGo.disabled = false; enStop.disabled = true;
+      setSubmitting(false);
       if (progWrap) setTimeout(function () { try { progWrap.style.display = 'none'; } catch (e) {} }, 3000);
     }
   }
@@ -1178,7 +1195,7 @@
     if (!enTaskList) return;
     var list = await queryTasks(taskMode);
     taskListCache = list;
-    if (enTaskTitle) enTaskTitle.textContent = taskMode === 'erase' ? '📥 去字幕任务' : '📥 超分任务';
+    if (enTaskTitle) enTaskTitle.textContent = taskMode === 'erase' ? '去字幕任务' : '超分任务';
     // 本地结果索引：刷新列表时扫一次，用于判断任务是否已经有下载好的文件
     var _resDirs = [resultDir, projCtx && projCtx.targetDir];
     try { var _extp = csInterface.getSystemPath('extension'); if (_extp) _resDirs.push(path.join(_extp, 'collect', 'enhance_results')); } catch (_e) {}
@@ -1328,7 +1345,7 @@
     }
     if (enTaskDlSel) {
       enTaskDlSel.disabled = pickedN === 0;
-      enTaskDlSel.textContent = pickedN ? ('⬇ 下载选中 (' + pickedN + ')') : '⬇ 下载选中';
+      enTaskDlSel.textContent = pickedN ? ('下载选中 (' + pickedN + ')') : '下载选中';
     }
   }
 
@@ -1737,13 +1754,9 @@
   // 切换处理类型（超分 / 去字幕）：改按钮文案、隐藏不适用项、切换任务列表数据源
   function applyMode() {
     var isErase = (taskMode === 'erase');
-    if (enGo && !busy) enGo.textContent = isErase ? '🚀 导出并去字幕' : '🚀 导出并超分';
+    updateHint();
     if (enResWrap) enResWrap.style.display = isErase ? 'none' : '';   // 去字幕没有分辨率档
-    if (enActHint) {
-      enActHint.textContent = isErase
-        ? '导出含字幕成片 → 上传擦除硬字幕 → 下载导入「去字幕」箱；或时间轴选片段 / 设 I-O 区间 → 点「处理选中区间」只做那一段'
-        : '导出无字幕底版 → 上传超分 → 下载导入「超分」箱；或时间轴选片段 / 设 I-O 区间 → 点「处理选中区间」只做那一段';
-    }
+    enPreset.options[0].textContent = isErase ? '自动（有字幕）' : '自动（无字幕）';
     try { refreshTaskList(); } catch (e) {}
   }
 
@@ -1759,8 +1772,10 @@
 
   async function grabClip(silent) {
     var src = enClipSrcMode();
+    var request = ++clipRequest;
     try {
       var r = await evalHost(src === 'inout' ? 'meGetSequenceInOut()' : 'meGetSelectedClipInfo()');
+      if (request !== clipRequest) return null;
       if (!r || r.indexOf('OK:') !== 0) {
         grabbedClip = null;
         var em = r ? r.replace(/^ERR:/, '') : (src === 'inout' ? '读取入出点失败（无返回）' : '读取选中片段失败（无返回）');
@@ -1770,6 +1785,12 @@
       }
       var info = JSON.parse(r.slice(3));
       info.src = src;
+      if (src === 'inout') {
+        info.startSec = info.inSec;
+        info.endSec = info.outSec;
+      }
+      if (!info.seqName || !Number.isFinite(info.startSec) || !Number.isFinite(info.endSec) ||
+          info.startSec < 0 || info.endSec <= info.startSec) throw new Error('区间无效，请重新读取');
       grabbedClip = info;
       renderClipInfo();
       if (!silent) {
@@ -1808,8 +1829,8 @@
     }
     if (!grabbedClip) {
       enClipInfo.textContent = (enClipSrcMode() === 'inout')
-        ? '未读取（在时间轴按 I / O 设好入出点，再点左侧按钮）'
-        : '未读取（在时间轴选中片段，再点左侧按钮）';
+        ? '在时间轴按 I / O 设置入点和出点。'
+        : '选择时间轴片段，多选时从首个片段处理到末尾。';
       enClipInfo.className = 'en-clip-info';
       enClipInfo.title = '';
       return;
@@ -1848,9 +1869,9 @@
   // 跑「选中片段」流程：现场重读选中片段 → 导出区间 → 上传 → 轮询 → 下载导入
   // 不依赖先点「抓取」：没抓过就静默抓一次，避免按钮点不动
   async function runClip() {
-    if (busy) return;
-    busy = true; stopFlag = false;
-    enGo.disabled = true; enGoClip.disabled = true; enStop.disabled = false;
+    if (busy || !rangeMode) return;
+    setSubmitting(true);
+    stopFlag = false;
     try {
       // 1) 现场读取选中片段（总是重读，避免用上次的旧区间）
       var info = await grabClip(true);
@@ -1860,14 +1881,12 @@
           : '请先在时间轴选中片段（视频轨或音频轨均可）'), 'err');
         return;
       }
+      if (stopFlag) return;
       log('✂ 选中区间：' + info.seqName + ' ｜ ' + fmtSec(info.startSec) + ' → ' + fmtSec(info.endSec) +
           '（' + fmtSec(info.durationSec) + (info.clipCount > 1 ? '，含 ' + info.clipCount + ' 个选中块（按并集）' : '') + '）', 'ok');
       await doRunClip(info);
     } finally {
-      busy = false;
-      enGo.disabled = false;
-      enGoClip.disabled = false;
-      enStop.disabled = true;
+      setSubmitting(false);
     }
   }
 
@@ -1875,11 +1894,6 @@
     var isErase = (taskMode === 'erase');
     var modeCN = isErase ? '去字幕' : '超分';
     var binName = isErase ? '去字幕' : '超分';
-    // 区间字段归一：
-    //   选中片段 → { startSec, endSec }
-    //   入点出点 → { inSec, outSec }
-    if (c.startSec == null && c.inSec != null) c.startSec = c.inSec;
-    if (c.endSec == null && c.outSec != null) c.endSec = c.outSec;
     log('════ 开始处理区间（' + modeCN + '｜' + (c.src === 'inout' ? '入点→出点' : '选中片段') + '） ════');
     var progWrap = document.getElementById('enProgWrap');
     var progFill = document.getElementById('enProgFill');
@@ -1920,6 +1934,7 @@
         if (stopFlag) throw new Error('__STOPPED__');
         await sleep(700);
       }
+      if (stopFlag) throw new Error('__STOPPED__');
       if (!fs.existsSync(outFile)) throw new Error('导出超时，未生成文件');
       var mb = Math.round(fs.statSync(outFile).size / 1048576 * 10) / 10;
       log('✅ 片段已导出（' + mb + ' MB），上传' + modeCN + '…', 'ok');
@@ -2003,6 +2018,8 @@
     fillPresets();
     loadFolders();
     enRefSeq.addEventListener('click', function () { refreshSeqs(); });
+    enWhole.addEventListener('click', function () { setScope(false); });
+    enRange.addEventListener('click', function () { setScope(true); });
     enGo.addEventListener('click', runAll);
     enStop.addEventListener('click', function () { stopFlag = true; log('⏹ 停止请求已发送…', 'warn'); });
     if (enMode) {
@@ -2031,6 +2048,7 @@
         if (savedSrc === 'inout' || savedSrc === 'selection') enClipSrcSel.value = savedSrc;
       } catch (e) {}
       enClipSrcSel.addEventListener('change', function () {
+        clipRequest++;
         grabbedClip = null;
         try { localStorage.setItem('vh_enhance_clipsrc', enClipSrcSel.value); } catch (e) {}
         renderClipInfo();
@@ -2045,7 +2063,6 @@
     applyMode();
     renderClipInfo();
     refreshSeqs();
-    refreshTaskList();
     bgLoad();           // 恢复上次未完成的后台任务
   }
 

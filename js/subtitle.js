@@ -15,6 +15,13 @@
     var currentSeqId = null;     // 当前查看的序列 ID
     var batchResults = [];       // 批量结果 [{ seqId, name, status, count, subtitles }]
     var stopRequested = false;   // 停止标志
+    var running = false;
+    var preparing = false;
+    var writing = false;
+    var activeProcess = null;
+    var loadingSeq = false;
+    var manualSelection = false;
+    var batchFiles = [];
     var batchProgressBase = 0;   // 当前序列在总进度里的起点（%）
     var batchProgressSpan = 0;   // 当前序列占用的进度跨度（%）
     var sepVocalsPath = null;    // 人声分离产物：人声
@@ -26,9 +33,20 @@
         seqList: document.getElementById('seqList'),
         refreshSeq: document.getElementById('btnRefreshSeq'),
         toggleAll: document.getElementById('btnToggleAll'),
+        current: document.getElementById('wsCurrentSeq'),
+        count: document.getElementById('wsSeqCount'),
+        filter: document.getElementById('wsFilter'),
+        query: document.getElementById('wsSeqQuery'),
+        filtered: document.getElementById('wsFiltered'),
+        seqNote: document.getElementById('wsSeqNote'),
         selLang: document.getElementById('selLang'),
         selRange: document.getElementById('selRange'),
         selModel: document.getElementById('selModel'),
+        rangeHint: document.getElementById('wsRangeHint'),
+        modelHint: document.getElementById('wsModelHint'),
+        advanced: document.getElementById('wsAdvanced'),
+        tuning: document.getElementById('wsTuning'),
+        inpGap: document.getElementById('inpGap'),
         chkGpu: document.getElementById('chkGpu'),
         batch: document.getElementById('btnBatch'),
         btnDiag: document.getElementById('btnDiag'),
@@ -40,6 +58,9 @@
         status: document.getElementById('wsStatus'),
         resultCard: document.getElementById('resultCard'),
         resultSummary: document.getElementById('resultSummary'),
+        resultMeta: document.getElementById('wsResultMeta'),
+        editor: document.getElementById('wsResultEditor'),
+        currentName: document.getElementById('wsCurrentName'),
         list: document.getElementById('subtitleList'),
         writeBack: document.getElementById('btnWriteBack'),
         exportSrt: document.getElementById('btnExportSrt'),
@@ -128,9 +149,10 @@
     }
 
     function setBusy(busy) {
-        el.batch.disabled = busy;
-        el.writeBack.disabled = busy;
-        el.refreshSeq.disabled = busy;
+        running = busy;
+        stopRequested = false;
+        el.stop.disabled = false;
+        updateControls();
         if (busy) {
             el.progressWrap.classList.add('show');
             el.stop.style.display = '';
@@ -145,70 +167,82 @@
         }
     }
 
-    // 清理本次识别产生的中间文件（音频/列表/结果），保留目录本身
-    // 注意：只在任务收尾时调用；识别过程中不能删（whisper/funasr 还在读）
+    // 每个任务只清理自己创建的文件，避免误删其它面板正在识别的音频。
+    function batchFile(dir, suffix) {
+        var file = path.join(dir, suffix);
+        batchFiles.push(file);
+        return file;
+    }
+
     function cleanTmpArtifacts() {
+        batchFiles.splice(0).forEach(function (file) {
+            try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch (e) {}
+        });
+    }
+
+    function runBatchProcess(program, args, options, done) {
+        options.windowsHide = true;
         try {
-            var d = path.join(os.tmpdir(), 'ws_subtitle');
-            if (!fs.existsSync(d)) return;
-            var es = fs.readdirSync(d);
-            var n = 0, bytes = 0;
-            for (var i = 0; i < es.length; i++) {
-                var f = es[i];
-                // 只删本功能的中间产物，保留意外文件
-                if (!/^(mix|funasr_)/.test(f)) continue;
-                var fp = path.join(d, f);
-                try {
-                    var st = fs.statSync(fp);
-                    if (st.isDirectory()) continue;
-                    bytes += st.size;
-                    fs.unlinkSync(fp);
-                    n++;
-                } catch (e) {}
-            }
-            if (n > 0 && window.__vhTmp) {
-                try {
-                    setStatus('已清理临时音频 ' + n + ' 个（' + window.__vhTmp.fmt(bytes) + '）', '');
-                } catch (e) {}
-            }
-        } catch (e) {}
+            var proc = child_process.execFile(program, args, options, function (err, out, stderr) {
+                if (activeProcess === proc) activeProcess = null;
+                if (stopRequested) { finishBatch(true); return; }
+                done(err, out, stderr);
+            });
+            activeProcess = proc;
+            return proc;
+        } catch (error) {
+            // 例如 Windows 混音命令超过长度限制，启动失败时不会触发进程回调。
+            done(error, '', '');
+            return null;
+        }
     }
 
     // ---------- 1. 序列列表 ----------
     function refreshSequences() {
-        setStatus('读取序列列表...', '');
+        if (running || preparing || loadingSeq) return;
+        loadingSeq = true;
+        updateControls();
+        if (!allSequences.length) setStatus('正在读取序列…');
         csInterface.evalScript('wsGetAllSequencesStr()', function (result) {
+            loadingSeq = false;
             try {
                 var data = JSON.parse(result);
-                if (data.error) { setStatus(data.error, 'err'); return; }
+                if (data.error) throw new Error(data.error);
+                var selected = getSelectedSeqIds();
+                var oldIds = new Set(allSequences.map(function (s) { return String(s.sequenceID); }));
                 allSequences = data.sequences || [];
-                renderSeqList();
-                setStatus('共 ' + allSequences.length + ' 个序列，勾选要识别的（默认选中当前活动序列）', 'ok');
+                if (!allSequences.some(function (s) { return oldIds.has(String(s.sequenceID)); })) {
+                    manualSelection = false;
+                    el.query.value = '';
+                }
+                renderSeqList(manualSelection ? new Set(selected) : null);
+                if (!batchResults.length && !dlState.active) setStatus('');
             } catch (e) {
-                setStatus('解析失败: ' + e.toString() + ' | ' + result, 'err');
+                allSequences = [];
+                renderSeqList();
+                setStatus('读取序列失败，检查工程后刷新。' + e.message, 'err');
             }
         });
     }
 
-    function renderSeqList() {
+    function renderSeqList(selected) {
+        var previousTop = el.seqList.scrollTop;
         el.seqList.innerHTML = '';
-        if (allSequences.length === 0) {
-            el.seqList.innerHTML = '<div class="hint" style="padding:6px 8px;">项目里没有序列</div>';
-            return;
-        }
+        var fragment = document.createDocumentFragment();
         allSequences.forEach(function (s) {
-            var div = document.createElement('div');
+            var div = document.createElement('label');
             div.className = 'seq-item';
+            div.title = s.name;
             var cb = document.createElement('input');
             cb.type = 'checkbox';
-            cb.checked = !!s.active;   // 默认勾选当前活动序列
+            cb.checked = selected ? selected.has(String(s.sequenceID)) : !!s.active;
             cb.dataset.id = s.sequenceID;
             var nm = document.createElement('span');
             nm.className = 'nm';
             nm.textContent = s.name;
             var dur = document.createElement('span');
             dur.className = 'dur';
-            dur.textContent = (s.end || 0).toFixed(1) + 's';
+            dur.textContent = fmtDuration(Number(s.end || 0) * 1000);
             div.appendChild(cb);
             div.appendChild(nm);
             if (s.active) {
@@ -218,8 +252,20 @@
                 div.appendChild(badge);
             }
             div.appendChild(dur);
-            el.seqList.appendChild(div);
+            fragment.appendChild(div);
         });
+        el.seqList.appendChild(fragment);
+        updateControls();
+        if (selected) el.seqList.scrollTop = previousTop;
+        else revealActiveSequence();
+    }
+
+    function revealActiveSequence() {
+        var row = el.seqList.querySelector('input:checked');
+        if (row && !row.parentNode.hidden) {
+            el.seqList.scrollTop += row.parentNode.getBoundingClientRect().top -
+                el.seqList.getBoundingClientRect().top - 4;
+        }
     }
 
     function getSelectedSeqIds() {
@@ -230,13 +276,99 @@
     }
 
     function toggleAll() {
-        var boxes = el.seqList.querySelectorAll('input[type=checkbox]');
-        var allChecked = true;
-        boxes.forEach(function (cb) { if (!cb.checked) allChecked = false; });
+        var boxes = el.seqList.querySelectorAll('label:not([hidden]) input');
+        var allChecked = Array.prototype.every.call(boxes, function (cb) { return cb.checked; });
         boxes.forEach(function (cb) { cb.checked = !allChecked; });
+        manualSelection = true;
+        updateControls();
+    }
+
+    function updateControls() {
+        var locked = running || preparing;
+        var q = el.query.value.trim().toLowerCase();
+        var visible = 0, checked = 0, hiddenChecked = 0;
+        el.seqList.querySelectorAll('input').forEach(function (cb) {
+            var row = cb.parentNode;
+            row.hidden = !!q && row.title.toLowerCase().indexOf(q) < 0;
+            row.classList.toggle('ws-checked', cb.checked);
+            cb.disabled = locked;
+            if (!row.hidden) { visible++; if (cb.checked) checked++; }
+            else if (cb.checked) hiddenChecked++;
+        });
+        var selectedCount = checked + hiddenChecked;
+        var total = allSequences.length;
+        el.filter.hidden = total < 5 && !el.query.value;
+        el.filtered.textContent = q ? '匹配 ' + visible : '';
+        el.seqList.hidden = !visible;
+        el.count.textContent = selectedCount + ' / ' + total;
+        el.seqNote.textContent = !total ? (loadingSeq ? '正在读取序列…' : '请在 Premiere 打开工程并刷新。') :
+            (!visible ? '没有匹配的序列。' : '') + (hiddenChecked ? '另有 ' + hiddenChecked + ' 条已选序列不在筛选结果中，仍将识别。' : '');
+        el.seqNote.hidden = !el.seqNote.textContent;
+        el.current.disabled = locked || loadingSeq || !allSequences.some(function (s) { return s.active; });
+        el.toggleAll.disabled = locked || loadingSeq || !visible;
+        el.toggleAll.textContent = (visible && checked === visible ? '取消' : '全选') +
+            (q ? '匹配' : (visible && checked === visible ? '全选' : ''));
+        el.refreshSeq.disabled = locked || loadingSeq;
+        el.refreshSeq.textContent = loadingSeq ? '读取中' : '刷新';
+        el.batch.disabled = locked || writing || transBusy || loadingSeq || !selectedCount;
+        el.batch.textContent = preparing ? '准备中…' : running ? '识别中…' :
+            (selectedCount ? '开始识别 · ' + selectedCount + ' 个序列' : '请选择序列');
+        [el.query, el.selRange, el.selLang, el.selModel, el.inpGap, el.chkGpu, el.btnDiag].forEach(function (control) {
+            control.disabled = locked;
+        });
+        el.advanced.querySelectorAll('button').forEach(function (btn) { btn.disabled = locked; });
+        updateResultControls();
+    }
+
+    function updateResultControls() {
+        var noResult = running || preparing || !currentSeqId || !subtitles.length;
+        el.writeBack.disabled = el.translate.disabled = el.bilingual.disabled = noResult || writing || transBusy;
+        el.exportSrt.disabled = el.toCheck.disabled = noResult;
     }
 
     // ---------- 2. 混音参数 ----------
+    // 混音前按时间轴和媒体各自的时钟裁剪。回写从 0 开始，需保留绝对序列位置。
+    function clipsInRange(data) {
+        if (!(data.outSec > data.inSec && data.inSec >= 0 && isFinite(data.outSec))) {
+            throw new Error('没有读取到入出点。请重开插件并在时间线上重新设置 I / O。');
+        }
+        var clips = [];
+        (data.clips || []).forEach(function (clip) {
+            var timing = clip.timing || {};
+            var speed = Math.abs(timing.speed);
+            var reversed = timing.reversed === true || timing.reversed === 1;
+            var timelineDuration = timing.end - clip.seqStart;
+            var sourceDuration = clip.outPoint - clip.inPoint;
+            // 比对两个时钟，无法确认恒速关系时不按比例猜测变速曲线。
+            if (!(timelineDuration > 0 && sourceDuration > 0 && speed > 0 && isFinite(speed)) ||
+                (!reversed && timing.reversed !== false && timing.reversed !== 0) ||
+                Math.abs(timelineDuration * speed - sourceDuration) > 0.001) {
+                throw new Error('无法确认片段「' + (clip.clipName || '未命名') + '」的变速时间，请先渲染并替换后再识别。');
+            }
+            var start = Math.max(clip.seqStart, data.inSec);
+            var end = Math.min(timing.end, data.outSec);
+            if (end <= start) return;
+            var offset = (reversed ? timing.end - end : start - clip.seqStart) * speed;
+            clips.push({
+                mediaPath: clip.mediaPath, seqStart: start, inPoint: clip.inPoint + offset,
+                duration: Math.min(sourceDuration - offset, (end - start) * speed),
+                timelineDuration: end - start, speed: speed, reversed: reversed
+            });
+        });
+        return clips;
+    }
+
+    function timingFilters(clip) {
+        if (!clip.timelineDuration) return '';
+        var filters = clip.reversed ? 'areverse,' : '';
+        var speed = clip.speed;
+        // atempo 分段落在 0.5–2 之间，避免大倍率直接丢采样。
+        while (speed > 2) { filters += 'atempo=2,'; speed /= 2; }
+        while (speed < 0.5) { filters += 'atempo=0.5,'; speed *= 2; }
+        if (speed !== 1) filters += 'atempo=' + speed.toFixed(8) + ',';
+        return filters + 'atrim=duration=' + clip.timelineDuration.toFixed(6) + ',';
+    }
+
     function buildMixArgs(clips, outWav) {
         var inputs = [];
         var filters = [];
@@ -247,7 +379,7 @@
             var ms = Math.round(c.seqStart * 1000);
             filters.push(
                 '[' + idx + ':a]aresample=16000,aformat=sample_fmts=s16:channel_layouts=mono,' +
-                'asetpts=PTS-STARTPTS,adelay=' + ms + '[a' + idx + ']'
+                timingFilters(c) + 'asetpts=PTS-STARTPTS,adelay=' + ms + '[a' + idx + ']'
             );
         });
         var amixInputs = clips.map(function (_, idx) { return '[a' + idx + ']'; }).join('');
@@ -262,64 +394,70 @@
     }
 
     // ---------- 3. 批量识别 ----------
-    function runBatch() {
-        if (stopRequested) { stopRequested = false; return; }
+    function startBatch() {
+        if (running || preparing || transBusy || writing || loadingSeq) return;
+        if (dlState.active) { setStatus('正在下载组件，完成后再开始识别。', 'warn'); return; }
         var ids = getSelectedSeqIds();
         if (ids.length === 0) { setStatus('请先勾选要识别的序列', 'err'); return; }
+        if (useFunasrEngine()) {
+            if (el.selLang.value !== 'zh') { setStatus('FunASR 只支持中文，请切换模型。', 'err'); return; }
+            runBatch(ids);
+            return;
+        }
+        if (!el.inpGap.value || !el.inpGap.validity.valid) {
+            el.advanced.open = true;
+            el.inpGap.focus();
+            setStatus('请填写 0.15 至 2 秒的气口阈值。', 'err');
+            return;
+        }
+        preparing = true;
+        updateControls();
+        setStatus('正在检查识别组件和模型…');
+        var model = fwModelName();
+        // 安装/下载器的重试可能再次回调。失败后的重试只负责安装，不能重启旧批次。
+        var finished = false;
+        function ready(error) {
+            if (finished) return;
+            finished = true;
+            preparing = false;
+            updateControls();
+            updateModelHint();
+            if (error) { setStatus('识别准备失败，' + error.message, 'err'); return; }
+            runBatch(ids);
+        }
+        ensureFwEngine(function (error) {
+            if (finished) return;
+            if (error) { ready(error); return; }
+            ensureFwModel(model, ready);
+        });
+    }
 
+    function runBatch(ids) {
         var useGpu = el.chkGpu.checked;
         var modelName = el.selModel.value;
         var lang = el.selLang.value;
         var rangeMode = el.selRange.value;   // 'all' | 'inout' | 'selection'
-
-        // 先确认 faster-whisper 模型就位（缺失则提示下载），
-        // 避免跑到一半每个序列都失败。FunASR 不需要。
-        if (!useFunasrEngine()) {
-            // 先补库（66MB 增量包），再补模型（4GB）——顺序不能反
-            if (!fwEngineReady(true)) {
-                ensureFwEngine(function (e1) {
-                    if (e1) { setBusy(false); return; }
-                    runBatch();
-                });
-                return;
-            }
-            var needModel = fwModelName(lang);
-            if (!fwModelReady(needModel)) {
-                ensureFwModel(needModel, function (err) {
-                    if (err) { setStatus('模型准备失败：' + err.message, 'err'); setBusy(false); return; }
-                    setStatus('模型就绪，开始识别…', 'ok');
-                    runBatch();       // 下载完重新走一遍
-                });
-                return;
-            }
-        }
+        var gap = Number(el.inpGap.value);
 
         var ffmpegPath = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
         // 旧字幕插件 CEP 目录（引擎/模型暂不复制，回退复用）
         var legacyExt = path.join(os.homedir(), 'AppData', 'Roaming', 'Adobe', 'CEP', 'extensions', 'com.zhang.whisper-subtitle');
 
-        // GPU 自动检测：能加载 cuda 库就用 CUDA 版，否则降级纯 CPU 版
+        // 只有兼容旧版 .bin 模型时才检测 whisper.cpp，faster-whisper 自己判断 CUDA 并回退。
         var cudaWhisperPath = path.join(extRoot, 'bin', 'whisper', 'cuda', 'whisper-cli.exe');
         var cpuWhisperPath = path.join(extRoot, 'bin', 'whisper', 'win32-x64', 'whisper-cli.exe');
         var legacyCudaWhisperPath = path.join(legacyExt, 'bin', 'whisper', 'cuda', 'whisper-cli.exe');
         var legacyCpuWhisperPath = path.join(legacyExt, 'bin', 'whisper', 'win32-x64', 'whisper-cli.exe');
         if (!fs.existsSync(cudaWhisperPath)) cudaWhisperPath = legacyCudaWhisperPath;
         if (!fs.existsSync(cpuWhisperPath)) cpuWhisperPath = legacyCpuWhisperPath;
-        var cudaOk = detectCudaAvailable(cudaWhisperPath);
-        var whisperPath;
-        if (cudaOk) {
-            whisperPath = cudaWhisperPath;
-            if (!useGpu) setStatus('GPU 已禁用，英文将用 CUDA 版跑 CPU 模式', '');
-        } else {
-            whisperPath = cpuWhisperPath;
-            useGpu = false;  // 纯 CPU 版无 GPU 能力
-            if (lang !== 'zh') setStatus('未检测到可用 CUDA 环境，英文已降级纯 CPU 模式', 'warn');
-        }
+        var whisperPath = cpuWhisperPath;
         // modelPath 只对 whisper.cpp 有意义（它是 .bin 文件名）。
         // faster-whisper 的模型由它自己按名字去 HuggingFace 缓存里找，
         // 不要把 fw-medium 拼成路径，否则会去找 models/fw-medium 并报"模型缺失"。
         var modelPath = '';
-        if (String(modelName).indexOf('fw-') !== 0) {
+        if (!useFunasrEngine() && String(modelName).indexOf('fw-') !== 0) {
+            if (useGpu && detectCudaAvailable(cudaWhisperPath)) whisperPath = cudaWhisperPath;
+            else useGpu = false;
             modelPath = path.join(extRoot, 'models', modelName);
             if (!fs.existsSync(modelPath)) modelPath = path.join(legacyExt, 'models', modelName);
         }
@@ -339,7 +477,7 @@
             var fwEnv = fasterWhisperReady();
             if (!fwEnv.ok) {
                 // Python 或脚本缺失时，退回原生 whisper（如果装了）
-                if (fs.existsSync(whisperPath) && fs.existsSync(modelPath)) {
+                if (modelPath && fs.existsSync(whisperPath) && fs.existsSync(modelPath)) {
                     setStatus('faster-whisper 不可用（' + fwEnv.reason + '），改用 whisper.cpp', 'warn');
                 } else {
                     setStatus('识别引擎不可用：' + fwEnv.reason, 'err');
@@ -348,48 +486,45 @@
             }
         }
 
-        stopRequested = false;
-        batchResults = [];
-        el.resultCard.style.display = 'none';
-        setBusy(true);
-
-        // 明确标识当前引擎，方便一眼判断走的是哪条路
-        var engineName = (lang === 'zh') ? 'FunASR（中文·paraformer）' : 'whisper large-v3';
-        setStatus('引擎：' + engineName + '，准备识别...', '');
-
-        // 临时目录（英文路径，whisper 对中文路径会崩溃）
+        // 临时文件名按批次和序号隔离，避免相同序列前缀或并行窗口相互覆盖。
         var tmpDir = path.join(os.tmpdir(), 'ws_subtitle');
-        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+        var batchId = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
+        try { if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true }); }
+        catch (err) { setStatus('无法创建识别临时目录，' + err.message, 'err'); return; }
+        setBusy(true);
 
         // 先收集所有序列的片段信息
         var seqMetas = [];   // [{ seqId, seqName, clips }]
         var collected = 0;
-        setStatus('正在读取 ' + ids.length + ' 个序列的片段信息...', '');
+        setStatus(el.selModel.selectedOptions[0].textContent + ' · ' + el.selRange.selectedOptions[0].textContent);
         setProgress(0, '读取序列片段 0/' + ids.length);
 
         function collectNext(idx) {
             if (stopRequested || idx >= ids.length) {
-                if (stopRequested) { setBusy(false); setStatus('已停止', 'warn'); return; }
+                if (stopRequested) { setBusy(false); setStatus('已停止读取序列', 'warn'); return; }
                 startTranscribing();
                 return;
             }
             var seqId = ids[idx];
+            var seqName = allSequences.find(function (s) { return String(s.sequenceID) === seqId; }).name;
             var evalStr = (rangeMode === 'all')
                 ? 'wsGetSequenceClipsStr("' + seqId + '")'
-                : 'wsGetSequenceClipsRangeStr("' + seqId + '", "' + rangeMode + '")';
+                : 'wsGetSequenceClipsRangeStr("' + seqId + '", "' + rangeMode + '"' +
+                    (rangeMode === 'inout' ? ', true' : '') + ')';
             csInterface.evalScript(evalStr, function (result) {
                 try {
                     var data = JSON.parse(result);
                     if (data.error) {
-                        seqMetas.push({ seqId: seqId, seqName: '序列 ' + seqId.slice(0, 8), clips: [], error: data.error });
+                        seqMetas.push({ seqId: seqId, seqName: seqName, clips: [], error: data.error });
                     } else {
-                        seqMetas.push({ seqId: seqId, seqName: data.seqName, clips: data.clips || [] });
+                        var clips = rangeMode === 'inout' ? clipsInRange(data) : data.clips || [];
+                        seqMetas.push({ seqId: seqId, seqName: data.seqName || seqName, clips: clips, key: batchId + '_' + idx });
                     }
                 } catch (e) {
-                    seqMetas.push({ seqId: seqId, seqName: '序列 ' + seqId.slice(0, 8), clips: [], error: e.toString() });
+                    seqMetas.push({ seqId: seqId, seqName: seqName, clips: [], error: e.toString() });
                 }
                 collected++;
-                setProgress(Math.round(collected / ids.length * 10), '读取序列片段 ' + collected + '/' + ids.length);
+                setProgress(Math.round(collected / ids.length * 5), '读取序列片段 ' + collected + '/' + ids.length);
                 collectNext(idx + 1);
             });
         }
@@ -409,11 +544,20 @@
                 }
                 return;
             }
+            // 至少一条可识别时再替换旧结果。空序列或范围无效也明确列入本批失败数。
+            el.resultCard.style.display = 'none';
+            currentSeqId = null;
+            subtitles = [];
+            batchResults = [];
+            seqMetas.forEach(function (m) {
+                if (!m.clips.length) batchResults.push({ seqId: m.seqId, name: m.seqName,
+                    status: 'err', error: m.error || '范围内没有可识别的音视频片段' });
+            });
             // 计算每个序列的音频时长（识别耗时≈音频时长，进度按此加权才准）
             var totalAudioSec = 0;
             valid.forEach(function (m) {
                 var sec = 0;
-                m.clips.forEach(function (c) { sec += (c.duration || 0); });
+                m.clips.forEach(function (c) { sec += (c.timelineDuration || c.duration || 0); });
                 m.audioSec = sec;
                 totalAudioSec += sec;
             });
@@ -469,12 +613,11 @@
                     return;
                 }
                 var meta = metas[i];
-                var wavPath = path.join(tmpDir, 'mix_' + meta.seqId.slice(0, 8) + '.wav');
-                try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch (e) {}
+                var wavPath = batchFile(tmpDir, 'mix_' + meta.key + '.wav');
                 setStatus('混音中 [' + (i + 1) + '/' + total + '] ' + meta.seqName + '...', '');
                 setProgress(5 + Math.round(mixedSec / totalAudioSec * 20), '混音 ' + (i + 1) + '/' + total);
                 var mixArgs = buildMixArgs(meta.clips, wavPath);
-                child_process.execFile(ffmpegPath, mixArgs, {
+                runBatchProcess(ffmpegPath, mixArgs, {
                     timeout: 300000,
                     maxBuffer: 1024 * 1024 * 20
                 }, function (err) {
@@ -505,17 +648,18 @@
                     return;
                 }
 
-                var listJsonPath = path.join(tmpDir, 'funasr_list.json');
-                var outJsonPath = path.join(tmpDir, 'funasr_out.json');
+                var listJsonPath = batchFile(tmpDir, 'funasr_list_' + batchId + '.json');
+                var outJsonPath = batchFile(tmpDir, 'funasr_out_' + batchId + '.json');
                 var tasks = mixTaskList.map(function (t) {
                     return { id: t.meta.seqId, wav: t.wavPath };
                 });
-                fs.writeFileSync(listJsonPath, JSON.stringify(tasks), 'utf8');
+                try { fs.writeFileSync(listJsonPath, JSON.stringify(tasks), 'utf8'); }
+                catch (e) { setBusy(false); setStatus('无法保存识别任务，' + e.message, 'err'); return; }
 
-                setStatus('FunASR 识别中（模型加载约 4.6 秒，之后很快）...', '');
+                setStatus('FunASR 正在加载中文模型…');
                 setProgress(25, 'FunASR 识别 0/' + mixTaskList.length);
 
-                var proc = child_process.execFile(pythonExe, [funasrCli, '--multi', listJsonPath, outJsonPath], {
+                var proc = runBatchProcess(pythonExe, [funasrCli, '--multi', listJsonPath, outJsonPath], {
                     timeout: 1800000,
                     maxBuffer: 1024 * 1024 * 50
                 }, function (error, stdout, stderr) {
@@ -555,6 +699,7 @@
                 });
 
                 // 读取 stderr 里的 PROGRESS 行，更新进度条（按时长加权）
+                if (!proc || !proc.stderr) return;
                 var recognizedSec = 0;
                 proc.stderr.on('data', function (chunk) {
                     var s = chunk.toString();
@@ -562,9 +707,10 @@
                     if (m) {
                         var cur = parseInt(m[1], 10);
                         var tot = parseInt(m[2], 10);
-                        // cur 是已完成的 task 数，累加对应序列时长
+                        // CLI 进入每个序列前输出当前序号，此时只完成了前 cur - 1 个。
+                        if (mixTaskList[cur - 1]) setStatus('正在识别 · ' + mixTaskList[cur - 1].meta.seqName);
                         recognizedSec = 0;
-                        for (var k = 0; k < cur && k < mixTaskList.length; k++) {
+                        for (var k = 0; k < cur - 1 && k < mixTaskList.length; k++) {
                             recognizedSec += (mixTaskList[k].meta.audioSec || 0);
                         }
                         setProgress(25 + Math.round(recognizedSec / totalAudioSec * 70), 'FunASR 识别 ' + cur + '/' + tot);
@@ -577,13 +723,11 @@
 
         // 单序列（英文/whisper 用）：混音 → whisper → 解析
         function transcribeOne(meta, cb) {
-            var wavPath = path.join(tmpDir, 'mix_' + meta.seqId.slice(0, 8) + '.wav');
-            var srtPath = path.join(tmpDir, 'mix_' + meta.seqId.slice(0, 8) + '.srt');
-            try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch (e) {}
-            try { if (fs.existsSync(srtPath)) fs.unlinkSync(srtPath); } catch (e) {}
+            var wavPath = batchFile(tmpDir, 'mix_' + meta.key + '.wav');
+            var srtPath = batchFile(tmpDir, 'mix_' + meta.key + '.srt');
 
             var mixArgs = buildMixArgs(meta.clips, wavPath);
-            child_process.execFile(ffmpegPath, mixArgs, {
+            runBatchProcess(ffmpegPath, mixArgs, {
                 timeout: 300000,
                 maxBuffer: 1024 * 1024 * 20
             }, function (err) {
@@ -599,21 +743,12 @@
                 // 旧的 runWhisper 保留，作为新引擎不可用时的兜底。
                 var fw = fasterWhisperReady();
                 if (fw.ok) {
-                    var outJson = path.join(tmpDir, 'fw_' + meta.seqId.slice(0, 8) + '.json');
-                    try { if (fs.existsSync(outJson)) fs.unlinkSync(outJson); } catch (e2) {}
-                    // 首次使用要先下载模型：只在第一条序列上做一次
-                    var mName = fwModelName(lang);
-                    if (!fwModelChecked) { fwModelChecked = true; }
+                    var outJson = batchFile(tmpDir, 'fw_' + meta.key + '.json');
+                    var mName = fwModelName();
                     runFasterWhisper(meta, wavPath, outJson, {
                         model: mName,
-                        lang: (lang === 'zh') ? 'zh' : (lang === 'auto' ? 'auto' : lang),
-                        gap: (function () {
-                            var g = parseFloat(el.inpGap && el.inpGap.value);
-                            if (!isFinite(g) || g <= 0) g = 0.45;
-                            if (g < 0.15) g = 0.15;
-                            if (g > 2.0) g = 2.0;
-                            return g;
-                        })(),
+                        lang: lang,
+                        gap: gap,
                         useGpu: useGpu
                     }, function (res) {
                         // fw-* 模型只能用 faster-whisper 跑；
@@ -660,7 +795,7 @@
             '-l', lang,
             '-t', '4',
             '-osrt',
-            '-of', path.join(tmpDir, 'mix_' + meta.seqId.slice(0, 8)),
+            '-of', path.join(tmpDir, 'mix_' + meta.key),
             '-pp',
             '-nf',              // 禁用 temperature fallback：堵住"听不懂就硬编"的幻觉源头（保留）
             '-sns',             // 抑制非语音 token，减少"(音乐)"这类杂音（保留）
@@ -668,7 +803,7 @@
         ];
         if (!useGpu) args.push('-ng');
 
-        var proc = child_process.execFile(whisperPath, args, {
+        var proc = runBatchProcess(whisperPath, args, {
             cwd: path.dirname(whisperPath),
             timeout: 1800000,
             maxBuffer: 1024 * 1024 * 50
@@ -689,6 +824,7 @@
         });
 
         // 解析 whisper 进度（progress = XX%），映射到当前序列的加权进度区间
+        if (!proc || !proc.stderr) return;
         proc.stderr.on('data', function (chunk) {
             var s = chunk.toString();
             var m = s.match(/progress\s*=\s*(\d+)%/);
@@ -722,7 +858,7 @@
     }
 
     // 从模型下拉解析 faster-whisper 档位：fw-medium → medium
-    function fwModelName(lang) {
+    function fwModelName() {
         var v = '';
         try { v = String(el.selModel && el.selModel.value || ''); } catch (e) {}
         if (v.indexOf('fw-') === 0) return v.slice(3);
@@ -774,7 +910,7 @@
     //   2) 否则（主版）-> 真跑一次 python -c "import faster_whisper"
     var __fwEngineState = null;   // 缓存，避免每次识别都起进程
 
-        function fwEngineReady(force) {
+    function fwEngineReady(force, onProbe) {
         if (!force && __fwEngineState !== null) return __fwEngineState;
 
         var bundled = path.join(extRoot, 'runtime', 'python', 'python.exe');
@@ -807,6 +943,13 @@
         if (fs.existsSync(bundled)) {
             __fwEngineState = false;
             return false;
+        }
+        if (onProbe) {
+            child_process.execFile(py, ['-c', 'import faster_whisper'], { timeout: 20000, windowsHide: true }, function (error) {
+                __fwEngineState = !error;
+                onProbe();
+            });
+            return null;
         }
         try {
             var r = child_process.spawnSync(py, ['-c', 'import faster_whisper'], {
@@ -1036,6 +1179,7 @@
     function dlEl(id) { return document.getElementById(id); }
 
     function dlReset(kind, title) {
+        if (dlState.hideTimer) clearTimeout(dlState.hideTimer);
         dlState.active = true;
         dlState.kind = kind || '';
         dlState.startAt = Date.now();
@@ -1123,7 +1267,7 @@
         setStatus('✓ ' + (msg || '下载完成'), 'ok');
         setProgress(100, msg || '完成');
         // 成功后 8 秒自动收起，不挡后续操作
-        setTimeout(function () {
+        dlState.hideTimer = setTimeout(function () {
             var b = dlEl('dlBox');
             if (b && !dlState.active) b.style.display = 'none';
         }, 8000);
@@ -1159,6 +1303,7 @@
     // ---------- 环境自检：一键导出诊断报告 ----------
     // 目的：出问题时不用再猜，直接看报告就知道缺什么。
     function runDiag() {
+        if (dlState.active) { setStatus('请在组件下载结束后进行自检。', 'warn'); return; }
         var lines = [];
         function add(k, v) { lines.push(k + '：' + v); }
 
@@ -1273,18 +1418,16 @@
             if (f) f.style.width = '100%';
         } catch (e) {}
 
+        dlState.active = false;
+        dlEl('btnDlClose').style.display = '';
         setStatus('环境自检完成，报告已保存：' + outFile, 'ok');
     }
 
     // 确保引擎依赖就位（缺失自动安装），cb(err)
     function ensureFwEngine(cb) {
-        if (fwEngineReady(true)) {
-            // 已就绪也要给个明确回应，否则用户点了以为没反应
-            dlReset('engine', '识别组件检查');
-            dlDone('识别组件已就绪，无需下载');
-            cb(null);
-            return;
-        }
+        var ready = fwEngineReady(false, function () { ensureFwEngine(cb); });
+        if (ready === null) return;
+        if (ready) { cb(null); return; }
         // 静默安装：文案说明清楚，不弹确认框（只 66MB，且不装就用不了）
         setStatus('识别引擎组件缺失，正在自动补齐…', 'warn');
         installFwEngine(function (err) {
@@ -1384,7 +1527,7 @@
     function ensureFwModel(model, cb) {
         if (fwModelReady(model)) { cb(null); return; }
         // 模型在但运行库不在（从组件面板单独下过模型的情况），先补库
-        if (!fwEngineReady(true)) {
+        if (!fwEngineReady(false)) {
             installFwEngine(function (e) {
                 if (e) { cb(e); return; }
                 ensureFwModel(model, cb);
@@ -1420,8 +1563,8 @@
             '--gap', String(gap),
             '--device', device];
 
-        setStatus('识别中 [' + meta.name + '] 加载模型…', '');
-        var proc = child_process.execFile(env.py, args, {
+        setStatus('正在识别 · ' + meta.seqName);
+        var proc = runBatchProcess(env.py, args, {
             cwd: path.dirname(env.cli),
             timeout: 3600000,
             maxBuffer: 1024 * 1024 * 80
@@ -1462,6 +1605,10 @@
                 return;
             }
             var subs = data.segments || [];
+            if (!subs.length) {
+                cb({ seqId: meta.seqId, name: meta.seqName, status: 'err', error: '未识别到对白，请检查语言和识别范围。' });
+                return;
+            }
             cb({ seqId: meta.seqId, name: meta.seqName, status: 'ok',
                  count: subs.length, subtitles: subs,
                  lang: data.lang, device: data.device });
@@ -1471,7 +1618,10 @@
             proc.stderr.on('data', function (chunk) {
                 var t = String(chunk);
                 var m = t.match(/(\d{1,3})%/);
-                if (m) setStatus('识别中 [' + meta.name + '] ' + m[1] + '%…', '');
+                if (m && !stopRequested) {
+                    var pct = Math.min(100, Number(m[1]));
+                    setProgress(batchProgressBase + Math.round(pct / 100 * batchProgressSpan), '当前序列 ' + pct + '%');
+                }
             });
         }
         return proc;
@@ -1510,26 +1660,24 @@
         }
     }
 
-    function finishBatch() {
+    function finishBatch(stopped) {
         // 先冻结总耗时（计时器还没停），再收尾
         var totalElapsed = (progressStartMs !== null) ? (Date.now() - progressStartMs) : 0;
         setBusy(false);
-        setProgress(100, '完成');
-        if (totalElapsed > 0) {
-            el.progressTime.textContent = '总耗时 ' + fmtDuration(totalElapsed) + ' · 剩余 0:00';
-        }
+        if (!stopped) setProgress(100, '完成');
         var okCount = batchResults.filter(function (r) { return r.status === 'ok'; }).length;
         var totalN = batchResults.length;
         var failList = batchResults.filter(function (r) { return r.status === 'err'; });
-        if (failList.length > 0) {
-            var firstErr = String(failList[0].error || '').slice(0, 120);
-            setStatus('批量完成：成功 ' + okCount + '/' + totalN + ' 个序列' +
-                      '　失败 ' + failList.length + ' 个：' + firstErr, 'err');
+        el.resultMeta.textContent = '成功 ' + okCount + ' / ' + totalN + ' · 用时 ' + fmtDuration(totalElapsed);
+        if (stopped) {
+            setStatus('已停止' + (okCount ? '，已保留 ' + okCount + ' 个序列的结果。' : '。'), 'warn');
+        } else if (failList.length > 0) {
+            setStatus('有 ' + failList.length + ' 个序列识别失败，请在下方查看原因。', 'err');
         } else {
-            setStatus('批量完成：成功 ' + okCount + '/' + totalN + ' 个序列', 'ok');
+            setStatus('');
         }
         renderBatchResults();
-        el.resultCard.style.display = 'block';
+        el.resultCard.style.display = totalN ? 'block' : 'none';
     }
 
     // ---------- 4. 结果展示 ----------
@@ -1544,6 +1692,11 @@
             nm.textContent = r.name;
             var tag = document.createElement('span');
             if (r.status === 'ok') {
+                div.tabIndex = 0;
+                div.setAttribute('role', 'button');
+                div.onkeydown = function (event) {
+                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectResult(i); }
+                };
                 tag.className = 'ok-tag';
                 tag.textContent = '✓ ' + r.count + ' 条';
             } else if (r.status === 'err') {
@@ -1553,8 +1706,6 @@
                 // 错误原因直接显示，不要只放在 title 里（悬停才见等于看不见）
                 var why = document.createElement('div');
                 why.className = 'err-why';
-                why.style.cssText = 'font-size:11px;color:#ff8f8f;margin-top:4px;' +
-                                    'line-height:1.5;word-break:break-all;opacity:.92;';
                 why.textContent = String(r.error || '未知错误').slice(0, 260);
                 div.appendChild(why);
             } else {
@@ -1568,6 +1719,7 @@
         });
         // 默认选中第一个成功的
         var firstOk = batchResults.findIndex(function (r) { return r.status === 'ok'; });
+        el.editor.hidden = firstOk < 0;
         if (firstOk >= 0) selectResult(firstOk);
     }
 
@@ -1578,9 +1730,15 @@
         subtitles = r.subtitles || [];
         // 高亮
         var items = el.resultSummary.querySelectorAll('.result-item');
-        items.forEach(function (it, idx) { it.classList.toggle('sel', idx === i); });
+        items.forEach(function (it, idx) {
+            it.classList.toggle('sel', idx === i);
+            if (it.hasAttribute('role')) it.setAttribute('aria-pressed', String(idx === i));
+        });
+        el.currentName.textContent = r.name + (r.device ? ' · ' + (r.device === 'cuda' ? 'GPU' : 'CPU') : '');
+        el.currentName.title = el.currentName.textContent;
         renderList();
-        setStatus('当前查看：' + r.name + '（' + subtitles.length + ' 条）', 'ok');
+        el.list.scrollTop = 0;
+        updateResultControls();
     }
 
     // 统一数据同步点：任何改动（手动改字/校对回写）都同步 batchResults + 重渲染
@@ -1593,12 +1751,17 @@
                 r.count = subtitles.length;
             }
         });
+        var countTag = el.resultSummary.querySelector('.sel .ok-tag');
+        if (countTag) countTag.textContent = '✓ ' + subtitles.length + ' 条';
+        updateResultControls();
         renderList();
     }
 
     // ---------- 渲染字幕列表 ----------
     function renderList() {
+        var previousTop = el.list.scrollTop;
         el.list.innerHTML = '';
+        var fragment = document.createDocumentFragment();
         subtitles.forEach(function (s, i) {
             var div = document.createElement('div');
             div.className = 'subtitle-item';
@@ -1619,8 +1782,10 @@
                 e.stopPropagation();
                 removeSubtitle(i);
             };
-            el.list.appendChild(div);
+            fragment.appendChild(div);
         });
+        el.list.appendChild(fragment);
+        el.list.scrollTop = previousTop;
     }
 
     function removeSubtitle(i) {
@@ -1631,27 +1796,55 @@
     }
 
     function editSubtitle(i, div) {
+        if (div.classList.contains('editing')) return;
         div.classList.add('editing');
         var s = subtitles[i];
         var input = document.createElement('input');
         input.type = 'text';
         input.className = 'edit-input';
-        input.style.cssText = 'background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:12px;width:100%;';
+        input.setAttribute('aria-label', '编辑第 ' + (i + 1) + ' 条字幕');
         input.value = s.text;
         div.appendChild(input);
         input.focus();
         input.select();
-        var done = function () {
+        input.onblur = function () {
+            div.classList.remove('editing');
+            input.remove();
+            if (s.text === input.value || subtitles[i] !== s) return;
             s.text = input.value;
-            syncSubtitles(subtitles);
+            // 共享数组中的同一个条目，原位改字，保留滚动位置和下一次点击。
+            var text = div.querySelector('.x');
+            if (window.__dictBridge && window.__dictBridge.highlight) text.innerHTML = window.__dictBridge.highlight(s.text);
+            else text.textContent = s.text;
         };
-        input.onblur = done;
         input.onkeydown = function (e) {
-            if (e.key === 'Enter') { input.blur(); }
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Escape') input.value = s.text;
+            if (e.key === 'Enter' || e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                input.blur();
+            }
         };
     }
 
     // ---------- 回写字幕轨 ----------
+    function writeTrack(seqId, payload, callback) {
+        // 一次调用绑定字幕内容与目标序列，避免异步切换后写到其它集。
+        var script = 'wsWriteBackPayload = ' + JSON.stringify(payload) +
+            '; wsWriteBackStr(' + JSON.stringify(seqId) + ')';
+        csInterface.evalScript(script, function (result) {
+            var data;
+            try { data = JSON.parse(result); }
+            catch (e) { callback('回写解析失败，' + result); return; }
+            if (!data || !data.ok || data.result === 'false') {
+                callback((data && data.error) || '未能创建字幕轨');
+                return;
+            }
+            callback(null, data.fileName || payload.seqName);
+        });
+    }
+
     function writeBack() {
         if (!currentSeqId) { setStatus('请先在结果区选择一个序列', 'err'); return; }
         if (subtitles.length === 0) { setStatus('当前序列没有字幕可回写', 'err'); return; }
@@ -1662,21 +1855,13 @@
         var hit = batchResults.filter(function (r) { return r.seqId === currentSeqId; });
         if (hit.length > 0) seqName = hit[0].name || '';
 
-        var payloadJson = JSON.stringify({ srt: srtContent, seqName: seqName });
-        var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
-        csInterface.evalScript(setScript, function () {
-            csInterface.evalScript('wsWriteBackStr("' + currentSeqId + '")', function (result) {
-                try {
-                    var data = JSON.parse(result);
-                    if (data.ok) {
-                        setStatus('已回写字幕轨（' + (data.fileName || '') + '）', 'ok');
-                    } else {
-                        setStatus(data.error || '回写失败', 'err');
-                    }
-                } catch (e) {
-                    setStatus('回写解析失败: ' + result, 'err');
-                }
-            });
+        writing = true;
+        updateControls();
+        setStatus('正在回写 · ' + seqName);
+        writeTrack(currentSeqId, { srt: srtContent, seqName: seqName }, function (error, fileName) {
+            writing = false;
+            updateControls();
+            setStatus(error || '已回写字幕轨（' + fileName + '）', error ? 'err' : 'ok');
         });
     }
 
@@ -2123,8 +2308,21 @@
     // ---------- 事件绑定 ----------
     el.refreshSeq.addEventListener('click', refreshSequences);
     el.toggleAll.addEventListener('click', toggleAll);
-    el.batch.addEventListener('click', runBatch);
-        if (el.btnDiag) el.btnDiag.addEventListener('click', runDiag);
+    el.current.addEventListener('click', function () {
+        manualSelection = false;
+        el.query.value = '';
+        refreshSequences();
+    });
+    el.seqList.addEventListener('change', function () {
+        manualSelection = true;
+        updateControls();
+    });
+    el.query.addEventListener('input', updateControls);
+    el.batch.addEventListener('click', startBatch);
+    if (el.btnDiag) el.btnDiag.addEventListener('click', runDiag);
+    dlEl('btnDlClose').addEventListener('click', function () {
+        if (!dlState.active) dlEl('dlBox').style.display = 'none';
+    });
     el.writeBack.addEventListener('click', writeBack);
     el.exportSrt.addEventListener('click', exportSrt);
     el.toCheck.addEventListener('click', function () {
@@ -2132,8 +2330,13 @@
         else setStatus('字幕校对板块未加载', 'err');
     });
     el.stop.addEventListener('click', function () {
+        if (!running || stopRequested) return;
         stopRequested = true;
-        setStatus('正在停止...', 'warn');
+        el.stop.disabled = true;
+        setStatus('正在停止，保留已完成的结果…', 'warn');
+        if (activeProcess) {
+            try { activeProcess.kill(); } catch (e) { setStatus('等待当前步骤结束后停止…', 'warn'); }
+        }
     });
 
     el.btnSeparate.addEventListener('click', separateVocals);
@@ -2141,22 +2344,57 @@
     if (el.btnSepClear) el.btnSepClear.addEventListener('click', clearSepResults);
     renderSepResults();
 
-    // 语言切换时联动模型框：中文→FunASR（固定，置灰）；英文/其他→whisper large-v3
+    function updateRangeHint() {
+        var hints = { inout: '在时间线上用 I 和 O 设置每个序列的识别范围。',
+            selection: '请先在每个序列中选中要识别的音频或视频片段。' };
+        el.rangeHint.textContent = hints[el.selRange.value] || '';
+        el.rangeHint.hidden = !el.rangeHint.textContent;
+    }
+    function updateTuning() {
+        el.tuning.textContent = (el.inpGap.value || '—') + ' 秒 · ' + (el.chkGpu.checked ? 'GPU 优先' : 'CPU');
+    }
+    function updateModelHint() {
+        var chineseEngine = useFunasrEngine();
+        el.advanced.hidden = chineseEngine;
+        var model = fwModelName();
+        el.modelHint.textContent = chineseEngine ? '中文专用，按语音停顿和标点自动断句。' :
+            (fwModelReady(model) ? '' : '首次使用需下载模型，' + fwModelSizeText(model) + '。');
+        el.modelHint.hidden = !el.modelHint.textContent;
+        updateTuning();
+    }
+    el.selRange.addEventListener('change', updateRangeHint);
+    el.inpGap.addEventListener('input', updateTuning);
+    el.chkGpu.addEventListener('change', updateTuning);
+    el.advanced.querySelectorAll('button[data-ws-gap]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            el.inpGap.value = button.dataset.wsGap;
+            updateTuning();
+        });
+    });
+
+    // 每种语言单独记住手动选择，FunASR 只处理中文。
+    var MODEL_KEY = 'vh_sub_model_v1_';
     function syncModelByLang() {
         var lang = el.selLang.value;
+        var chinese = el.selModel.querySelector('[value="funasr-zh"]');
+        chinese.hidden = chinese.disabled = lang !== 'zh';
         if (lang === 'zh') {
-            // 中文走 FunASR（paraformer）：中文识别质量明显好于 whisper；
-            // 切回英文/自动/日韩时再回默认 faster-whisper
             el.selModel.value = 'funasr-zh';
-            el.selModel.disabled = false;
-        } else if (lang === 'auto') {
-            el.selModel.value = 'fw-medium';
-            el.selModel.disabled = false;
         } else {
             el.selModel.value = 'fw-medium';
-            el.selModel.disabled = false;
         }
+        try {
+            var saved = localStorage.getItem(MODEL_KEY + lang);
+            Array.prototype.forEach.call(el.selModel.options, function (option) {
+                if (!option.disabled && option.value === saved) el.selModel.value = saved;
+            });
+        } catch (e) {}
+        updateModelHint();
     }
+    el.selModel.addEventListener('change', function () {
+        try { localStorage.setItem(MODEL_KEY + el.selLang.value, el.selModel.value); } catch (e) {}
+        updateModelHint();
+    });
     // 语言选择持久化：默认英文，改过之后记住上次的选择（关插件重开仍然生效）
     var LANG_KEY = 'vh_sub_lang_v1';
     var DEFAULT_LANG = 'en';
@@ -2177,10 +2415,10 @@
         syncModelByLang();
     });
     restoreLang();
+    updateRangeHint();
 
     // ---------- 英译中（剧情参考）：调共享翻译引擎 translate.js（MyMemory 免费接口）----------
     var transBusy = false;
-    var fwModelChecked = false;
 
     function translateToChinese() {
         runTranslate('zh');
@@ -2204,19 +2442,21 @@
 
         var targetBtn = mode === 'bilingual' ? el.bilingual : el.translate;
         var suffix = mode === 'bilingual' ? '双语' : '中文';
-        var label = mode === 'bilingual' ? '导入双语字幕' : '翻译成中文（剧情参考）';
+        var label = targetBtn.textContent;
+        var targetSeqId = currentSeqId;
+        var source = subtitles.map(function (s) { return { start: s.start, end: s.end, text: s.text }; });
 
         transBusy = true;
-        targetBtn.disabled = true;
+        updateControls();
         targetBtn.textContent = '翻译中 0/' + subtitles.length + '…';
 
-        var t = bridge.runTranslate(subtitles, mode, function (done, total) {
+        var t = bridge.runTranslate(source, mode, function (done, total) {
             targetBtn.textContent = '翻译中 ' + done + '/' + total + '…';
         }, function (err, res) {
             var cacheHitN = (res && res.cacheHit) || 0;
             if (err) {
                 transBusy = false;
-                targetBtn.disabled = false;
+                updateControls();
                 targetBtn.textContent = label;
                 setStatus('翻译失败: ' + err.message, 'err');
                 return;
@@ -2225,27 +2465,15 @@
             var failCount = res.failCount;
 
             var srtContent = toSRT(outSubs);
-            var payloadJson = JSON.stringify({ srt: srtContent, seqName: seqName, nameSuffix: suffix });
-            var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
-            setStatus('正在回写' + suffix + '轨...', '');
-            csInterface.evalScript(setScript, function () {
-                csInterface.evalScript('wsWriteBackStr("' + currentSeqId + '")', function (result) {
-                    try {
-                        var data = JSON.parse(result);
-                        if (data.ok) {
-                            var note = failCount > 0 ? '（' + failCount + ' 条失败保留英文）' : '';
-                            if (cacheHitN > 0) note += '（复用已有译文 ' + cacheHitN + ' 条）';
-                            setStatus('已翻译 ' + outSubs.length + ' 条并回写' + suffix + '轨（' + data.fileName + '）' + note, 'ok');
-                        } else {
-                            setStatus('翻译完成但回写失败: ' + (data.error || result), 'err');
-                        }
-                    } catch (e) {
-                        setStatus('回写解析失败: ' + result, 'err');
-                    }
-                    transBusy = false;
-                    targetBtn.disabled = false;
-                    targetBtn.textContent = label;
-                });
+            setStatus('正在回写' + suffix + '轨 · ' + seqName);
+            writeTrack(targetSeqId, { srt: srtContent, seqName: seqName, nameSuffix: suffix }, function (error, fileName) {
+                transBusy = false;
+                updateControls();
+                targetBtn.textContent = label;
+                if (error) { setStatus('翻译完成但回写失败，' + error, 'err'); return; }
+                var note = failCount > 0 ? '（' + failCount + ' 条失败保留英文）' : '';
+                if (cacheHitN > 0) note += '（复用已有译文 ' + cacheHitN + ' 条）';
+                setStatus('已翻译 ' + outSubs.length + ' 条并回写' + suffix + '轨（' + fileName + '）' + note, 'ok');
             });
         }, { seqName: seqName });
         // 记录当前任务（未来可扩展取消）
@@ -2256,7 +2484,6 @@
     el.bilingual.addEventListener('click', importBilingual);
 
     // 初始化
-    setStatus('就绪。点「刷新序列列表」加载序列，勾选后批量识别', '');
     // 自动刷新一次
     refreshSequences();
 

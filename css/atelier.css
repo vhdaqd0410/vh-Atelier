@@ -3512,12 +3512,10 @@ body { padding-top: 0; }
     background: #24272d;
     padding-top: 4px; padding-bottom: 4px;
 }
-.ws-subtabs[data-group="audio"] { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0,1fr)); }
 .ws-subtabs .tab { height: 26px; font-size: 11.5px; }
 .ws-subtabs .tab.active { background: #365984; color: #f3f7ff; font-weight: 600; }
 @media (min-width: 820px) {
     .ws-groups { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-    .ws-subtabs[data-group="audio"] { grid-template-columns: repeat(10, minmax(0,1fr)); }
 }
 @media (max-width: 465px) {
     .ws-group { gap: 3px; }
@@ -3525,14 +3523,9 @@ body { padding-top: 0; }
 }
 @media (max-width: 374px) {
     .ws-group svg { display: none; }
-    .ws-subtabs[data-group="audio"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .ws-subtabs [data-tab="breeze"] { grid-column: span 2; }
-    .ws-subtabs [data-tab="audiocpp"] { grid-column: span 2; }
 }
 @media (max-width: 294px) {
     .ws-groups { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .ws-subtabs[data-group="audio"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .ws-subtabs [data-tab="breeze"], .ws-subtabs [data-tab="audiocpp"] { grid-column: auto; }
 }
 /* 查找功能 */
 #atFinder:not([hidden]) {
