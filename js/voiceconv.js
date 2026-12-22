@@ -145,6 +145,15 @@
         catch (e) { return missing.concat('v2 配置'); }
         ['openai/whisper-small','facebook/hubert-large-ll60k','nvidia/bigvgan_v2_22khz_80band_256x'].forEach(function (id) {
             if (config.indexOf(id) === -1) return;
+            var local = path.join(appDir, 'local_models', id.replace('/', '__'));
+            if (id.indexOf('facebook/') === 0) {
+                var hub = path.join(extRoot, 'models', 'seed-v2', id.replace('/', '__'));
+                if ([hub,local].some(function (p) {
+                    return large(path.join(p,'pytorch_model.bin'),1261920069) &&
+                        large(path.join(p,'config.json'),10) && large(path.join(p,'preprocessor_config.json'),10);
+                })) return;
+            } else if (large(path.join(local,'config.json'),10) &&
+                       large(path.join(local,id.indexOf('openai/')===0?'tokenizer.json':'bigvgan_generator.pt'),1024)) return;
             var dir = path.join(appDir, 'cache', 'hub', 'models--' + id.replace('/', '--'));
             try {
                 var rev = fs.readFileSync(path.join(dir, 'refs', 'main'), 'utf8').trim();
@@ -186,7 +195,7 @@
         if (el.v1Box) el.v1Box.style.display = (eng === 'v1') ? '' : 'none';
         if (el.v2Box) el.v2Box.style.display = (eng === 'v2') ? '' : 'none';
         if (el.fetchV2) {
-            el.fetchV2.title=eng==='cpp'?'查看共用的 CosyVoice3 下载状态':'仅下载四个专用权重，需另备底层离线模型';
+            el.fetchV2.title=eng==='cpp'?'查看共用的 CosyVoice3 下载状态':'补齐专用权重和 HuBERT，复用本地 Whisper 和 BigVGAN';
             el.fetchV2.hidden = eng === 'v1' && !state.fetching;
             if(!state.fetching)el.fetchV2.textContent=eng==='cpp'?'共用模型':'⬇ v2 权重';
         }
@@ -230,6 +239,8 @@
         }
         if (!hit) {
             state.pkg = '';
+            state.refs = listRefs();
+            renderRefs();
             if(el.engine&&el.engine.value==='cpp'&&window.VHModels){engineStatus();return false;}
             setStatus('未找到「音色转换」便携包，点「⚙ 设置」指定目录', 'err');
             if (el.cfg) el.cfg.style.display = '';
@@ -247,8 +258,16 @@
         return true;
     }
 
+    function refLibrary() { return path.join(extRoot, 'collect', 'voice_refs'); }
+
     function listRefs() {
         var out = [];
+        try {
+            fs.readdirSync(refLibrary()).forEach(function (n) {
+                if (/\.wav$/i.test(n)) out.push(path.join(refLibrary(), n));
+            });
+        } catch (e) {}
+        if (!state.pkg) return out;
         try {
             var dir = path.join(state.app, 'refs');
             fs.readdirSync(dir).forEach(function (n) {
@@ -336,6 +355,46 @@
         });
     }
 
+    function saveTargetClip() {
+        var button = document.getElementById('vcvRefGrab'), name = document.getElementById('vcvRefName');
+        var label = name.value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0,42) || '时间轴';
+        button.disabled = true;
+        function fail(msg) { button.disabled = false; setStatus(msg, 'err'); }
+        csInterface.evalScript('vcGetSelectedClipStr()', function (raw) {
+            var data;
+            try { data = JSON.parse(raw); } catch (e) {}
+            var clip = data && data.clip;
+            if (!clip || !clip.mediaPath) return fail((data && data.error) || '请选中一段干净的人声');
+            var start = Number(clip.inPoint), length = Number(clip.outPoint) - start;
+            if (!(start >= 0 && length >= .5 && isFinite(length))) return fail('请选择至少半秒的音频，建议 5 至 20 秒');
+            try {
+                fs.mkdirSync(refLibrary(), { recursive: true });
+                var file = path.join(refLibrary(), label + '_' + Date.now() + '.wav');
+                var temp = file + '.part';
+                child_process.execFile(path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe'),
+                    ['-nostdin','-n','-v','error','-ss',String(start),'-i',clip.mediaPath,'-t',String(Math.min(30,length)),
+                     '-vn','-ac','1','-ar','44100','-c:a','pcm_s16le','-f','wav',temp],
+                    { timeout: 60000, windowsHide: true }, function (err) {
+                        try {
+                            if (err || fs.statSync(temp).size < 1000) throw Error('片段中没有可用的音频');
+                            fs.renameSync(temp, file);
+                        } catch (e) {
+                            try { fs.unlinkSync(temp); } catch (_) {}
+                            return fail('保存失败 · ' + e.message);
+                        }
+                        try { localStorage.setItem('vh_vc_ref_v1', file); } catch (e) {}
+                        state.refs = listRefs();
+                        renderRefs();
+                        el.refSel.value = file;
+                        state.refPath = file;
+                        button.disabled = false;
+                        name.value = '';
+                        setStatus('已保存并选中 ' + label + (length > 30 ? ' · 前 30 秒' : ''), 'ok');
+                    });
+            } catch (e) { fail(e.message); }
+        });
+    }
+
     function grabClip() {
         csInterface.evalScript('vcGetSelectedClipStr()', function (r) {
             var d = null;
@@ -413,9 +472,14 @@
     function fetchV2Weights() {
         if (!state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
         if (state.fetching) { setStatus('正在下载权重…', 'warn'); return; }
+        if (inspectV2(state.pkg).indexOf('hubert-large-ll60k') >= 0 && window.__vhOpenModels) {
+            setStatus('先在模型管理下载 HuBERT，如仍缺专用权重，请再点一次补齐', 'warn');
+            window.__vhOpenModels('hubert');
+            return;
+        }
         state.fetching = true;
         if (el.fetchV2) { el.fetchV2.disabled = true; el.fetchV2.textContent = '下载中…'; }
-        setStatus('开始下载 v2 权重（约 870MB，可断点续传）', '');
+        setStatus('检查并补齐 V2 专用权重（最多约 870 MB）', '');
         log('下载 v2 权重 → ' + path.join(state.pkg, 'app', 'local_models'));
         var args = [path.join(extRoot, 'py', 'vcv_fetch_v2.py'), '--pkg', state.pkg];
         var child = child_process.spawn(state.py, args, { windowsHide: true });
@@ -764,6 +828,8 @@
                 b.addEventListener('click', function () { setSrcMode(b.getAttribute('data-src')); });
             });
         }
+        var refGrab = document.getElementById('vcvRefGrab');
+        if (refGrab) refGrab.addEventListener('click', saveTargetClip);
         if (el.grabClip) el.grabClip.addEventListener('click', grabClip);
         if (el.pickFile) el.pickFile.addEventListener('click', pickSrcFile);
         if (el.fetchV2) el.fetchV2.addEventListener('click', function(){
@@ -803,7 +869,7 @@
             } catch (e) {}
         });
         if (el.refEdit) el.refEdit.addEventListener('click', function () {
-            if (state.refPath) child_process.spawn('explorer.exe', ['/select,' + state.refPath]);
+            if (state.refPath) child_process.spawn('explorer.exe', ['/select,"' + path.win32.normalize(state.refPath) + '"'], {windowsVerbatimArguments:true,stdio:'ignore'}).on('error',function(){setStatus('无法定位 · '+state.refPath,'err');});
         });
         if (el.refPlay) el.refPlay.addEventListener('click', function () {
             if (!state.refPath || !fs.existsSync(state.refPath)) return;
@@ -869,7 +935,7 @@
             else if(window.VHModels && (savedEng==='cpp'||!state.pkg))el.engine.value='cpp';
         } catch (e) {}
         syncEngineUI();
-        document.addEventListener('vh:model',function(e){if(e.detail==='cosy'&&el.engine.value==='cpp')engineStatus();});
+        document.addEventListener('vh:model',function(e){if((e.detail==='cosy'&&el.engine.value==='cpp')||(e.detail==='hubert'&&el.engine.value==='v2'))engineStatus();});
         if (el.insPos && el.insCustom) el.insCustom.style.display = 'none';
         setProg(0, '待命');
     }

@@ -31,6 +31,10 @@
 #dramaLocal .drama-stage{margin:10px 0;background:#10161d;border-radius:6px;overflow:hidden}
 #dramaEmpty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:150px;gap:8px;color:#9bb6cc;font-size:12px}
 #dramaEmpty svg{width:42px;color:#719dc3}
+#dramaWebBar{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0}
+#dramaWebBar button{flex:1 0 auto;padding:5px;font-size:11px}
+#bgmPreviewWrap #bgmIdentifyPanel{position:static;transform:none;width:auto;max-width:none;margin-top:6px;padding:8px}
+#dramaWebBar button[hidden]{display:none}
 #dramaVideo,#panel-bgm #bgmPlayerWrap:not(.bgm-mini) #bgmV{display:block;width:100%;height:clamp(180px,43vh,520px);max-height:55vh;object-fit:contain;background:#080b10}
 #dramaLocal .drama-range button{flex:1}
 .drama-line{margin:10px 0;justify-content:space-between;flex-wrap:wrap}

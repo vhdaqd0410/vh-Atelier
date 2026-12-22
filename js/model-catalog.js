@@ -1,5 +1,38 @@
 // 固定来源和文件摘要。更新模型时连同大小和校验值一起更新。
 window.VHModelCatalog = {
+  "hubert": {
+    "label": "HuBERT · 换音色 V2",
+    "files": [
+      {
+        "rel": "models/seed-v2/facebook__hubert-large-ll60k/pytorch_model.bin",
+        "size": 1261920069,
+        "sha": "45a299050945479a68cffe2ab7a63fd08931718ba18f05a42dbb86a5164178e0",
+        "urls": [
+          "https://modelscope.cn/models/facebook/hubert-large-ll60k/resolve/master/pytorch_model.bin",
+          "https://hf-mirror.com/facebook/hubert-large-ll60k/resolve/main/pytorch_model.bin"
+        ]
+      },
+      {
+        "rel": "models/seed-v2/facebook__hubert-large-ll60k/preprocessor_config.json",
+        "size": 212,
+        "sha": "a2254a5b58f72cd4de3632f8eee64f3f098b7c1402128d2f419e7d00ae13e335",
+        "urls": [
+          "https://modelscope.cn/models/facebook/hubert-large-ll60k/resolve/master/preprocessor_config.json",
+          "https://hf-mirror.com/facebook/hubert-large-ll60k/resolve/main/preprocessor_config.json"
+        ]
+      },
+      {
+        "rel": "models/seed-v2/facebook__hubert-large-ll60k/config.json",
+        "size": 1600,
+        "sha": "52e48f7f44bf7f1be327cc3e82368681acf0cc8c5538d757eae9e6685bfe2b16",
+        "urls": [
+          "https://modelscope.cn/models/facebook/hubert-large-ll60k/resolve/master/config.json",
+          "https://hf-mirror.com/facebook/hubert-large-ll60k/resolve/main/config.json"
+        ]
+      }
+    ],
+    "engine": "panel"
+  },
   "cosy": {
     "label": "CosyVoice3 · 克隆与换音色",
     "files": [

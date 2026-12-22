@@ -93,9 +93,21 @@
         }catch(e){messages[key]=job.paused?'已暂停，可续传':e.message;}
         finally{pending=null;update(key,messages[key]);}
     }
+    function revealModel(key,file){
+        var full=path.win32.normalize(file), folder=path.win32.dirname(full);
+        function report(text){messages[key]=text;paint();}
+        try{
+            var child=require('child_process').spawn('explorer.exe',['/select,"'+full+'"'],
+                {windowsVerbatimArguments:true,stdio:'ignore',detached:true});
+            report('正在定位 · '+full);
+            child.once('error',function(){report('定位失败，请复制目录 · '+folder);});
+            child.once('exit',function(){report('文件位置 · '+full);});
+            child.unref();
+        }catch(e){report('定位失败 · '+e.message+' · '+folder);}
+    }
     function mount(parent){
         parent.innerHTML='<b>模型管理中心</b><p data-model-summary></p><p>克隆和换音色共用一份模型。仅在点击下载后联网，可关闭设置继续下载。字幕还需要相应的识别运行环境。</p>';
-        ['cosy','dbs','m5','sfx','music','breeze','funasr','fwsmall','fwmedium','fwlarge-v3'].forEach(function(key){
+        ['cosy','hubert','dbs','m5','sfx','music','breeze','funasr','fwsmall','fwmedium','fwlarge-v3'].forEach(function(key){
             var row=document.createElement('div');row.className='pref-row';
             row.innerHTML='<span></span><small></small><button></button>';
             row.firstChild.textContent=catalog[key].label;
@@ -106,7 +118,7 @@
             btn.onclick=function(){
                 if(ready(key)){
                     var file=target(key,catalog[key].files[0]);
-                    require('child_process').execFile('explorer.exe',['/select,',file],{windowsHide:true},function(){});
+                    revealModel(key,file);
                 }else if(!pending)start(key);
                 else if(pending.key===key){
                     pending.paused=true;
@@ -129,7 +141,8 @@
             var partial=catalog[key].files.some(function(f){return bytes(target(key,f)+'.vh-part')>0;});
             btn.textContent=present?'已安装 ↗':busy?'暂停':partial?'继续':'下载';
             var state=document.querySelector('#vhSettings [data-progress="'+key+'"]');
-            state.textContent=present?'':messages[key]||'';state.hidden=!state.textContent;
+            state.style.cssText='overflow-wrap:anywhere;user-select:text;';
+            state.textContent=present&&messages[key]==='已安装'?'':messages[key]||'';state.hidden=!state.textContent;
         });
         if(summary)summary.textContent='已安装 '+count+' / '+Object.keys(catalog).length+' 组 · '+size(installed)+' · 点击已安装可定位文件';
     }

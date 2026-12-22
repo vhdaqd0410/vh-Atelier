@@ -2174,14 +2174,20 @@ function tlPluginRoot() {
     } catch (e) { return ''; }
 }
 
-// 生成（或复用）1080×1920 / 25fps 的序列预设，返回路径
+// 生成或复用目标格式的序列预设，NTSC 帧率使用精确分数。
+function tlExactRate(fps) {
+    return fps === 23.976 || fps === 29.97 || fps === 59.94 ? Math.round(fps) * 1000 / 1001 : fps;
+}
 function tlMakeVertPreset() {
     try {
         var root = tlPluginRoot();
         if (!root) return '';
         var outDir = new Folder(root + '/collect/seqpresets');
         if (!outDir.exists) outDir.create();
-        var outPath = outDir.fsName + '/vh-vert-1080x1920-25.sqpreset';
+        var fmt = tlSeqFmtPayload || {width:1080,height:1920,fps:25};
+        var w=Number(fmt.width), h=Number(fmt.height), fps=Number(fmt.fps);
+        if (!(w>=16 && w<=16384 && h>=16 && h<=16384 && fps>=1 && fps<=120)) return '';
+        var outPath = outDir.fsName + '/vh-format-' + w + 'x' + h + '-' + fps + '.sqpreset';
         var outFile = new File(outPath);
         if (outFile.exists && outFile.length > 1000) return outPath;   // 复用
 
@@ -2200,9 +2206,12 @@ function tlMakeVertPreset() {
         src.close();
 
         text = text.replace(/<VideoFrameSize>[^<]*<\/VideoFrameSize>/,
-                            '<VideoFrameSize>0,0,1080,1920</VideoFrameSize>');
+                            '<VideoFrameSize>0,0,'+w+','+h+'</VideoFrameSize>');
         text = text.replace(/<PreviewVideoFrameSize>[^<]*<\/PreviewVideoFrameSize>/,
-                            '<PreviewVideoFrameSize>0,0,1080,1920</PreviewVideoFrameSize>');
+                            '<PreviewVideoFrameSize>0,0,'+w+','+h+'</PreviewVideoFrameSize>');
+        if (!/<VideoFrameRate>\d+<\/VideoFrameRate>/.test(text)) return '';
+        text = text.replace(/<VideoFrameRate>\d+<\/VideoFrameRate>/,
+            '<VideoFrameRate>' + Math.round(254016000000 / tlExactRate(fps)) + '</VideoFrameRate>');
 
         var dst = new File(outPath);
         dst.encoding = 'UTF-8';
@@ -2249,7 +2258,7 @@ function tlRebuildToFormatStr() {
         logs.push('预设：' + preset);
 
         var stamp = String(new Date().getTime()).slice(-4);
-        var newName = String(src.name || 'Sequence') + '_25fps_' + stamp;
+        var newName = String(src.name || 'Sequence') + '_' + (tlSeqFmtPayload ? tlSeqFmtPayload.fps : 25) + 'fps_' + stamp;
 
         var seq = app.project.createNewSequence(newName, preset);
         if (!seq) return "ERR:createNewSequence 失败（预设可能不被接受）";
@@ -2320,7 +2329,7 @@ function tlSetSeqFormatStr() {
         var seq = app.project.activeSequence;
         if (!seq) return "ERR:没有活动序列";
         var p = tlSeqFmtPayload || { width: 1080, height: 1920, fps: 25 };
-        var W = Number(p.width) || 1080, H = Number(p.height) || 1920, FPS = Number(p.fps) || 25;
+        var W = Number(p.width) || 1080, H = Number(p.height) || 1920, FPS = tlExactRate(Number(p.fps) || 25);
         var beforeFmt = tlFmtOf(seq.getSettings());
         var attempts = [];
 
@@ -2335,7 +2344,7 @@ function tlSetSeqFormatStr() {
             var t = null;
             try { t = new Time(); t.seconds = 1 / FPS; } catch (e) {}
             if (!t) {
-                try { t = seq.getPlayerPosition(); t.setSecondsAsFraction(1, Math.round(FPS)); } catch (e2) {}
+                try { t = seq.getPlayerPosition(); t.setSecondsAsFraction(FPS % 1 ? 1001 : 1, Math.round(FPS * (FPS % 1 ? 1001 : 1))); } catch (e2) {}
             }
             return t;
         }

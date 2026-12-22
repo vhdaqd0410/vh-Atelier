@@ -31,7 +31,8 @@ const context={window:{__vhAcRoot:()=>temp,__vhAcBackend:()=>'cpu'},SystemPath:{
     vm.runInNewContext(read('js/model-catalog.js'),context);
     vm.runInNewContext(read('js/model-store.js'),context);
     const c=context.window.VHModelCatalog,m=context.window.VHModels;
-    assert(Object.keys(c).length===10);
+    assert(Object.keys(c).length===11);
+    assert(c.hubert.engine==='panel' && c.hubert.files.length===3 && m.path('hubert').endsWith('pytorch_model.bin'));
     for(const model of Object.values(c))for(const f of model.files){
         assert(/^[a-f0-9]{64}$/.test(f.sha)&&f.size>0&&!f.rel.includes('..')&&f.urls.every(u=>u.startsWith('https://')));
     }
@@ -53,5 +54,5 @@ const context={window:{__vhAcRoot:()=>temp,__vhAcBackend:()=>'cpu'},SystemPath:{
     assert.strictEqual(fs.readFileSync(dst,'utf8'),'custom');
     fs.unlinkSync(dst);f.sha='0'.repeat(64);await m.start('cosy');
     assert(!fs.existsSync(dst)&&!fs.existsSync(dst+'.vh-part'));
-    console.log('[OK] 10 组模型，续传、并发保护、错误校验、保留已有文件、四种共用推理命令');
+    console.log('[OK] 11 组模型，续传、并发保护、错误校验、保留已有文件、四种共用推理命令');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(temp,{recursive:true,force:true}));

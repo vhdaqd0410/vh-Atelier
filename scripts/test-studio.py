@@ -90,6 +90,13 @@ stage.onload=async()=>{
     go('audiocpp');push('读取时间轴选中');m.jobs.shift().cb(null);
     check($(active).textContent.includes('12.75'),'使用宿主返回的 seqStart');
     push('开始分离');m.jobs.shift().cb(null,'','');
+    const grips=all(active+' [data-stem]');
+    check(grips.length===3,'每一轨均有独立拖放手柄');
+    grips.forEach(g=>{
+        const data=new win.DataTransfer();
+        g.dispatchEvent(new win.DragEvent('dragstart',{bubbles:true,dataTransfer:data}));
+        check(data.getData('com.adobe.cep.dnd.file.0').endsWith('/'+g.dataset.stem+'.wav'),'拖放单轨 '+g.dataset.stem);
+    });
     m.count=2;push('三轨铺回');
     check(!m.inserts.length && $(active).textContent.includes('添加目标音轨'),'缺轨不写');
     m.count=3;push('三轨铺回');push('三轨铺回');

@@ -22,7 +22,7 @@ for _s in (sys.stdout, sys.stderr):
 
 FILES = [
     ("Plachta/Seed-VC", "v2/cfm_small.pth", 353349694),
-    ("Plachta/Seed-VC", "v2/ar_base.pth", None),
+    ("Plachta/Seed-VC", "v2/ar_base.pth", 358846893),
     ("Plachta/ASTRAL-quantization", "bsq32/bsq32_light.pth", 78156693),
     ("Plachta/ASTRAL-quantization", "bsq2048/bsq2048_light.pth", 78181599),
 ]

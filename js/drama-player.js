@@ -80,7 +80,7 @@
         window.__vhDramaRip(file.path,start,end);
     };
     document.addEventListener('vh:panelchange',function(e){
-        if(e.detail!=='bgm'){local.pause();if(!$('bgmPlayerWrap').classList.contains('bgm-mini'))online.pause();}
+        if(e.detail!=='bgm'){if($('bgmPreviewWrap').style.display!=='none')$('btnBgmPreviewClose').click();local.pause();if(!$('bgmPlayerWrap').classList.contains('bgm-mini'))online.pause();}
     });
     window.addEventListener('unload',function(){if(url)URL.revokeObjectURL(url);});
     window.__vhDramaView=function(view,count){

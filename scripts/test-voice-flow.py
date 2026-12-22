@@ -37,7 +37,8 @@ const modules = {
                             {name:'示例本地',wav:'sample.wav',ref_text:'你好'}]) :
             p.endsWith('.srt') ? '1\n00:00:00,000 --> 00:00:01,000\n测试自动识别\n' : '[]',
         statSync: () => ({size:48000}),
-        readdirSync: () => ['test.wav','test.breeze'],
+        readdirSync: p => p.endsWith('voice_refs')?(window.savedVoice?[window.savedVoice]:[]):['test.wav','test.breeze'],
+        renameSync: (src,dest) => {window.savedVoice=dest.split('/').pop();},
         copyFileSync: (...args) => copies.push(args),
         writeFileSync(p, text) {
             if (p.endsWith('clone_cfg.json')) window.config=JSON.parse(text);
@@ -49,6 +50,7 @@ const modules = {
           dirname:p=>p.slice(0,p.lastIndexOf('/'))},
     child_process:{
         execFile(bin,args,opts,cb){
+            if(args.at(-1).endsWith('.wav.part'))window.grabArgs=args;
             if (bin.includes('whisper-cli')) queue.push(cb);
             else if (bin==='taskkill') window.killed=args.slice();
             else if (args[0].endsWith('cosyvoice_cli.py')) window.cloneDone=cb;
@@ -139,6 +141,9 @@ stage.onload=async()=>{
         check(!visible('#vcvGrabClip') && visible('#vcvPickFile'),'切换文件源');
         click('#vcvSrcRow [data-src=clip]');
         click('#vcvGrabClip');
+        edit('#vcvRefName','女主/音色');click('#vcvRefGrab');
+        check(w.savedVoice.startsWith('女主_音色_')&&$('#vcvRefSel').value.endsWith(w.savedVoice),'保存并自动选中目标音色');
+        check(w.grabArgs.includes('1')&&w.grabArgs[w.grabArgs.indexOf('-t')+1]==='3','按选中片段的入出点提取目标');
         click('#vcvAdvanced summary');
         edit('#vcvEngine','v2','change');
         check(visible('#vcvV2Box') && visible('#vcvFetchV2') && !visible('#vcvV1Box'),'高级参数与引擎联动');

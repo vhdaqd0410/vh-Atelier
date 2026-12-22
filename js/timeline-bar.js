@@ -49,10 +49,44 @@
         });
     }
 
-    // 一键把当前序列改成 1080×1920 / 25fps（点两次确认，改完回读校验）
+    var defaultsKey = 'vh.timeline.defaults.v1';
+    var factory = {episodes:'1-5', autoOpen:true, width:1080, height:1920, fps:25};
+    var rates = [23.976,24,25,29.97,30,50,59.94,60];
+    function validateDefaults(d) {
+        if (![d.width,d.height].every(function(n){return Number.isInteger(n)&&n>=16&&n<=16384&&n%2===0;}))
+            throw Error('宽和高需要是 16 到 16384 的偶数');
+        if (rates.indexOf(d.fps)<0) throw Error('请选择帧率');
+        var eps = parseEpInput(d.episodes);
+        if (!eps.length || eps.length>60) throw Error('请填有效集数，最多 60 集，如 1-3,5');
+        return d;
+    }
+    function defaults() {
+        try {return validateDefaults(JSON.parse(localStorage.getItem(defaultsKey)));} catch(e){return factory;}
+    }
+    function caption(d) { return d.width+'×'+d.height+'·'+d.fps; }
+    function updateTitles(){
+        var d=defaults(), fmt=document.getElementById('tlSeqFmt'), ep=document.getElementById('tlSaveEp');
+        if(fmt){
+            fmt.textContent=caption(d);
+            fmt.title='改为 '+caption(d)+' fps，点两次确认。右键修改默认值';
+        }
+        if(ep)ep.title='默认 '+d.episodes+' 集'+(d.autoOpen?'，创建后自动打开':'，仅创建')+'。右键修改默认值';
+    }
+    function saveDefaults(value) {
+        localStorage.setItem(defaultsKey,JSON.stringify(validateDefaults(value)));
+        updateTitles();
+    }
+    function editDefaults(ev) {
+        ev.preventDefault();
+        if(window.__vhToolbarSettings)window.__vhToolbarSettings(ev.currentTarget.id==='tlSeqFmt'?'width':'episodes');
+    }
+
+    // 点击两次确认，改完回读校验。
     function applySeqFormat() {
         toast('正在修改序列格式…');
-        call('tlSeqFmtPayload = {width:1080,height:1920,fps:25}; tlSetSeqFormatStr()', function (r) {
+        var dflt=defaults();
+        var payload='tlSeqFmtPayload = '+JSON.stringify({width:dflt.width,height:dflt.height,fps:dflt.fps})+'; ';
+        call(payload+'tlSetSeqFormatStr()', function (r) {
             if (!r || r.indexOf('OK:') !== 0) {
                 var m = String(r || '').replace(/^ERR:/, '') || '未知错误';
                 toast('✗ 改格式失败：' + m, true);
@@ -78,7 +112,7 @@
             } else {
                 // 直接改被 PR 拒绝 → 走备用方案：新建目标格式序列 + 把当前序列嵌进去
                 toast('PR 拒绝直接改格式，正在用备用方案（新建序列并嵌套，原序列不动）…');
-                call('tlRebuildToFormatStr()', function (r2) {
+                call(payload+'tlRebuildToFormatStr()', function (r2) {
                     if (!r2 || r2.indexOf('OK:') !== 0) {
                         var m2 = String(r2 || '').replace(/^ERR:/, '') || '未知错误';
                         toast('✗ 备用方案也失败：' + m2, true);
@@ -89,8 +123,8 @@
                     try { d2 = JSON.parse(r2.slice(3)); } catch (e6) { d2 = null; }
                     if (!d2) { toast('备用方案返回无法解析', true); return; }
                     var f2 = d2.fmt || {};
-                    var ok2 = Number(f2.width) === 1080 && Number(f2.height) === 1920 &&
-                              Math.abs(Number(f2.fps) - 25) < 0.02;
+                    var ok2 = Number(f2.width) === dflt.width && Number(f2.height) === dflt.height &&
+                              Math.abs(Number(f2.fps) - dflt.fps) < 0.02;
                     var l2 = '已新建「' + d2.name + '」' + (f2.width || '?') + '×' + (f2.height || '?') + ' ' + (f2.fps || '?') + 'fps';
                     if (ok2) {
                         toast('✓ ' + l2 + '，原序列已作为嵌套放入；原序列本身没改动');
@@ -326,7 +360,7 @@
     function parseEpInput(str) {
         var s = String(str || '').replace(/[，、；;]/g, ',')
             .replace(/[－—–]/g, '-').replace(/\s+/g, '');
-        if (!s) return [];
+        if (!/^\d{1,6}(-\d{1,6})?(,\d{1,6}(-\d{1,6})?)*$/.test(s) || s.split(/[,-]/).some(function(n){return !Number(n);})) return [];
         var out = [], seen = {};
         var parts = s.split(',');
         for (var i = 0; i < parts.length; i++) {
@@ -350,9 +384,10 @@
     }
 
     function saveEpisodeProjects() {
+        var opts = defaults();
         var raw = window.prompt(
-            '要生成的集数（默认 1-5）\n\n写法示例：\n  1-5      第1到5集\n  1,3,5    指定几集\n  1-3,7    混合',
-            '1-5'
+            '要生成的集数（右键工具栏按钮可改默认值）\n\n写法示例：\n  1-5      第1到5集\n  1,3,5    指定几集\n  1-3,7    混合',
+            opts.episodes
         );
         if (raw === null) return;           // 用户取消
         var eps = parseEpInput(raw);
@@ -396,7 +431,7 @@
             } catch (e) {}
 
             // 依次打开刚创建的工程，并切到对应序列
-            openSequentially(fresh, 0);
+            if (opts.autoOpen) openSequentially(fresh, 0);
         });
     }
 
@@ -460,7 +495,7 @@
                 clearTimeout(timer);
                 timer = null;
                 control.classList.remove('tl-armed');
-                control.textContent = label;
+                control.textContent = id==='tlSeqFmt'?caption(defaults()):label;
             }
             var control = btn(id, label, title + '（点击两次确认）', function () {
                 if (timer) {
@@ -500,7 +535,7 @@
         // 另存分集工程：复制当前工程为多份（按集号命名）并逐个打开
         btn('tlSaveEp', '另存分集工程', '按指定集数复制当前工程，命名 <项目ID>-第N集，并自动打开', saveEpisodeProjects);
 
-        // 序列格式：一键 1080×1920 / 25fps（两次确认，避免误点把工程序列改了）
+        // 序列格式支持自定义，保留二次确认。
         confirmButton('tlSeqFmt', '1080×1920·25', '把当前序列改成 1080×1920 / 25fps',
             '确认改格式', applySeqFormat);
 
@@ -537,6 +572,10 @@
 
 
         host.appendChild(bar);
+        ['tlSeqFmt','tlSaveEp'].forEach(function(id){
+            document.getElementById(id).addEventListener('contextmenu',editDefaults);
+        });
+        updateTitles();
 
         // 收起按钮区时，序列信息和手动刷新仍保留。
         var st = document.getElementById('tlStatusText');
@@ -570,5 +609,5 @@
         build();
     }
 
-    window.__vhTimelineBar = { refresh: refresh, loadWorkspaces: loadWorkspaces };
+    window.__vhTimelineBar = { refresh: refresh, loadWorkspaces: loadWorkspaces, defaults:defaults, saveDefaults:saveDefaults, validate:validateDefaults, factory:factory, rates:rates };
 })();

@@ -177,6 +177,8 @@ stage.onload=()=>{
         change('#selLang','zh'); change('#selModel','funasr-zh');
         change('#selRange','selection'); click('#btnBatch'); step();
         m.jobs[0].report('PROGRESS 1/1');
+        check($('#wsPercent').textContent==='25%' && $('#wsPhase').textContent==='语音识别' &&
+              $('#wsProgressFill').parentElement.getAttribute('aria-valuenow')==='25','总体进度、无障碍读数与阶段一致');
         check($('#wsProgressFill').style.width==='25%','开始第一条中文识别时未误报完成');
         step();
         check(w.__subtitleBridge.getCurrent().seqId==='sequence1','中文批次返回');

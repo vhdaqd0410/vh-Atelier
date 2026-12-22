@@ -680,7 +680,11 @@
             var box = el('div', 'border:1px solid #2a2a2a;border-radius:6px;padding:6px 8px;margin-top:6px;background:#111;');
             var head = row('');
             head.appendChild(el('span', 'font-size:11.5px;color:' + (meta.color || '#c8cdd6') + ';font-weight:600;width:34px;', meta.label));
-            head.appendChild(el('span', 'font-size:10px;color:#7a7a7a;flex:1;', path.basename(f)));
+            var grip = el('span', 'flex:1;cursor:grab;user-select:none;color:#add9f6;font-size:11px;padding:5px 3px;', '⠿ 拖到时间轴');
+            grip.title = path.basename(f) + ' · 拖动' + meta.label + '到任意音轨';
+            grip.dataset.stem = k;
+            makeDraggable(grip, f);
+            head.appendChild(grip);
             var pb = btn('试听', 'padding:2px 8px;font-size:10.5px;', function () { playFile(f); });
             head.appendChild(pb);
             var ib = btn('插入 A' + (meta.track + 1), 'padding:2px 8px;font-size:10.5px;', function () {
@@ -691,7 +695,8 @@
             var w = el('div', 'margin-top:4px;');
             box.appendChild(w);
             mountWave(w, f, 44);
-            makeDraggable(box, f);
+            makeDraggable(w, f);
+            w.style.cursor = 'grab';
             state.stemsBox.appendChild(box);
         });
         var all = row('margin-top:8px;');
@@ -771,6 +776,62 @@
         });
     }
 
+    // 每个任务只保留自己启动的进程。等待进程退出后再允许下一次生成。
+    var generationJobs = {};
+    function stopGeneration(kind) {
+        var job = generationJobs[kind];
+        if (!job || job.stopping) return;
+        job.stopping = true;
+        state[kind + 'Stop'].disabled = true;
+        job.report('正在停止…');
+        clearInterval(job.tick);
+        var child = job.child;
+        if (!child || !child.pid || child.exitCode != null || child.signalCode) return;
+        function failed() {
+            if (generationJobs[kind] !== job || child.exitCode != null || child.signalCode) return;
+            job.report('进程尚未退出，请再次停止', 'err');
+            job.stopping = false;
+            job.cancelled = true;
+            state[kind + 'Stop'].disabled = false;
+        }
+        try {
+            if (process.platform === 'win32') {
+                var killer = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+                cp.execFile(killer, ['/PID', String(child.pid), '/T', '/F'], {windowsHide:true,timeout:10000},
+                    function (err) { if (err) failed(); });
+            } else if (!child.kill('SIGKILL')) failed();
+        } catch (e) { failed(); }
+    }
+    function generationStopButton(kind, label) {
+        var b = btn('停止', 'color:#ffbfac;border-color:#875449;', function () { stopGeneration(kind); });
+        b.title = '停止当前' + label + '任务和它的子进程';
+        b.disabled = true;
+        state[kind + 'Stop'] = b;
+        return b;
+    }
+    function generateAudio(kind, cli, args, timeout, tick, report, done) {
+        var job = generationJobs[kind] = {tick:tick,report:report};
+        state[kind + 'Stop'].disabled = false;
+        function complete(err, stdout, stderr) {
+            if (generationJobs[kind] !== job) return;
+            clearTimeout(job.timer);
+            clearInterval(tick);
+            delete generationJobs[kind];
+            state[kind + 'Stop'].disabled = true;
+            state[kind + 'Running'] = false;
+            state[kind + 'Btn'].disabled = false;
+            if (job.stopping || job.cancelled) {
+                report(job.timeout ? '任务超时，已停止' : '已停止');
+                return;
+            }
+            done(err, stdout, stderr);
+        }
+        job.timer = setTimeout(function () { job.timeout = true; stopGeneration(kind); }, timeout);
+        try {
+            job.child = cp.execFile(cli, args, {windowsHide:true,maxBuffer:16 << 20}, complete);
+        } catch (e) { complete(e); }
+    }
+
     function runSfx() {
         if (state.sfxRunning) return;
         var prompt = ((state.sfxPrompt && state.sfxPrompt.value) || '').trim();
@@ -789,7 +850,7 @@
             var outDir = path.join(extRoot, 'collect', 'audiocpp', 'sfx');
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-            var out = path.join(outDir, 'sfx_' + stamp + '.wav');
+            var out = path.join(outDir, 'sfx_' + stamp + '_' + Date.now() + '.wav');
             var args = ['--task', 'gen', '--family', 'stable_audio', '--model', model, '--backend', backend(),
                 '--threads', '8', '--text', prompt, '--duration-seconds', String(dur),
                 '--num-inference-steps', String(steps), '--out', out];
@@ -800,10 +861,7 @@
                 setSfxStatus('生成中… 已用 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒');
             }, 300);
             setSfxStatus('生成中…');
-            cp.execFile(cli, args, { timeout: 1800000, maxBuffer: 16 << 20 }, function (e2, stdout, stderr) {
-                clearInterval(tick);
-                state.sfxRunning = false;
-                if (state.sfxBtn) state.sfxBtn.disabled = false;
+            generateAudio('sfx', cli, args, 1800000, tick, setSfxStatus, function (e2, stdout, stderr) {
                 if (e2 || !fs.existsSync(out)) {
                     var tail = String(stderr || stdout || '').slice(-200);
                     setSfxStatus('生成失败：' + ((e2 && e2.message) || tail || '无输出'), 'err');
@@ -935,6 +993,7 @@
         var r2 = row('margin-top:8px;');
         state.sfxBtn = btn('▶ 生成音效', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 14px;font-size:12px;', runSfx);
         r2.appendChild(state.sfxBtn);
+        r2.appendChild(generationStopButton('sfx', '生成音效'));
         state.sfxStatus = el('span', 'font-size:11px;color:#c8cdd6;flex:1;', '待命');
         r2.appendChild(state.sfxStatus);
         c.appendChild(r2);
@@ -999,7 +1058,7 @@
             var outDir = path.join(extRoot, 'collect', 'audiocpp', 'music');
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-            var out = path.join(outDir, 'music_' + stamp + '.wav');
+            var out = path.join(outDir, 'music_' + stamp + '_' + Date.now() + '.wav');
             var args = ['--task', 'gen', '--family', 'ace_step', '--model', model, '--backend', backend(),
                 '--threads', '8', '--text', prompt, '--duration-seconds', String(dur),
                 '--num-inference-steps', '8', '--out', out];
@@ -1012,10 +1071,7 @@
                 setMusicStatus('生成中… 已用 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒');
             }, 400);
             setMusicStatus('生成中（先加载模型，首次较慢）…');
-            cp.execFile(cli, args, { timeout: 3600000, maxBuffer: 16 << 20 }, function (e2, stdout, stderr) {
-                clearInterval(tick);
-                state.musicRunning = false;
-                if (state.musicBtn) state.musicBtn.disabled = false;
+            generateAudio('music', cli, args, 3600000, tick, setMusicStatus, function (e2, stdout, stderr) {
                 if (e2 || !fs.existsSync(out)) {
                     var tail = String(stderr || stdout || '').slice(-200);
                     setMusicStatus('生成失败：' + ((e2 && e2.message) || tail || '无输出'), 'err');
@@ -1094,6 +1150,7 @@
         var r2 = row('margin-top:8px;');
         state.musicBtn = btn('▶ 生成音乐', 'background:#1e3a2a;border-color:#2a5a3a;color:#7fd68b;padding:6px 14px;font-size:12px;', runMusic);
         r2.appendChild(state.musicBtn);
+        r2.appendChild(generationStopButton('music', '生成音乐'));
         state.musicStatus = el('span', 'font-size:11px;color:#c8cdd6;flex:1;', '待命');
         r2.appendChild(state.musicStatus);
         c.appendChild(r2);
@@ -1429,6 +1486,7 @@
 
         // 生成
         var c2 = card('多模型生成（TTS / 克隆）');
+        c2.appendChild(hint('同一句旁白，换不同模型试听。每次选一个已安装模型，用文字生成台词。选克隆模型时再提供参考人声。保留原表演和节奏请用「换音色」。'));
         var mr = row('');
         state.modelSel = document.createElement('select');
         state.modelSel.style.cssText = 'flex:1;font-size:11px;padding:4px;background:#0f0f0f;border:1px solid #333;color:#ccc;border-radius:4px;';

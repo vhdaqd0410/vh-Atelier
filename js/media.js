@@ -165,8 +165,6 @@
     saveCur(p);
     renderRootSel();
     el.rootSel.value = p;
-    renderNav();
-    showDirDetail(p);
   }
 
   // 递归清空目录树的子节点缓存（保留展开状态），刷新时用
@@ -206,7 +204,7 @@
       }
       if (el.flist) el.flist.innerHTML = '';
     }
-    else if (currentRoot) { browseDir = currentRoot; renderNav(); showDirDetail(browseDir); }
+    else if (currentRoot) { browseDir = currentRoot; renderNav(); }
   });
 
   // ===== 目录 =====
@@ -242,14 +240,32 @@
         .sort(natCmp);
     } catch (e) { return []; }
   }
-  function listFiles(p) {
-    try {
-      return fs.readdirSync(p, { withFileTypes: true })
-        .filter(function (e) { return e.isFile(); })
-        .map(function (e) { return e.name; })
-        .filter(function (n) { return MEDIA_EXT.test(n) || DOC_EXT.test(n); })
-        .sort(natCmp);
-    } catch (e) { return []; }
+  // 一次异步遍历得到两份列表，网络盘读取期间仍可切目录。
+  function readMediaDir(p) {
+    return new Promise(function (resolve) {
+      fs.readdir(p, {withFileTypes:true}, function (err, entries) {
+        var dirs=[], files=[];
+        (entries||[]).forEach(function(e){
+          if(e.isDirectory() && e.name.charAt(0)!=='.') dirs.push(e.name);
+          else if(e.isFile() && (MEDIA_EXT.test(e.name)||DOC_EXT.test(e.name))) files.push(e.name);
+        });
+        resolve({dirs:dirs.sort(natCmp), files:files.sort(natCmp), error:err});
+      });
+    });
+  }
+  function renderRows(items, seq, rowForItem) {
+    var index=0;
+    function batch(){
+      if(seq!==searchSeq)return;
+      var frag=document.createDocumentFragment(), stop=Math.min(items.length,index+80);
+      for(;index<stop;index++){
+        var itemRow=rowForItem(items[index]);
+        if(itemRow)frag.appendChild(itemRow);
+      }
+      el.flist.appendChild(frag);
+      if(index<items.length)requestAnimationFrame(batch);
+    }
+    batch();
   }
   function dirName(p) {
     var b = path.basename(p);
@@ -259,7 +275,7 @@
   function renderNav() {
     var dir = browseDir;
     el.tree.innerHTML = '';
-    if (dir === 'COMPUTER') { renderComputerNav(); return; }
+    if (dir === 'COMPUTER') { renderComputerNav(); renderFilePanel(dir); return; }
     if (dir) { try { localStorage.setItem('mdCurDir', dir); } catch (e) {} }
     // 面包屑
     var crumb = document.createElement('div');
@@ -269,7 +285,7 @@
       sp.className = 'md-crumb-item' + (isLast ? ' cur' : '');
       sp.textContent = label;
       sp.title = full;
-      if (!isLast) sp.addEventListener('click', function () { browseDir = full; renderNav(); showDirDetail(full); });
+      if (!isLast) sp.addEventListener('click', function () { browseDir = full; renderNav(); });
       crumb.appendChild(sp);
       if (!isLast) { var sep = document.createElement('span'); sep.textContent = ' › '; crumb.appendChild(sep); }
     }
@@ -350,7 +366,7 @@
   function subCount(node) {
     if (node.children) return node.children.length;
     if (node.abs === 'COMPUTER') return listDrives().length;
-    try { return listDirs(node.abs).length; } catch (e) { return 0; }
+    return 1;  // 未展开时先显示箭头，避免为每个子目录同步读盘。
   }
   // 把 target 路径的祖先链全部展开（用于恢复上次位置 / 搜索定位 / 面包屑跳转）
   // 关键：chain 是从根往下排的「逐级路径」，但不一定包含根本身，
@@ -403,6 +419,7 @@
     wrap.className = 'md-subwrap md-tree-body';
     if (!treeModel) { el.tree.appendChild(wrap); return; }
     (function walk(node) {
+      if (expandedSet[node.abs]) ensureChildren(node);
       wrap.appendChild(makeDirRow(node));
       if (expandedSet[node.abs]) {
         ensureChildren(node).forEach(walk);
@@ -437,7 +454,7 @@
         return;
       }
       // 行身：选中该目录，并自动展开下一层（与音乐库一致）
-      curDirPath = abs;
+      browseDir = curDirPath = abs;
       if (absentExpandedFallback(abs, node)) expandedSet[abs] = true;
       try { localStorage.setItem('mdCurDir', abs); } catch (e) {}
       renderTree();
@@ -492,6 +509,7 @@
       row.style.paddingLeft = (6 + node.depth * 12) + 'px';
       row.dataset.drive = isDrive ? abs : '';
       row.dataset.path = abs;
+      if (expandedSet[abs]) ensureChildren(node);
       var kids = subCount(node);
       var caret = document.createElement('span');
       caret.className = 'caret';
@@ -514,7 +532,7 @@
           return;
         }
         // 行身：选中 + 展开下一层 + 更新右侧
-        curDirPath = abs;
+        browseDir = curDirPath = abs;
         expandedSet[abs] = true;
         try { localStorage.setItem('mdCurDir', abs); } catch (e) {}
         renderComputerNav();
@@ -611,7 +629,9 @@
   function showDirDetail(dir) {
     renderFilePanel(dir);
   }
-  function renderFilePanel(dir) {
+  async function renderFilePanel(dir) {
+    var seq=++searchSeq;
+    if(searchTimer){clearTimeout(searchTimer);searchTimer=null;}
     // 自愈：若 mdFHead/mdFList 曾被误抹掉（旧版 bug），重新取引用并重建结构
     if (!el.fhead || !el.fhead.parentNode) el.fhead = document.getElementById('mdFHead');
     if (!el.flist || !el.flist.parentNode) el.flist = document.getElementById('mdFList');
@@ -632,10 +652,12 @@
       el.fhead.appendChild(hint0);
       return;
     }
-    var files = [];
-    var subs = [];
-    try { files = listFiles(dir); } catch (e) {}
-    try { subs = listDirs(dir); } catch (e) {}
+    el.fhead.textContent='正在读取目录…';
+    var contents=await readMediaDir(dir);
+    if(seq!==searchSeq)return;
+    if(contents.error){el.fhead.textContent='无法读取目录，请检查磁盘和权限';return;}
+    el.fhead.textContent='';
+    var files=contents.files, subs=contents.dirs;
     // 头部：目录名 + 统计 + 导入整个目录
     var ttl = document.createElement('div');
     ttl.className = 'md-fcap';
@@ -664,10 +686,8 @@
       el.flist.appendChild(empty);
       return;
     }
-    files.forEach(function (fn) {
-      var full = path.join(dir, fn);
-      var leaf = makeFileLeaf(full, fn, dir);
-      if (leaf) el.flist.appendChild(leaf);
+    renderRows(files,seq,function (fn) {
+      return makeFileLeaf(path.join(dir,fn), fn, dir);
     });
   }
   // 文件行：构建一个可拖拽/可点的文件项（用于右侧文件列表 el.flist）
@@ -695,7 +715,7 @@
       }
       Object.keys(selFiles).forEach(function (k) { delete selFiles[k]; });
       selFiles[full] = true;
-      var all = (el.flist || el.tree).querySelectorAll('.md-file');
+      var all = (el.flist || el.tree).querySelectorAll('.md-file.sel');
       all.forEach(function (r) { r.classList.remove('sel'); });
       row.classList.add('sel');
       updateSelCount();
@@ -825,7 +845,7 @@
     'appdata': 1, 'application data': 1, 'local settings': 1, 'temp': 1
   };
 
-  function collectEntries(root, q, deep, limit) {
+  async function collectEntries(root, q, deep, limit, seq) {
     limit = limit || 800;
     var out = [];
     var stack = [{ dir: root, rel: '', depth: 0 }];
@@ -841,10 +861,10 @@
       var cur = stack.shift();
       dirsScanned++;
 
-      var subs = [];
-      var files = [];
-      try { subs = listDirs(cur.dir); } catch (e) {}
-      try { files = listFiles(cur.dir); } catch (e) {}
+      var contents=await readMediaDir(cur.dir);
+      if(seq!==searchSeq)return null;
+      var subs=contents.dirs, files=contents.files;
+      if(contents.error)truncated=true;
 
       // 文件夹：自身名字参与匹配
       for (var i = 0; i < subs.length; i++) {
@@ -890,13 +910,14 @@
       if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
       return a.name.localeCompare(b.name, 'zh');
     });
+    if(out.length>limit){out.length=limit;truncated=true;}
     out.__truncated = truncated;
     out.__scanned = dirsScanned;
     return out;
   }
 
   // 渲染搜索结果到右侧列表
-  function renderSearchResults() {
+  async function renderSearchResults() {
     if (!el.fhead || !el.flist) return;
     el.fhead.innerHTML = '';
     el.flist.innerHTML = '';
@@ -915,9 +936,10 @@
     }
 
     var seq = ++searchSeq;
-    var entries = collectEntries(base, q, searchDeep, 800);
+    var entries = await collectEntries(base, q, searchDeep, 800, seq);
     if (seq !== searchSeq) return;   // 有更新的搜索，丢弃本次
 
+    el.fhead.textContent='';
     // 头部统计
     var ttl = document.createElement('div');
     ttl.className = 'md-fcap';
@@ -946,7 +968,7 @@
       return;
     }
 
-    entries.forEach(function (e) {
+    renderRows(entries,seq,function (e) {
       var row;
       if (e.kind === 'dir') {
         row = document.createElement('div');
@@ -977,7 +999,7 @@
           }
         }
       }
-      if (row) el.flist.appendChild(row);
+      return row;
     });
   }
 
@@ -1087,6 +1109,7 @@
   }
 
   function setSearchQuery(v) {
+    searchSeq++;
     searchQuery = v || '';
     var clr = document.getElementById('mdSearchClear');
     if (clr) clr.style.display = searchQuery ? '' : 'none';

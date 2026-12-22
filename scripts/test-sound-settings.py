@@ -16,6 +16,7 @@ window.CSInterface=function(){
  this.addEventListener=(key,f)=>events[key]=f;
  this.dispatchEvent=ev=>sent.push(ev.type);
 };
+window.CSInterface.prototype.evalScript=(s,cb)=>{window.command=s;if(cb)cb('ERR:mock')};
 window.__vhAudioOut={getCustom:()=>'/old'};
 window.require=name=>({
  fs:{existsSync:k=>!!files[k]||k==='/new',statSync:()=>({isDirectory:()=>true}),
@@ -27,7 +28,7 @@ localStorage.sfxDir='/sound'; localStorage.mllibDir='/music';
 localStorage.vh_media_roots='["/first"]';localStorage.vh_script_recent='keep';
 </script>
 <script src="audio-actions.js"></script><script src="main.js"></script><script src="workbench.js"></script>
-<script src="preferences.js"></script><script src="clip-select.js"></script>'''
+<script src="timeline-bar.js"></script><script src="preferences.js"></script><script src="clip-select.js"></script>'''
 
 PROBE = r'''
 <!doctype html><meta charset="utf-8"><pre id="report"></pre><iframe id="stage" height="650" width="320" src="panel.html"></iframe>
@@ -78,6 +79,21 @@ stage.onload=()=>{
    click('.vh-cut button+button');check(String(sent)==='2.35,8','使用微调后的范围');
    d.dispatchEvent(new w.Event('vh:panelchange'));check(!$('.vh-cut'),'切页清理');
    check(w.sent.includes('com.vh.atelier.keysSaved'),'通知后台');
+   $('#tlSaveEp').dispatchEvent(new w.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+   check(d.activeElement===$('#pref-episodes'),'右键分集按钮编辑默认值');
+   $('#pref-episodes').value='2-4,9';$('#pref-autoOpen').value='no';
+   $('#pref-width').value='1921';click('#vhPrefsSave');
+   check(!$('#vhSettings').hidden&&w.__vhTimelineBar.defaults().width===1080,'非法尺寸不写入');
+   $('#pref-width').value='1920';$('#pref-height').value='1080';$('#pref-fps').value='29.97';
+   click('#vhPrefsSave');
+   check($('#tlSeqFmt').textContent==='1920×1080·29.97'&&!w.__vhTimelineBar.defaults().autoOpen,'工具栏保存并刷新');
+   w.prompt=(s,v)=>v;click('#tlSaveEp');
+   check(w.command.includes('[2,3,4,9]'),'默认集数用于创建副本');
+   click('#tlSeqFmt');check(!w.command.includes('tlSetSeqFormatStr'),'首次点击只确认');
+   click('#tlSeqFmt');check(w.command.includes('29.97')&&w.command.includes('tlSetSeqFormatStr'),'目标帧率传给宿主');
+   $('#tlSeqFmt').dispatchEvent(new w.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+   check(d.activeElement===$('#pref-width'),'右键修改序列');
+   click('#vhSettings [data-exit]');
    click('#atPrefs');
    function taps(id,n){
      let m=$('[data-taps="'+id+'"]');m.value=n;m.dispatchEvent(new w.Event('change'));
@@ -103,4 +119,4 @@ stage.onload=()=>{
 
 if __name__ == '__main__':
     runner = runpy.run_path(str(Path(__file__).with_name('test-workbench.py')))['run_panel']
-    sys.exit(runner(MOCK, PROBE, ('audio-actions','main','workbench','preferences','clip-select'), '设置与选段'))
+    sys.exit(runner(MOCK, PROBE, ('audio-actions','main','workbench','timeline-bar','preferences','clip-select'), '设置与选段'))

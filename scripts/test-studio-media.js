@@ -97,4 +97,24 @@ async function drag(){
         console.log('[OK] 两个库优先选段、生成中禁止拖原件、起止点、撤选保留项目媒体',ff?'实际音频 0.75 秒':'模拟解码');
     }finally{fs.rmSync(root,{recursive:true,force:true});}
 }
+function generationTasks(){
+    const code=read('js/audiocpp.js'), calls=[], status=[], state={};
+    const context={state,path,process:{platform:'win32',env:{}},setTimeout,clearTimeout,clearInterval,
+        cp:{execFile(exe,args,opt,cb){calls.push({exe,args,cb});return {pid:100+calls.length};}}};
+    vm.runInNewContext(code.slice(code.indexOf('var generationJobs'),code.indexOf('function runSfx')),context);
+    for(const k of ['music','sfx']){
+        state[k+'Stop']={};state[k+'Btn']={};state[k+'Running']=true;
+        context.generateAudio(k,'cli',[],2000,null,t=>status.push(t),()=>status.push('success'));
+    }
+    context.stopGeneration('music');context.stopGeneration('music');
+    assert.equal(calls.length,3);
+    assert(calls[2].exe.endsWith('taskkill.exe')&&calls[2].args.join(' ')==='/PID 101 /T /F');
+    calls[0].cb(null);
+    assert(!state.musicRunning&&state.musicStop.disabled&&state.sfxRunning&&!state.sfxStop.disabled);
+    assert(!status.includes('success'));
+    calls[1].cb(null);
+    assert(!state.sfxRunning&&status.includes('success'));
+    console.log('[OK] 两个生成任务独立停止、重复点击及取消后晚到的成功回调');
+}
+generationTasks();
 streaming().then(drag).catch(e=>{console.error(e);process.exitCode=1;});

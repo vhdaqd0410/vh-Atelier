@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.102.0",
-  "buildTime": "2026-12-22 15:46:51",
+  "version": "1.103.0",
+  "buildTime": "2026-12-22 16:52:21",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "快搜右键收藏和定位音效，支持自定义双击、三击与连按间隔"
+  "notes": "红果播放器、音频分轨和生成控制、V2 换音色、素材与字幕体验、工具栏默认值"
 }

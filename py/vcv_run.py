@@ -143,7 +143,13 @@ def main():
     print("[runner] " + " ".join('"%s"' % c if " " in c else c for c in cmd[1:]), flush=True)
     t0 = time.time()
     try:
-        proc = subprocess.Popen(cmd, cwd=app, env=env, stdout=subprocess.PIPE,
+        import tempfile
+        work = None
+        if a.engine == 'v2':
+            from vcv_offline import prepare_config
+            work = tempfile.TemporaryDirectory(prefix="vh_v2_")
+            prepare_config(app, work.name)
+        proc = subprocess.Popen(cmd, cwd=work.name if work else app, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                 errors="replace", bufsize=1)
         for line in proc.stdout:
@@ -154,6 +160,9 @@ def main():
     except Exception as e:
         return fail("启动引擎失败: %s" % e)
 
+    finally:
+        if work:
+            work.cleanup()
     dt = round(time.time() - t0, 1)
     if code != 0:
         return fail("引擎退出码 %d（用时 %.1fs）" % (code, dt))

@@ -295,8 +295,9 @@
                 <button id="btnDiag" class="secondary" title="检查识别引擎与依赖，导出诊断报告">环境自检</button>
             </div>
             <div class="progress-wrap" id="wsProgressWrap">
-                <div class="progress-bar"><div class="fill indet" id="wsProgressFill"></div></div>
-                <div id="wsProgressText"></div>
+                <div class="ws-phase"><b id="wsPhase">准备</b><strong id="wsPercent">0%</strong></div>
+                <div class="progress-bar" role="progressbar" aria-label="字幕识别进度" aria-valuemin="0" aria-valuemax="100"><div class="fill indet" id="wsProgressFill"></div></div>
+                <div id="wsProgressText" role="status"></div>
                 <div id="wsProgressTime"></div>
             </div>
             <div id="wsStatus" role="status"></div>
@@ -907,6 +908,10 @@
                 <button class="secondary mini" id="vcvRefPlay">试听</button>
                 <button class="secondary mini" id="vcvRefEdit">定位</button>
             </div>
+            <div style="display:flex;gap:6px;margin-top:6px;">
+                <input id="vcvRefName" aria-label="新音色名称" maxlength="42" style="min-width:0;flex:1;" placeholder="音色名称，如 女主 · 低声">
+                <button class="secondary mini" id="vcvRefGrab" title="提取时间轴选中片段的前 30 秒并保存到本地音色库">从时间轴保存</button>
+            </div>
             <div id="vcvRefWave" style="margin-top:8px;"></div>
             <div class="hint" style="margin-top:6px;">参考音频决定换成谁的音色，建议 10~30 秒干净人声。</div>
         </div>
@@ -920,7 +925,7 @@
                     <option value="cpp">audio.cpp · 共用模型</option>
                     <option value="v2">v2 · 抑制原音色</option>
                 </select>
-                <button class="secondary mini" id="vcvFetchV2" title="下载 v2 四个权重（约 870MB，支持断点续传）。还需配置底层离线模型">⬇ v2 权重</button>
+                <button class="secondary mini" id="vcvFetchV2" title="按需补齐 v2 专用权重和 HuBERT，最多约 2.14 GB，复用便携包的 Whisper 和 BigVGAN">⬇ v2 权重</button>
             </div>
             <div class="hint" style="margin-top:4px;">audio.cpp 与语音克隆共用模型。原有 Seed-VC 参数保留在 v1 和 v2。</div>
 
@@ -1779,15 +1784,21 @@
             <!-- 内嵌预览（直接嵌官网播放页，不依赖逆向解析） -->
             <div id="bgmPreviewWrap" style="display:none;margin-top:8px;">
                 <div class="bgm-sec-title">
-                    <span>预览：<span id="bgmPreviewTitle"></span></span>
+                    <span id="bgmPreviewTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;"></span>
                     <span style="flex:1;"></span>
                     <button id="btnBgmPreviewExternal" class="tbtn" style="padding:3px 8px;font-size:11px;">浏览器打开</button>
                     <button id="btnBgmPreviewClose" class="tbtn" style="padding:3px 8px;font-size:11px;">✕ 关闭</button>
                 </div>
-                <iframe id="bgmPreviewFrame" src="about:blank"
+                <iframe id="bgmPreviewFrame" title="红果官方播放器" src="about:blank" sandbox="allow-scripts allow-same-origin allow-presentation"
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                    style="width:100%;height:340px;border:1px solid #333;border-radius:6px;background:#000;"></iframe>
-                <div style="font-size:10.5px;color:var(--muted);margin-top:4px;">内嵌预览来自红果官网播放页。若此处一直空白，点「浏览器打开」看。</div>
+                    style="display:block;width:100%;height:clamp(420px,60vh,720px);border:0;border-radius:6px;background:#000;"></iframe>
+                <div id="dramaWebBar">
+                    <button class="tbtn" id="dramaWebPrev">上一集</button>
+                    <button class="tbtn" id="dramaWebNext">下一集</button>
+                    <button class="tbtn primary" id="dramaListen">听歌识曲 · 6 秒</button>
+                    <button class="tbtn" id="dramaAlternate">切换播放器</button>
+                </div>
+                <div style="font-size:11px;color:#a9bbcc;line-height:1.6">点画面播放，集数以红果官网为准。点识曲后会采集 6 秒系统声音，交给网易云识别。</div>
             </div>
 
             <!-- 进度 -->

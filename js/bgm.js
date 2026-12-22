@@ -1593,13 +1593,30 @@
         openPreview('https://hongguoduanju.com/player/' + it.series_id + '/', it.name || it.series_id, 1);
     }
 
-    function previewEpisode(vid, label) {
+    function previewEpisode(vid, label, episode) {
         if (!curSeries) return;
         openPreview('https://hongguoduanju.com/player/' + curSeries.series_id + '/' + vid + '/',
-            (curSeries.name || '') + ' ' + label, 0);
+            (curSeries.name || '') + ' ' + label, 0, episode);
     }
 
-    function openPreview(url, title, isFirst) {
+    function openPreview(url, title, isFirst, episode) {
+        if(!/^https:\/\/hongguoduanju\.com\/player\/\d+\/(?:[\w-]+\/)?$/.test(url)){flash('没有可用的官网播放地址');return;}
+        closePlayer();
+        closeIdentifyPanel();
+        var series=curSeries, ids=series&&series.vid_list||[];
+        var ep=episode||(series&&url.indexOf('/player/'+series.series_id+'/')>=0?1:0);
+        var prev=$('dramaWebPrev'),next=$('dramaWebNext'),alt=$('dramaAlternate');
+        prev.hidden=next.hidden=alt.hidden=!ep||!ids.length;
+        prev.disabled=ep<=1;next.disabled=ep>=ids.length;
+        if(ep)$('bgmPlayEpNo').value=String(ep);
+        prev.onclick=function(){playEpisode(ep-1,ids[ep-2]);};
+        next.onclick=function(){playEpisode(ep+1,ids[ep]);};
+        alt.onclick=function(){playEpisode(ep,ids[ep-1],true);};
+        $('dramaListen').onclick=function(){
+            if(idActive)return;
+            $('bgmPreviewWrap').appendChild($('bgmIdentifyPanel'));
+            doBgmIdentify(true);
+        };
         var pw=$('bgmPreviewWrap');
         if(pw)document.querySelector('#panel-bgm .bgm-wrap').insertBefore(pw,$('dramaLocal'));
         var wrap = $('bgmPreviewWrap');
@@ -1607,27 +1624,25 @@
         wrap.style.display = '';
         $('bgmPreviewTitle').textContent = title || '';
         var f = $('bgmPreviewFrame');
-        // 防止重复加载同一地址
-        if (f.getAttribute('data-cur') !== url) {
-            f.setAttribute('data-cur', url);
-            f.src = isFirst ? url.replace(/\/$/, '/') : url;
-        }
+        f.setAttribute('data-cur', url);
+        f.src = url;
         // 滚到预览区
         try { wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
     }
 
     function closePreview() {
+        if(idActive && $('bgmPreviewWrap').contains($('bgmIdentifyPanel')))stopBgmIdentify();
         var wrap = $('bgmPreviewWrap');
         if (wrap) wrap.style.display = 'none';
         var f = $('bgmPreviewFrame');
-        if (f) { f.removeAttribute('data-cur'); f.src = 'about:blank'; }
+        if (f && f.hasAttribute('data-cur')) { f.removeAttribute('data-cur'); f.src = 'about:blank'; }
     }
 
     function openExternalPreview() {
         var f = $('bgmPreviewFrame');
         var u = f && f.getAttribute('data-cur');
         if (!u) { flash('先选一部剧预览'); return; }
-        try { childProcess.exec('start "" "' + u + '"'); } catch (e) { flash('打开外部浏览器失败'); }
+        try { csInterface.openURLInDefaultBrowser(u); } catch (e) { flash('打开外部浏览器失败'); }
     }
 
     // ---------- 剧集 ----------
@@ -1749,7 +1764,7 @@
             var notice=document.createElement('p');
             notice.textContent='官网未列出可选集数。可在官网查看，或使用本地视频。';
             var official=document.createElement('button');official.className='tbtn';
-            official.textContent='前往官网 ↗';official.onclick=function(){officialEpisode(d);};
+            official.textContent='打开红果播放器';official.onclick=function(){previewSeries(d);};
             box.appendChild(notice);box.appendChild(official);return;
         }
         box.appendChild(tools);
@@ -2154,7 +2169,12 @@
     var lastPickEp = 0;   // \u6700\u8fd1\u626c\u8fc7\u7684\u96c6
     var pendingAutoPlay = 0;   // 下载完成后自动播哪一集
 
-    function playEpisode(ep, vid) {
+    function playEpisode(ep, vid, alternate) {
+        if(!alternate&&!localMap[ep]&&curSeries&&/^\d+$/.test(curSeries.series_id)&&/^[\w-]+$/.test(vid||'')){
+            previewEpisode(vid,'第 '+ep+' 集',ep);
+            return;
+        }
+        closePreview();
         if (!localMap[ep]) {
             // 未下载时优先在线播放。失败时由用户选择重试或本地视频。
             showPlayer();
@@ -2192,7 +2212,7 @@
                 if(ticket!==playRequest)return;
                 bufShow('重新查询片源…');
                 window.vhBgmOnline.refresh(seriesName,ep).catch(function(){}).then(function(){
-                    if(ticket===playRequest)playEpisode(ep,vid);
+                    if(ticket===playRequest)playEpisode(ep,vid,true);
                 });
             };
         }
@@ -2387,6 +2407,7 @@
     //   startAtPos : 就绪后跳到该秒数（用于恢复上次播放进度）
     //   noAutoPlay : true 时不自动播放（恢复现场时只定位不开播）
     function playLocal(ep, startAtPos, noAutoPlay) {
+        closePreview();
         var loc = localMap[ep];
         if (!loc) { flash('第 ' + ep + ' 集本地文件不存在'); return; }
         if(cancelLocalWait)cancelLocalWait();
@@ -2556,9 +2577,10 @@
     }
 
     function closePlayer() {
+        closePreview();
         playRequest++;
         if(cancelLocalWait)cancelLocalWait();
-        if(window.vhBgmOnline)window.vhBgmOnline.stop();
+        if(window.vhBgmOnline&&window.vhBgmOnline.stop)window.vhBgmOnline.stop();
         var wrap = $('bgmPlayerWrap');
         if (wrap) wrap.style.display = 'none';
         bufHide();   // 遮罩一并收起
@@ -3196,7 +3218,8 @@
         if (p) p.style.display = 'none';
     }
 
-    function doBgmIdentify() {
+    var listenProcess=null,listenRequest=null;
+    function doBgmIdentify(single) {
         if (idActive) return;
         var btn = $('bgmIdentifyFab');
         if (btn) { btn.disabled = true; btn.textContent = '🎧…'; }
@@ -3207,6 +3230,7 @@
         if (box) box.style.display = 'none';
 
         idActive = true; idStop = false; idRound = 0;
+        $('dramaListen').disabled=true;
 
         var py = findIdentifyPython();
         var scriptPath = path.join(extRoot, 'py', 'identify_record.py');
@@ -3214,6 +3238,7 @@
 
         function finish() {
             idActive = false; idStop = false;
+            $('dramaListen').disabled=false;listenProcess=null;listenRequest=null;
             dropIdWav();
             var b2 = $('bgmIdentifyFab');
             if (b2) { b2.disabled = false; b2.textContent = '🎧'; }
@@ -3224,12 +3249,14 @@
         function round() {
             if (idStop || !idActive) { finish(); return; }
             dropIdWav();
+            if(single&&idRound){setIdProg('未识别到歌曲，请选配乐更清晰的片段再试');finish();return;}
             idRound++;
             setIdProg('<span style="color:var(--fg-info);">🎙 第 ' + idRound + ' 轮录音中（6 秒）…</span>');
             var wavPath = path.join(tmpdir, 'vh_bgm_id_' + Date.now() + '.wav');
             idWav = wavPath;
-            childProcess.execFile(py, [scriptPath, wavPath, '6'], { encoding: 'utf8', timeout: 20000 }, function (err, stdout) {
+            listenProcess=childProcess.execFile(py, [scriptPath, wavPath, '6'], { encoding: 'utf8', timeout: 20000 }, function (err, stdout) {
                 if (idStop || !idActive) { finish(); return; }
+                listenProcess=null;
                 var rec = null;
                 try { rec = JSON.parse((stdout || '').trim().split('\n').pop()); } catch (e) {}
                 if (err || !rec || !rec.ok) {
@@ -3245,6 +3272,7 @@
                 }
                 setIdProg('<span style="color:var(--fg-info);">🔍 第 ' + idRound + ' 轮识别中…</span>');
                 var xhr = new XMLHttpRequest();
+                listenRequest=xhr;
                 xhr.open('POST', identifyServer() + '/identify', true);
                 xhr.setRequestHeader('Content-Type', 'application/json');
                 xhr.timeout = 20000;
@@ -3253,12 +3281,12 @@
                     if (idStop || !idActive) { finish(); return; }
                     try {
                         var j = JSON.parse(xhr.responseText);
+                        if(xhr.status!==200||!j.data){setIdProg('识曲服务未就绪，请检查网易云连接和登录');finish();return;}
                         var data = j.data || {};
                         var results = data.result || [];
                         if (results.length > 0 && results[0].song) {
-                            idActive = false;
-                            renderIdentifyHits(results);
                             finish();
+                            renderIdentifyHits(results);
                         } else {
                             setIdProg('<span style="color:var(--fg-warn-soft);">第 ' + idRound + ' 轮没识别出，继续下一轮…</span>');
                             round();
@@ -3278,11 +3306,17 @@
                 xhr.send(JSON.stringify({ wavPath: wavPath }));
             });
         }
-        round();
+        setIdProg('正在连接识曲服务…');
+        Promise.resolve(window.__ncmEnsure && window.__ncmEnsure()).then(round,function(){
+            if(!idStop)setIdProg('网易云识曲服务不可用，请检查安装');
+            finish();
+        });
     }
 
     function stopBgmIdentify() {
-        idStop = true; idActive = false;
+        idStop = true;
+        if(listenProcess)try{listenProcess.kill();}catch(e){}
+        if(listenRequest)try{listenRequest.abort();}catch(e){}
         var b = $('bgmIdentifyFab');
         if (b) { b.disabled = false; b.textContent = '🎧'; }
         var s = $('btnBgmIdentifyStop');
@@ -4302,7 +4336,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         on('btnBgmPickDir', startBatchByDir, 'click');
         var ob = $('btnBgmOnlineBatch');
         if (ob) ob.addEventListener('click', startOnlineBatch);
-        // 「▶ 立即播放」：已下载播本地，未下载走在线流。不落盘、不转码。
+        // 优先使用本地副本，其次显示官网提供的选集。
         $('dramaUseLocal').onclick=function(){
             closePlayer();
             window.__vhDramaView('local');$('dramaChoose').click();
@@ -4314,7 +4348,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
             var ep = parseInt((ip && ip.value) || '1', 10);
             var total = (curSeries.vid_list || []).length;
             if (!ep || ep < 1) ep = 1;
-            if (!total || ep > total) { flash('官网未列出这一集，可在官网查看');officialEpisode(curSeries);return; }
+            if (!total || ep > total) { flash('官网没有列出这一集，请在播放器中选集');previewSeries(curSeries);return; }
             var vid = (curSeries.vid_list || [])[ep - 1] || '';
             playEpisode(ep, vid);
         });
@@ -4326,7 +4360,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
             doBgmIdentify();
         });
         on('btnBgmIdentifyStop', stopBgmIdentify);
-        on('btnBgmIdentifyClose', closeIdentifyPanel);
+        on('btnBgmIdentifyClose', function(){if(idActive)stopBgmIdentify();closeIdentifyPanel();});
         on('btnBgmSelAllSongs', toggleSongSelectAll);
         var ds = $('btnBgmDownloadSongs');
         if (ds) ds.addEventListener('click', downloadSelectedSongs);

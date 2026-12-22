@@ -4,7 +4,7 @@
     var hot=window.VHKeys, trigger=document.getElementById('atPrefs');
     if(!trigger||!hot)return;
     var box=document.createElement('div'), active=false, initial={}, config, previous, draft={}, taps={}, gap=320, lastId='';
-    var sections={keys:'快捷键',paths:'目录',models:'模型管理',tracks:'插入'};
+    var sections={keys:'快捷键',paths:'目录',models:'模型管理',tracks:'工具栏与插入'};
     var fields=[
         ['paths','sfxDir','音效库'],['paths','mllibDir','音乐库'],['paths','mediaRoot','添加素材根目录'],
         ['paths','vh_clip_out_dir','拖放选段保存目录'],['paths','audioOut','朗读与克隆输出'],['paths','vh_music_dl_dir','网易云下载'],
@@ -136,8 +136,43 @@
             };
         });
     }
+    var toolbarInitial='';
+    function toolbarDraft(){
+        if(!$('#pref-episodes'))return null;
+        return {episodes:$('#pref-episodes').value.trim(),autoOpen:$('#pref-autoOpen').value==='yes',
+            width:Number($('#pref-width').value),height:Number($('#pref-height').value),fps:Number($('#pref-fps').value)};
+    }
+    function toolbarChanged(){return toolbarInitial&&JSON.stringify(toolbarDraft())!==toolbarInitial;}
+    function renderToolbar(p){
+        var tl=window.__vhTimelineBar;
+        if(!tl||!tl.defaults)return;
+        var opts=tl.defaults();
+        add(p,'b','顶部工具栏');
+        function field(id,title,values){
+            var row=add(p,'label','','pref-row');
+            add(row,'span',title);
+            var input=add(row,values?'select':'input');
+            input.id='pref-'+id;
+            if(values)values.forEach(function(pair){add(input,'option',pair[1]).value=pair[0];});
+            else if(id!=='episodes'){input.type='number';input.step='2';input.min='16';input.max='16384';}
+        }
+        field('episodes','另存分集 · 默认集数');
+        field('autoOpen','创建后',[['yes','自动打开'],['no','仅保存']]);
+        field('width','序列宽度 · 像素');
+        field('height','序列高度 · 像素');
+        field('fps','序列帧率',tl.rates.map(function(n){return [n,n+' fps'];}));
+        function fill(d){
+            ['episodes','width','height','fps'].forEach(function(id){$('#pref-'+id).value=d[id];});
+            $('#pref-autoOpen').value=d.autoOpen?'yes':'no';
+        }
+        fill(opts);
+        toolbarInitial=JSON.stringify(toolbarDraft());
+        add(p,'button','恢复工具栏默认值','pref-link').onclick=function(){fill(tl.factory);};
+        add(p,'p','集数可填 1-3,5。保存只更改默认值，执行时仍需确认。也可右键工具栏按钮进入这里。');
+        add(p,'b','音频插入');
+    }
     function renderTracks(){
-        var p=pages.tracks;p.textContent='';
+        var p=pages.tracks;p.textContent='';renderToolbar(p);
         add(p,'p','均插入到播放头位置。沿用 Premiere 的插入方式，后方片段会顺延。目标轨不存在时停止，不改投其他音轨。');
         ['sfx','musiclib'].forEach(function(id){
             var row=add(p,'div','','pref-row');
@@ -150,7 +185,7 @@
     }
     function changes(){return fields.filter(function(f){return $('#pref-'+f[1]).value.trim()!==initial[f[1]];});}
     function modelChanged(){var s=$('#pref-subtitleModel');return s&&s.value!==initial.model;}
-    function changed(){return gap!==(config.tapGap||320)||JSON.stringify(taps)!==JSON.stringify(config.taps||{})||modelChanged()||changes().length||JSON.stringify(draft)!==JSON.stringify(config.keys)||Number($('#pref-sfx').value)!==config.sfx||Number($('#pref-musiclib').value)!==config.musiclib;}
+    function changed(){return toolbarChanged()||gap!==(config.tapGap||320)||JSON.stringify(taps)!==JSON.stringify(config.taps||{})||modelChanged()||changes().length||JSON.stringify(draft)!==JSON.stringify(config.keys)||Number($('#pref-sfx').value)!==config.sfx||Number($('#pref-musiclib').value)!==config.musiclib;}
     function save(){
         try {
             var fs=require('fs'),path=require('path'),list=changes(), scans=[];
@@ -160,6 +195,7 @@
                 if(v&&(!path.isAbsolute(v)||!fs.existsSync(v)||!fs.statSync(v).isDirectory()||(f[3]&&!fs.existsSync(path.join(v,f[3])))))throw Error('请检查目录 · '+f[2]);
                 if(f[1]==='mediaRoot'&&!Array.isArray(JSON.parse(localStorage.getItem('vh_media_roots')||'[]')))throw Error('现有素材目录记录不可读，已保留');
             });
+            if(toolbarChanged())window.__vhTimelineBar.validate(toolbarDraft());
             var next=Object.assign({},config,{keys:draft,taps:taps,tapGap:gap,finderConfigured:true,sfx:Number($('#pref-sfx').value),musiclib:Number($('#pref-musiclib').value)});
             if(JSON.stringify(config)!==JSON.stringify(next))hot.save(next);
             list.forEach(function(f){
@@ -182,6 +218,7 @@
                 model.value=$('#pref-subtitleModel').value;
                 model.dispatchEvent(new Event('change',{bubbles:true}));
             }
+            if(toolbarChanged())window.__vhTimelineBar.saveDefaults(toolbarDraft());
             hot.notify('keysSaved',{});document.dispatchEvent(new Event('vh:keysChanged'));close();
             scans.forEach(function(id){document.getElementById(id).click();});
             flash(list.length?'目录已保存，重开插件后全部生效':'设置已保存');
@@ -204,6 +241,11 @@
         $('header button').focus();
     }
     window.addEventListener('unload',function(){if(active)hot.notify('recordKey',{active:false});});
+    window.__vhToolbarSettings=function(field){
+        open();page('tracks');
+        var input=$('#pref-'+field);
+        if(input){input.focus();input.select();}
+    };
     window.__vhOpenModels=function(key){
         open();page('models');
         var b=box.querySelector('[data-model="'+key+'"]');

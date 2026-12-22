@@ -72,7 +72,14 @@
 #panel-subtitle .progress-bar { height: 5px; background: #171c22; }
 #panel-subtitle .progress-bar .fill { background: #78b3ff; }
 #panel-subtitle #dlBox .progress-wrap { display: block; margin-top: 7px !important; }
-#panel-subtitle #wsProgressText, #panel-subtitle #wsProgressTime { color: #aebcd1; display: inline-block; margin-right: 8px; }
+#panel-subtitle #wsProgressWrap { padding: 10px 12px; background: #19232e; border: 1px solid #344555; border-radius: 9px; font-variant-numeric: tabular-nums; }
+#wsProgressWrap .ws-phase { display: flex; align-items: center; justify-content: space-between; color: #dbeaf6; font-size: 12px; }
+#wsPercent { color: #8de1cf; font-size: 18px; letter-spacing: -.5px; }
+#wsProgressWrap .progress-bar { margin: 7px 0 9px; height: 6px; background: #344250; border-radius: 9px; }
+#wsProgressWrap #wsProgressFill { background: linear-gradient(90deg,#5d9bd9,#66d6ba); border-radius: inherit; transition: width .32s ease-out; }
+#panel-subtitle #wsProgressText, #panel-subtitle #wsProgressTime { display: block; color: #c8d5e2; line-height: 1.5; font-size: 11px; overflow-wrap: anywhere; }
+#panel-subtitle #wsProgressTime { color: #9fafc0; margin-top: 2px; }
+@media (prefers-reduced-motion: reduce) { #wsProgressWrap #wsProgressFill { transition: none; animation: none; } }
 #panel-subtitle #wsStatus.err, #panel-subtitle .err-tag, #panel-subtitle .err-why { color: #ffa9a0; }
 #panel-subtitle #wsStatus.ok, #panel-subtitle .ok-tag { color: #81d7bd; }
 #panel-subtitle #wsStatus.warn { color: #f8c17c; }

@@ -136,8 +136,17 @@
     }
 
     function setProgress(pct, text) {
-        progressPct = pct;
+        progressPct = pct < 0 ? -1 : Math.max(0, Math.min(100, pct));
+        var phase = pct >= 100 ? '完成' : dlState && dlState.active ? '下载组件' :
+            /读取/.test(text) ? '读取序列' : /混音/.test(text) ? '混音' :
+            pct >= 95 ? '整理字幕' : pct >= 5 ? '语音识别' : '准备';
+        document.getElementById('wsPhase').textContent = phase;
+        document.getElementById('wsPercent').textContent = pct < 0 ? '…' : Math.floor(progressPct) + '%';
+        var meter = el.progressFill.parentElement;
+        if (pct < 0) meter.removeAttribute('aria-valuenow');
+        else meter.setAttribute('aria-valuenow', String(progressPct));
         if (pct < 0) {
+            el.progressFill.style.width = '';
             el.progressFill.className = 'fill indet';
             el.progressText.textContent = text || '';
         } else {
@@ -157,6 +166,7 @@
             el.progressWrap.classList.add('show');
             el.stop.style.display = '';
             startProgressTimer();
+            setProgress(0, '准备音频…');
         } else {
             el.progressWrap.classList.remove('show');
             el.stop.style.display = 'none';
@@ -1964,32 +1974,33 @@
             ensureSepAssets(function (err, sepDir) {
                 if (err) { setSepBusy(false); setSepStatus(err, 'err'); return; }
 
-                var inputWav = path.join(sepDir, 'input.wav');
-                var vocalsWav = path.join(sepDir, 'vocals.wav');
-                var accompWav = path.join(sepDir, 'accomp.wav');
-                try {
-                    if (fs.existsSync(inputWav)) fs.unlinkSync(inputWav);
-                    if (fs.existsSync(vocalsWav)) fs.unlinkSync(vocalsWav);
-                    if (fs.existsSync(accompWav)) fs.unlinkSync(accompWav);
-                } catch (e) {}
-
                 // 输出文件用纯 ASCII 时间戳命名（sherpa 引擎处理不了中文文件名），
                 // 后缀 _voice / _music 便于导入后区分人声/伴奏
                 var ts = Date.now();
+                var inputWav = path.join(sepDir, 'input_' + ts + '.wav');
                 var outVocals = path.join(sepDir, 'voice_' + ts + '.wav');
                 var outAccomp = path.join(sepDir, 'music_' + ts + '.wav');
 
+                // Spleeter 首个窗的边界会产生满幅脉冲。让边界落在补零区，再按样本裁回两轨。
+                var samples = Math.round((clip.outPoint - clip.inPoint) * 44100);
+                var rawVoice = path.join(sepDir, 'pad_v_' + ts + '.wav');
+                var rawMusic = path.join(sepDir, 'pad_m_' + ts + '.wav');
+                function clearPadding() {
+                    [rawVoice, rawMusic, inputWav].forEach(function (p) { try { fs.unlinkSync(p); } catch (e) {} });
+                }
                 // 1. ffmpeg 从素材源切出选中块音频（对齐素材内 in~out）
                 var mixArgs = [
-                    '-ss', clip.inPoint.toFixed(3),
-                    '-t', (clip.outPoint - clip.inPoint).toFixed(3),
-                    '-i', clip.mediaPath,
-                    '-ac', '2', '-ar', '48000',
+                    '-ss', String(clip.inPoint),
+                    '-t', String(clip.outPoint - clip.inPoint),
+                    '-i', clip.mediaPath, '-vn',
+                    '-ac', '2', '-ar', '44100',
+                    '-af', 'aresample=44100,adelay=8192S:all=1,apad=pad_len=8192',
                     '-y', inputWav
                 ];
                 setSepStatus('正在提取选中片段音频...', '');
                 child_process.execFile(ffmpegPath, mixArgs, { timeout: 300000, maxBuffer: 1024 * 1024 * 20 }, function (err) {
                     if (err || !fs.existsSync(inputWav)) {
+                        clearPadding();
                         setSepBusy(false);
                         setSepStatus('提取音频失败: ' + (err ? err.message : '未生成 wav'), 'err');
                         return;
@@ -2002,16 +2013,31 @@
                         '--spleeter-accompaniment=' + path.join(sepDir, 'accompaniment.fp16.onnx'),
                         '--num-threads=4',
                         '--input-wav=' + inputWav,
-                        '--output-vocals-wav=' + outVocals,
-                        '--output-accompaniment-wav=' + outAccomp
+                        '--output-vocals-wav=' + rawVoice,
+                        '--output-accompaniment-wav=' + rawMusic
                     ];
                     setSepStatus('Spleeter 分离中（本地 CPU，很快）...', '');
                     child_process.execFile(exe, sepArgs, { cwd: sepDir, timeout: 1800000, maxBuffer: 1024 * 1024 * 50 }, function (err2) {
-                        if (err2 || !fs.existsSync(outVocals)) {
+                        if (err2 || !fs.existsSync(rawVoice) || !fs.existsSync(rawMusic)) {
+                            clearPadding();
                             setSepBusy(false);
                             setSepStatus('分离失败: ' + (err2 ? err2.message : '未生成人声文件'), 'err');
                             return;
                         }
+                        var trim = 'atrim=start_sample=8192:end_sample=' + (8192 + samples) + ',asetpts=PTS-STARTPTS';
+                        child_process.execFile(ffmpegPath, ['-nostdin', '-n', '-v', 'error', '-i', rawVoice, '-i', rawMusic,
+                            '-map', '0:a', '-af', trim, outVocals, '-map', '1:a', '-af', trim, outAccomp],
+                            { windowsHide:true, timeout:300000 }, function (cutError) {
+                                clearPadding();
+                                if (cutError) {
+                                    setSepBusy(false);
+                                    setSepStatus('分轨对齐失败 · ' + cutError.message, 'err');
+                                    return;
+                                }
+                                publishTracks();
+                            });
+                    });
+                    function publishTracks() {
                         sepVocalsPath = outVocals;
                         sepAccompPath = fs.existsSync(outAccomp) ? outAccomp : null;
                         setSepBusy(false);
@@ -2019,7 +2045,7 @@
                         addSepResult('vocals', outVocals, clipName, clip.mediaPath);
                         if (sepAccompPath) addSepResult('accomp', sepAccompPath, clipName, clip.mediaPath);
                         setSepStatus('分离完成：结果已列在下方，可试听或直接拖进时间轴', 'ok');
-                    });
+                    }
                 });
             });
         });
