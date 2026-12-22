@@ -27,6 +27,50 @@
         return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
     }
 
+    // 两个库共用一个编辑条，避免被列表行的 overflow 裁掉。
+    var editor;
+    function edit(opts, rr, duration, change, clear) {
+        if (editor && editor.clear !== clear) editor.clear(true);
+        if (!editor) {
+            var node = document.createElement('div');
+            node.className = 'vh-cut';
+            node.innerHTML = '<b></b><span>入</span><input type="number" step="0.01" min="0" aria-label="入点秒数">' +
+                '<span>出</span><input type="number" step="0.01" min="0" aria-label="出点秒数">' +
+                '<span class="cut-time"></span><div style="flex-basis:100%;height:0"></div>' +
+                '<button class="secondary">试听选段</button><button>插入选段</button>' +
+                '<button class="secondary" title="清除选段 (Esc)">清除</button>';
+            document.body.appendChild(node);
+            document.body.classList.add('vh-cut-active');
+            editor = {node:node, clear:clear};
+            document.addEventListener('vh:panelchange', closeEditor);
+        }
+        var el = editor.node, inputs = el.querySelectorAll('input'), buttons = el.querySelectorAll('button');
+        el.querySelector('b').textContent = opts.title;
+        inputs[0].max = inputs[1].max = duration;
+        inputs[0].value = rr.a.toFixed(3);
+        inputs[1].value = Math.min(Number(rr.b.toFixed(3)), duration);
+        function validate() {
+            var a = inputs[0].valueAsNumber, b = inputs[1].valueAsNumber;
+            var ok = a >= 0 && b <= duration && b - a >= 0.0499999;
+            buttons[0].disabled = buttons[1].disabled = !ok;
+            el.querySelector('.cut-time').textContent = ok ? (b-a).toFixed(2)+' 秒' : '至少 0.05 秒，不能超出原音频';
+            if (ok) change(a, b, true);
+            return ok ? [a,b] : null;
+        }
+        inputs[0].oninput = inputs[1].oninput = validate;
+        buttons[0].onclick = function () { var range = validate(); if (range) opts.onPreview(range[0], range[1]); };
+        buttons[1].onclick = function () { var range = validate(); if (range) opts.onSend(range[0], range[1]); };
+        buttons[2].onclick = function () { clear(); };
+        el.onkeydown = function (ev) {
+            ev.stopPropagation();
+            if (ev.isComposing) return;
+            if (ev.key === 'Escape') { ev.preventDefault(); clear(); }
+            if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); buttons[1].click(); }
+        };
+        validate();
+    }
+    function closeEditor() { if (editor) editor.clear(true); }
+
     // 在波形元素上安装选区功能
     // opts: {
     //   waveEl,                  // 波形容器
@@ -109,7 +153,7 @@
             bar.style.left = (pa * 100) + '%';
             bar.style.width = Math.max(0.4, (pb - pa) * 100) + '%';
 
-            actBar.style.display = '';
+            actBar.style.display = opts.onPreview ? 'none' : '';
             lab.textContent = fmtSec(rr.a) + '→' + fmtSec(rr.b) + ' (' + (rr.b - rr.a).toFixed(2) + 's)';
             // 操作条贴选区左边缘；太靠右就左移，避免出界
             actBar.style.left = Math.min(pa * 100, 62) + '%';
@@ -122,6 +166,12 @@
             if (!silent && opts.onChange) { try { opts.onChange(a, b); } catch (e) {} }
         }
         function clear(silent) {
+            if (editor && editor.clear === clear) {
+                editor.node.remove();
+                document.body.classList.remove('vh-cut-active');
+                document.removeEventListener('vh:panelchange', closeEditor);
+                editor = null;
+            }
             st.inSec = null;
             st.outSec = null;
             paint();
@@ -146,6 +196,7 @@
             if (!st.down) return;
             var dx = ev.clientX - st.x0, dy = ev.clientY - st.y0;
             if (!st.moved && Math.sqrt(dx * dx + dy * dy) < DRAG_PX) return;
+            if (!st.moved && editor && editor.clear !== clear) editor.clear(true);
             st.moved = true;
             var d = dur();
             if (!d) return;
@@ -159,6 +210,7 @@
             if (st.moved) {
                 // 拖选完成：吃掉紧随的 click，避免触发「从该处播放」
                 st.justDragged = true;
+                if (opts.onPreview && normRange()) edit(opts, normRange(), dur(), setRange, clear);
                 setTimeout(function () { st.justDragged = false; }, 280);
             }
         }
@@ -205,6 +257,7 @@
         var api = {
             // 虚拟列表滚动、换目录或搜索时，移除 document 对已卸载行的引用。
             dispose: function () {
+                if (editor && editor.clear === clear) clear(true);
                 document.removeEventListener('mousemove', onMove);
                 document.removeEventListener('mouseup', onUp);
                 document.removeEventListener('keydown', onEscape);

@@ -3068,25 +3068,12 @@
         });
     }
 
-    // 插入到当前时间线（播放头位置），复用 sfxInsertToTimelineStr
+    // 与两库共用播放头读取和错误处理，保留末轨默认值。
     function insertToTimeline(filePath) {
-        try {
-            // 取当前播放头位置（秒）
-            csInterface.evalScript('(function(){try{var s=app.project.activeSequence;if(!s)return "0";return String(s.playerPosition||"0")}catch(e){return "0"}})()', function (posTicks) {
-                var sec = 0;
-                try { sec = Number(posTicks) / 254016000000; } catch (e) { sec = 0; }
-                if (!isFinite(sec) || sec < 0) sec = 0;
-                var payload = JSON.stringify({ path: filePath, positionSec: sec });
-                csInterface.evalScript('sfxInsertPayload = ' + payload + ';', function () {
-                    csInterface.evalScript('sfxInsertToTimelineStr()', function (r) {
-                        var o = null;
-                        try { o = JSON.parse(r); } catch (e) {}
-                        if (o && o.ok) flash('已插入时间线（第 ' + (o.positionSec || 0).toFixed(1) + ' 秒）');
-                        else flash('插入失败：' + ((o && o.error) || r));
-                    });
-                });
-            });
-        } catch (e) { flash('插入失败：' + e.message); }
+        window.VHKeys.insert(csInterface, 'bgm', filePath, null, null, function (o) {
+            if (o.ok) flash('已插入时间线（第 ' + o.positionSec.toFixed(1) + ' 秒）');
+            else flash('插入失败：' + o.error);
+        });
     }
 
     function importFilesToPR(files, binName) {

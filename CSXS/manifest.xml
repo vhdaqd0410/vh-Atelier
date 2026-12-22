@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <ExtensionManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     ExtensionBundleId="com.vh.atelier"
-    ExtensionBundleVersion="1.98.0"
+    ExtensionBundleVersion="1.99.0"
     Version="6.0">
 
     <ExtensionList>
-        <Extension Id="com.vh.atelier.panel" Version="1.98.0"/>
-        <Extension Id="com.vh.atelier.bg" Version="1.98.0"/>
+        <Extension Id="com.vh.atelier.panel" Version="1.99.0"/>
+        <Extension Id="com.vh.atelier.bg" Version="1.99.0"/>
     </ExtensionList>
 
     <ExecutionEnvironment>
@@ -56,7 +56,7 @@
             </DispatchInfo>
         </Extension>
 
-        <!-- 隐藏面板：全局热键桥，PR 启动即加载，spawn 钩子进程并广播热键事件 -->
+        <!-- 隐藏面板：Premiere 前台快捷键、音效快搜和本地服务 -->
         <Extension Id="com.vh.atelier.bg">
             <DispatchInfo>
                 <Resources>

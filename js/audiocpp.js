@@ -445,6 +445,11 @@
     }
 
     var sourceTicket = 0;
+    var localInput = '';
+    function releaseLocal(file) {
+        if (file) fs.unlink(file, function () {});
+    }
+    window.addEventListener('unload', function () { releaseLocal(localInput); });
     function grabSepSource() {
         if (!cs || state.sepRunning || state.inserting) return;
         var ticket = ++sourceTicket;
@@ -468,6 +473,8 @@
                 '-vn', '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', out], { timeout: 300000 }, function (err) {
                 if (ticket !== sourceTicket) return;
                 if (err || !fs.existsSync(out)) { setSepStatus('取源失败：' + (err && err.message || ''), 'err'); return; }
+                releaseLocal(localInput);
+                localInput = '';
                 state.sepSrc = out;
                 state.sepStartSec = start;
                 state.sepSequence = c.seqName || '';
@@ -488,13 +495,31 @@
             input.onchange = function () {
                 if (!input.files || !input.files[0]) return;
                 if (state.sepRunning || state.inserting) return;
-                sourceTicket++;
-                state.sepSequence = '';
-                state.sepSrc = input.files[0].path;
-                state.sepStartSec = null;
-                mountWave(state.sepWave, state.sepSrc, 48);
-                state.sepInfo.textContent = '源：' + input.files[0].name;
-                setSepStatus('源已就绪，可以拆了', 'ok');
+                var ticket = ++sourceTicket, file = input.files[0];
+                var ff = path.join(extRoot, 'bin', 'ffmpeg-win32-x64.exe');
+                if (!file.path || !fs.existsSync(ff)) { setSepStatus('无法读取文件或缺少 FFmpeg', 'err'); return; }
+                var out = path.join(os.tmpdir(), 'vh_dbs_' + Date.now() + '_' + ticket + '.wav');
+                state.sepSrc = '';
+                state.sepInfo.textContent = '准备中 · ' + file.name;
+                setSepStatus('转换为三轨模型所需的 44.1 kHz 音频…');
+                cp.execFile(ff, ['-nostdin', '-n', '-v', 'error', '-i', file.path,
+                    '-vn', '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', out],
+                    { timeout: 300000, windowsHide: true }, function (err) {
+                        if (ticket !== sourceTicket) { releaseLocal(out); return; }
+                        if (err || !fs.existsSync(out)) {
+                            releaseLocal(out);
+                            state.sepInfo.textContent = '未载入 · ' + file.name;
+                            setSepStatus('转换失败，请检查本地音频和剩余空间', 'err'); return;
+                        }
+                        releaseLocal(localInput);
+                        localInput = out;
+                        state.sepSequence = '';
+                        state.sepSrc = out;
+                        state.sepStartSec = null;
+                        mountWave(state.sepWave, out, 48);
+                        state.sepInfo.textContent = '源：' + file.name + ' · 44.1 kHz';
+                        setSepStatus('源已就绪，可以拆了', 'ok');
+                    });
             };
             input.click();
         } catch (e) {}
@@ -1145,6 +1170,19 @@
         var text = (state.textArea && state.textArea.value || '').trim();
         if (!modelId) { setStatus('先下载并选择一个模型', 'err'); return; }
         if (!text) { setStatus('先输入要合成的文本', 'err'); return; }
+        state.speaking = true;
+        if (state.genBtn) state.genBtn.disabled = true;
+        try {
+            await synthesize(modelId, text);
+        } catch (e) {
+            setStatus('服务请求失败：' + e.message, 'err');
+        } finally {
+            state.speaking = false;
+            if (state.genBtn) state.genBtn.disabled = false;
+        }
+    }
+
+    async function synthesize(modelId, text) {
         if (!(await checkHealth())) { setStatus('服务未启动', 'err'); return; }
 
         // 先按包信息加载模型（audio.cpp 要求 id+path+family）
@@ -1161,8 +1199,6 @@
             }
         }
 
-        state.speaking = true;
-        if (state.genBtn) state.genBtn.disabled = true;
         setStatus('加载模型并合成中…');
         var t0 = Date.now();
         var tick = setInterval(function () { setStatus('合成中… 已用 ' + Math.round((Date.now() - t0) / 1000) + ' 秒'); }, 500);
@@ -1204,8 +1240,6 @@
             log('合成失败：' + e.message, 'err');
         } finally {
             clearInterval(tick);
-            state.speaking = false;
-            if (state.genBtn) state.genBtn.disabled = false;
         }
     }
 

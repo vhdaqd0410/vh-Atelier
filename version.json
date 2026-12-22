@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.98.0",
-  "buildTime": "2026-12-22 07:41:45",
+  "version": "1.99.0",
+  "buildTime": "2026-12-22 08:19:06",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "声音按任务重组，优化字幕识别范围与批量操作，新增专注模式，精简交付和超分流程"
+  "notes": "音效快搜、插件设置和双库选段"
 }

@@ -16,8 +16,8 @@
     var excl = (window.__vhExclude && window.__vhExclude.mount)
         ? window.__vhExclude.mount({ scope: 'sfx', collectDir: collectDir }) : null;
 
-    var AUDIO_EXTS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'aiff', 'wma'];
-    var MAX_FILES = 20000;
+    var AUDIO_EXTS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'aiff', 'aif', 'wma'];
+    var MAX_FILES = 100000;
     var ITEM_H = 44;          // 每条高度，须与 CSS .sfx-item 一致
     var WINDOW_PAD = 12;      // 可视区上下多渲染的条数
 
@@ -147,20 +147,26 @@
     }
 
     // ---------- 递归扫描 ----------
-    function scanDir(dirPath, root, out) {
+    var scanVersion = 0;
+    function* scanDir(dirPath, root, out) {
+        yield;
         if (out.length >= MAX_FILES) return;
         var items;
-        try { items = fs.readdirSync(dirPath); } catch (e) { return; }
+        try { items = fs.readdirSync(dirPath, {withFileTypes:true}); } catch (e) { if (dirPath === root) throw e; return; }
         for (var i = 0; i < items.length; i++) {
             if (out.length >= MAX_FILES) return;
-            var item = items[i];
+            if (i % 256 === 255) yield;
+            var st = items[i];
+            var item = typeof st === 'string' ? st : st.name;
             var full = path.join(dirPath, item);
-            var st;
-            try { st = fs.statSync(full); } catch (e) { continue; }
+            if (typeof st === 'string') {
+                try { st = fs.lstatSync(full); } catch (e) { continue; }
+            }
+            if (st.isSymbolicLink && st.isSymbolicLink()) continue;
             if (st.isDirectory()) {
                 // 被排除的目录：不递归，其下文件不计入扫描结果
                 if (excl && excl.isDirectly(full)) continue;
-                scanDir(full, root, out);
+                yield* scanDir(full, root, out);
             } else {
                 var ext = path.extname(item).replace('.', '').toLowerCase();
                 if (AUDIO_EXTS.indexOf(ext) >= 0) {
@@ -397,21 +403,23 @@
     }
 
     function fullScan(dirPath) {
+        if (dirPath !== rootDir) return;
         stopPlayback();
         setStatus('正在扫描 ' + dirPath + ' ...', '');
-        var out = [];
-        try {
-            scanDir(dirPath, dirPath, out);
-        } catch (e) {
-            setStatus('扫描出错: ' + e.message, 'err');
-            return;
+        var ticket = ++scanVersion, out = [], walk = scanDir(dirPath, dirPath, out);
+        function advance() {
+            if (ticket !== scanVersion || dirPath !== rootDir) return;
+            try {
+                var end = Date.now() + 12, step;
+                do { step = walk.next(); } while (!step.done && Date.now() < end);
+                if (!step.done) { setTimeout(advance, 5); return; }
+                applyFiles(out);
+                saveCache(dirPath, out);
+                if (out.length >= MAX_FILES) setStatus('已达扫描上限，只加载前 ' + MAX_FILES + ' 个音频文件', 'warn');
+                else setStatus('扫描完成，找到 ' + out.length + ' 个音频文件', 'ok');
+            } catch (e) { setStatus('扫描出错: ' + e.message, 'err'); }
         }
-        if (out.length >= MAX_FILES) {
-            setStatus('文件超过 ' + MAX_FILES + ' 个，只加载前 ' + MAX_FILES + ' 个', 'warn');
-        }
-        applyFiles(out);
-        saveCache(dirPath, out);
-        setStatus('扫描完成，找到 ' + out.length + ' 个音频文件', 'ok');
+        advance();
     }
 
     function applyFiles(files) {
@@ -633,10 +641,12 @@
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
                     },
+                    title: f.name,
+                    onPreview: function (a, b) { playFrom(f, a, null, b); },
                     onSend: function (a, b) { insertToTimeline(f, a, b); },
                     onChange: function (a, b) {
                         setStatus('已选区 ' + formatDur(a) + ' → ' + formatDur(b) +
-                            '（' + (b - a).toFixed(2) + 's），点「↧ 送入时间轴」插入播放头', '');
+                            '（' + (b - a).toFixed(2) + 's），可在下方试听和微调', '');
                     },
                     onClear: function () { setStatus('已清除选区', ''); }
                 });
@@ -656,6 +666,7 @@
             }
         });
         ws.on('finish', function () {
+            if (ws.__previewEnd != null) { ws.__previewEnd = null; return; }
             if (curWs === ws) onTrackEnd();
         });
 
@@ -725,7 +736,7 @@
         } catch (e) {}
     }
 
-    function playFrom(f, sec, ratio) {
+    function playFrom(f, sec, ratio, endSec) {
         var item = renderedMap[f.fullPath];
         if (!item || !curWs || item.__ws !== curWs) stopPlayback();
         ensureReady(f, function (ws) {
@@ -738,7 +749,9 @@
                 var d = curWs.getDuration() || 1;
                 if (ratio != null) sec = ratio * d;
                 curWs.seekTo(Math.min(1, Math.max(0, (sec || 0) / d)));
-                curWs.play();
+                curWs.__previewEnd = endSec;
+                if (endSec != null) curWs.play(sec, endSec);
+                else curWs.play();
             } catch (e) {}
             syncPlayUI(f);
             rememberPlay(f, sec || 0);
@@ -1013,29 +1026,13 @@
     // 插入到时间线（播放头处，插入语义不覆盖）
     function insertToTimeline(f, inSec, outSec) {
         if (busy) return;
-        var hasRange = (typeof inSec === 'number' && typeof outSec === 'number' && outSec > inSec);
-        setStatus('正在获取播放头位置...', '');
-        csInterface.evalScript('sfxGetPlayerPosition()', function (posResult) {
-            var posSec = 0;
-            try { var pr = JSON.parse(posResult); posSec = pr.positionSec || 0; } catch (e) {}
-            busy = true;
-            var rangeTxt = hasRange ? ('，选区 ' + formatDur(inSec) + '→' + formatDur(outSec)) : '';
-            setStatus('正在插入时间线: ' + f.name + rangeTxt + ' @ ' + formatDur(posSec) + ' ...', '');
-            var payload = { path: f.fullPath, positionSec: posSec };
-            if (hasRange) { payload.inSec = inSec; payload.outSec = outSec; }
-            csInterface.evalScript('sfxInsertPayload = ' + JSON.stringify(payload) + ';', function () {
-                csInterface.evalScript('sfxInsertToTimelineStr()', function (result) {
-                    busy = false;
-                    try {
-                        var data = JSON.parse(result);
-                        if (data.ok) setStatus('已插入时间线 @ ' + formatDur(data.positionSec) +
-                            '（音轨 ' + (data.trackIndex + 1) + '）' +
-                            (data.ranged ? '，已裁剪到选区 ' + formatDur(data.inSec) + '→' + formatDur(data.outSec) : '') +
-                            '：' + data.name, 'ok');
-                        else setStatus(data.error || '插入失败', 'err');
-                    } catch (e) { setStatus('插入解析失败: ' + result, 'err'); }
-                });
-            });
+        busy = true;
+        setStatus('正在插入 ' + f.name + '…', '');
+        window.VHKeys.insert(csInterface, 'sfx', f.fullPath, inSec, outSec, function (data) {
+            busy = false;
+            if (!data.ok) { setStatus(data.error || '插入失败', 'err'); return; }
+            setStatus('已插入 A' + (data.trackIndex + 1) + ' · ' + formatDur(data.positionSec) +
+                (data.ranged ? ' · 选段 ' + data.durationSec.toFixed(2) + ' 秒' : '') + ' · ' + f.name, 'ok');
         });
     }
 

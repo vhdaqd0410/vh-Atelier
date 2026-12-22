@@ -906,60 +906,51 @@ function meInsertMediaToTimeline() {
     } catch (e) { return JSON.stringify({ error: '插入时间线失败: ' + e }); }
 }
 
-function sfxInsertToTimelineStr() {
+function sfxInsertToTimelineStr(request) {
     try {
-        var payload = sfxInsertPayload;
+        var payload = request || sfxInsertPayload;
         if (!payload || !payload.path) return JSON.stringify({ error: '无插入数据' });
-        var filePath = payload.path;
-        var positionSec = payload.positionSec || 0;
-        // 选区（秒）：给了且 out>in 才裁剪；省略则整段插入
-        var inSec = (typeof payload.inSec === 'number') ? payload.inSec : null;
-        var outSec = (typeof payload.outSec === 'number') ? payload.outSec : null;
-        var hasRange = (inSec !== null && outSec !== null && outSec > inSec);
-
         var seq = app.project.activeSequence;
         if (!seq) return JSON.stringify({ error: '没有激活的序列' });
+        var positionSec = request ? seq.getPlayerPosition().seconds : payload.positionSec;
+        if (typeof positionSec !== 'number' || !isFinite(positionSec) || positionSec < 0)
+            return JSON.stringify({ error: '无法读取播放头位置，请重新选择时间线' });
+        var aTrackIndex = payload.trackIndex == null ? seq.audioTracks.numTracks - 1 : payload.trackIndex;
+        var track = seq.audioTracks[aTrackIndex];
+        if (!track) return JSON.stringify({ error: '目标音轨不存在，请检查插入设置' });
+        if (track.isLocked && track.isLocked()) return JSON.stringify({ error: '目标音轨已锁定' });
+        var inSec = payload.inSec, outSec = payload.outSec;
+        var hasRange = inSec != null || outSec != null;
+        if (hasRange && (typeof inSec !== 'number' || typeof outSec !== 'number' ||
+                !isFinite(inSec) || !isFinite(outSec) || inSec < 0 || outSec - inSec < 0.0499999))
+            return JSON.stringify({ error: '选段无效，至少需要 0.05 秒' });
 
-        // 1. 导入到项目（返回 boolean）
-        var f = new File(filePath);
-        if (!f.exists) return JSON.stringify({ error: '文件不存在: ' + filePath });
-        var ok = app.project.importFiles([f.fsName], true, app.project.rootItem, false);
-        if (!ok) return JSON.stringify({ error: '导入失败（importFiles 返回 false）' });
-
-        // 2. 按路径找回刚导入的 ProjectItem
-        var projectItem = null;
-        try {
-            var found = app.project.rootItem.findItemsMatchingMediaPath(f.fsName, 1);
-            if (found && found.length !== undefined && found.length > 0) projectItem = found[0];
-            else if (found && found.length === undefined) projectItem = found;
-        } catch (e) {}
-        if (!projectItem) return JSON.stringify({ error: '导入成功但未找到 ProjectItem' });
-
-        var TICKS = 254016000000;
-
-        // 3. 有选区：先在素材上设 in/out，插入时只进这一段
-        //    （这样插到时间轴的片段自带裁剪，且不产生额外子片段文件）
-        if (hasRange) {
-            try {
-                var inT = String(Math.round(inSec * TICKS));
-                var outT = String(Math.round(outSec * TICKS));
-                // mediaType: 1=视频, 2=音频, 4=全部
-                var r1 = projectItem.setInPoint(inT, 2);
-                var r2 = projectItem.setOutPoint(outT, 2);
-                if (r1 !== 0 || r2 !== 0) {
-                    try { projectItem.setInPoint(inT, 4); } catch (e) {}
-                    try { projectItem.setOutPoint(outT, 4); } catch (e) {}
-                }
-            } catch (e) {
-                return JSON.stringify({ error: '设置选区失败: ' + e.toString() });
-            }
+        var f = new File(payload.path);
+        if (!f.exists) return JSON.stringify({ error: '文件不存在: ' + payload.path });
+        var root = app.project.rootItem;
+        var findSource = function () {
+            // 排除子剪辑，以免上次的选段成为本次的整段。
+            var found = root.findItemsMatchingMediaPath(f.fsName, 1);
+            return found && found.length !== undefined ? found[0] : found;
+        };
+        var projectItem = findSource();
+        if (!projectItem) {
+            if (!app.project.importFiles([f.fsName], true, root, false))
+                return JSON.stringify({ error: '导入失败，请检查格式' });
+            projectItem = findSource();
         }
-
-        // 4. 计算 ticks，插入到最末一条音轨（新音频不会覆盖已有内容）
+        if (!projectItem) return JSON.stringify({ error: '未找到导入的音频素材' });
+        var TICKS = 254016000000;
+        if (hasRange) {
+            var cutName = projectItem.name + ' [' + inSec.toFixed(3) + '-' + outSec.toFixed(3) + 's]';
+            var cut = projectItem.createSubClip(cutName, String(Math.round(inSec * TICKS)),
+                String(Math.round(outSec * TICKS)), 1, 0, 1);
+            if (!cut || !cut.name) return JSON.stringify({ error: '无法创建音频子剪辑，已取消插入' });
+            projectItem = cut;
+        }
         var ticks = String(Math.round(positionSec * TICKS));
-        var aTrackIndex = seq.audioTracks.numTracks - 1;
-        if (aTrackIndex < 0) aTrackIndex = 0;
-        seq.audioTracks[aTrackIndex].insertClip(projectItem, ticks, -1, aTrackIndex);
+        if (track.insertClip(projectItem, ticks, -1, aTrackIndex) === false)
+            return JSON.stringify({ error: '插入失败，请检查目标音轨' });
 
         return JSON.stringify({
             ok: true, trackIndex: aTrackIndex, positionSec: positionSec, name: f.name,

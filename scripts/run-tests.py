@@ -32,6 +32,8 @@ ROOT = os.path.dirname(HERE)          # 插件根（com.vh.atelier）
 JOBS = [
     # (脚本名, 运行器, gate, 说明, 需要的额外参数)
     ("test-regression.js", "node", True,  "回归测试：锁历史坑（changelog/版本号/共享模块/落盘）", None),
+    ("test-sound-settings.py", "python", True, "插件设置、快捷键录入和波形选段", None),
+    ("test-sound-insert.js", "node", True, "音频回插、子剪辑和快捷键规则", None),
     ("test-library-ux.js", "node", True, "两库试听、音量、连续切换、搜索与筛选", None),
     ("test-script-navigation.py", "python", True, "剧本跳集、查找、复制和翻译作用域", None),
     ("test-workbench.py", "python", True, "工作台窄栏、快速查找、时间线确认和进度筛选", None),

@@ -128,7 +128,53 @@
         return Math.min(max, Math.max(min, v));
     }
 
+    // v2 的四份专用权重和底层模型是两组依赖。离线运行时，仓库名必须能从缓存解析。
+    function inspectV2(pkg) {
+        var appDir = path.join(pkg, 'app'), missing = [];
+        function large(file, size) {
+            try { return fs.statSync(file).size >= size; } catch (e) { return false; }
+        }
+        [['Plachta__Seed-VC/v2/cfm_small.pth', 353349694, 'CFM'],
+         ['Plachta__Seed-VC/v2/ar_base.pth', 358846893, 'AR'],
+         ['Plachta__ASTRAL-quantization/bsq32/bsq32_light.pth', 78156693, 'BSQ32'],
+         ['Plachta__ASTRAL-quantization/bsq2048/bsq2048_light.pth', 78181599, 'BSQ2048']].forEach(function (w) {
+            if (!large(path.join(appDir, 'local_models', w[0]), w[1] * .98)) missing.push(w[2]);
+        });
+        var config;
+        try { config = fs.readFileSync(path.join(appDir, 'configs/v2/vc_wrapper.yaml'), 'utf8'); }
+        catch (e) { return missing.concat('v2 配置'); }
+        ['openai/whisper-small','facebook/hubert-large-ll60k','nvidia/bigvgan_v2_22khz_80band_256x'].forEach(function (id) {
+            if (config.indexOf(id) === -1) return;
+            var dir = path.join(appDir, 'cache', 'hub', 'models--' + id.replace('/', '--'));
+            try {
+                var rev = fs.readFileSync(path.join(dir, 'refs', 'main'), 'utf8').trim();
+                var folder = path.join(dir, 'snapshots', rev);
+                var weights = id.indexOf('openai/') === 0 ? ['tokenizer.json'] :
+                    ['model.safetensors', 'pytorch_model.bin', 'bigvgan_generator.pt'];
+                if (large(path.join(folder, 'config.json'), 10) && weights.some(function (name) {
+                    return large(path.join(folder, name), 1024);
+                })) return;
+            } catch (e) {}
+            missing.push(id.split('/')[1]);
+        });
+        return missing;
+    }
+    window.__vhV2Status = function (pkg) {
+        if (!pkg) pkg = pkgCandidates().find(function (p) { return probePkg(p).ok; });
+        if (!pkg) return '未找到便携包';
+        var miss = inspectV2(pkg);
+        return miss.length ? '请检查离线依赖 · ' + miss.join('、') + '。可先用 v1' : '已找到 v2 依赖';
+    };
+    function engineStatus() {
+        if (!state.pkg || state.fetching || state.child || state.preparing) return;
+        if (el.engine && el.engine.value === 'v2') {
+            var msg = window.__vhV2Status(state.pkg);
+            setStatus(msg, msg.indexOf('请检查') === 0 ? 'warn' : 'ok');
+        } else setStatus('已找到换音色 v1 引擎', 'ok');
+    }
+
     function syncEngineUI() {
+        engineStatus();
         var eng = (el.engine && el.engine.value) || 'v1';
         if (el.v1Box) el.v1Box.style.display = (eng === 'v1') ? '' : 'none';
         if (el.v2Box) el.v2Box.style.display = (eng === 'v2') ? '' : 'none';
@@ -183,7 +229,7 @@
         state.pipeline = hit.info.pipeline;
         state.refs = listRefs();
         renderRefs();
-        setStatus('换音色引擎就绪', 'ok');
+        engineStatus();
         if (el.text) el.text.title = hit.pkg;
         if (el.cfg) el.cfg.style.display = 'none';
         return true;
@@ -386,7 +432,7 @@
             state.fetching = false;
             state.fetchChild = null;
             if (el.fetchV2) { el.fetchV2.disabled = false; el.fetchV2.textContent = '⬇ v2 权重'; }
-            if (code === 0) { setStatus('v2 权重下载完成，可切到 v2 引擎', 'ok'); }
+            if (code === 0) { engineStatus(); }
             else { setStatus('权重下载未完成（网络慢可再点一次续传）', 'warn'); }
         });
     }
@@ -500,7 +546,9 @@
                 setProg(100, code === 0 ? '完成' : '失败');
                 if (code !== 0) {
                     var tail = (errBuf || buf || '').split(/\r?\n/).filter(Boolean).slice(-6).join(' / ');
-                    setStatus('生成失败（退出码 ' + code + '）：' + tail, 'err');
+                    var miss = engine === 'v2' ? inspectV2(state.pkg) : [];
+                    setStatus(miss.length ? 'v2 生成失败，请检查离线依赖 · ' + miss.join('、') + '。可先用 v1' :
+                        '生成失败（退出码 ' + code + '）：' + tail, 'err');
                     log('失败：' + tail, 'err');
                     return;
                 }
@@ -756,7 +804,7 @@
             var v = (el.pkgInput && el.pkgInput.value || '').trim();
             if (!v) { setStatus('目录为空', 'err'); return; }
             try { localStorage.setItem(PKG_KEY, v); } catch (e) {}
-            if (detectPkg()) setStatus('已保存：' + v, 'ok');
+            if (detectPkg()) log('已保存：' + v, 'ok');
         });
         if (el.pkgBrowse) el.pkgBrowse.addEventListener('click', function () {
             try {

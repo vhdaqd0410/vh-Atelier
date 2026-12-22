@@ -19,7 +19,6 @@
     var peaksFile = path.join(collectDir, 'musiclib_peaks.json');      // 波形峰值索引 {path: {dur, peaks, ext, mtime}}
 
     var AUDIO_EXTS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'aiff', 'aif', 'wma'];
-    var MAX_FILES = 20000;
     var ITEM_H = 56;          // 须与 CSS .mllib-item height 一致
     var WINDOW_PAD = 10;
     var PEAKS_SAMPLES = 1200;  // 波形峰值采样点数（每条）
@@ -127,15 +126,19 @@
     }
 
     // ================= 扫描构建目录树 =================
-    function buildTree(root) {
+    var scanVersion = 0;
+    function* buildTree(root) {
         var rootNode = { abs: root, name: path.basename(root) || root, depth: 0, children: [], parent: null, dirs: 0, files: 0 };
         var stack = [rootNode];
         while (stack.length) {
             var node = stack.pop();
+            yield;
             var items;
-            try { items = fs.readdirSync(node.abs, { withFileTypes: true }); } catch (e) { continue; }
+            try { items = fs.readdirSync(node.abs, { withFileTypes: true }); }
+            catch (e) { if (node === rootNode) throw e; continue; }
             var music = [];
             for (var i = 0; i < items.length; i++) {
+                if (i % 64 === 63) yield;
                 var it = items[i];
                 if (it.isDirectory()) {
                     var dn = path.join(node.abs, it.name);
@@ -170,12 +173,16 @@
     }
 
     function scanAndCache(dirPath) {
-        busy = true;
+        if (dirPath !== rootDir) return;
+        var ticket = ++scanVersion, walk = buildTree(dirPath), t0 = Date.now();
         setStatus('正在扫描 ' + dirPath + ' ...', '');
-        setTimeout(function () {
+        setTimeout(function advance() {
+            if (ticket !== scanVersion || dirPath !== rootDir) return;
             try {
-                var t0 = Date.now();
-                var root = buildTree(dirPath);
+                var end = Date.now() + 12, step;
+                do { step = walk.next(); } while (!step.done && Date.now() < end);
+                if (!step.done) { setTimeout(advance, 5); return; }
+                var root = step.value;
                 rootDir = dirPath;
                 treeRoot = root;
                 flattenTree(root);
@@ -208,7 +215,6 @@
                 setStatus('扫描出错: ' + e.message, 'err');
                 log('scan error ' + e.message);
             }
-            busy = false;
         }, 30);
     }
 
@@ -620,10 +626,12 @@
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
                     },
+                    title: f.name,
+                    onPreview: function (a, b) { playFrom(f, a, null, b); },
                     onSend: function (a, b) { insertToTimeline(f, a, b); },
                     onChange: function (a, b) {
                         setStatus('已选区 ' + formatDur(a) + ' → ' + formatDur(b) +
-                            '（' + (b - a).toFixed(2) + 's），点「↧ 送入时间轴」插入播放头', '');
+                            '（' + (b - a).toFixed(2) + 's），可在下方试听和微调', '');
                     },
                     onClear: function () { setStatus('已清除选区', ''); }
                 });
@@ -652,6 +660,7 @@
             }
         });
         ws.on('finish', function () {
+            if (ws.__previewEnd != null) { ws.__previewEnd = null; return; }
             if (curWs === ws) onTrackEnd();
         });
 
@@ -762,7 +771,7 @@
         }, 12000) };
     }
 
-    function playFrom(f, sec, ratio) {
+    function playFrom(f, sec, ratio, endSec) {
         var item = renderedMap[f.fullPath];
         if (!item || !curWs || item.__ws !== curWs) stopPlayback();
         ensureReady(f, function (ws) {
@@ -775,7 +784,9 @@
                 var d = curWs.getDuration() || 1;
                 if (ratio != null) sec = ratio * d;
                 curWs.seekTo(Math.min(1, Math.max(0, (sec || 0) / d)));
-                curWs.play();
+                curWs.__previewEnd = endSec;
+                if (endSec != null) curWs.play(sec, endSec);
+                else curWs.play();
             } catch (e) {}
             syncPlayUI(f);
             mlRemember(f, sec || 0);
@@ -941,29 +952,13 @@
     // ================= 插入时间线 =================
     function insertToTimeline(f, inSec, outSec) {
         if (busy) return;
-        var hasRange = (typeof inSec === 'number' && typeof outSec === 'number' && outSec > inSec);
-        setStatus('正在获取播放头位置...', '');
-        csInterface.evalScript('sfxGetPlayerPosition()', function (posResult) {
-            var posSec = 0;
-            try { var pr = JSON.parse(posResult); posSec = pr.positionSec || 0; } catch (e) {}
-            busy = true;
-            var rangeTxt = hasRange ? ('，选区 ' + formatDur(inSec) + '→' + formatDur(outSec)) : '';
-            setStatus('正在插入时间线: ' + f.name + rangeTxt + ' @ ' + formatDur(posSec) + ' ...', '');
-            var payload = { path: f.fullPath, positionSec: posSec };
-            if (hasRange) { payload.inSec = inSec; payload.outSec = outSec; }
-            csInterface.evalScript('sfxInsertPayload = ' + JSON.stringify(payload) + ';', function () {
-                csInterface.evalScript('sfxInsertToTimelineStr()', function (result) {
-                    busy = false;
-                    try {
-                        var data = JSON.parse(result);
-                        if (data.ok) setStatus('已插入时间线 @ ' + formatDur(data.positionSec) +
-                            '（音轨 ' + (data.trackIndex + 1) + '）' +
-                            (data.ranged ? '，已裁剪到选区 ' + formatDur(data.inSec) + '→' + formatDur(data.outSec) : '') +
-                            '：' + data.name, 'ok');
-                        else setStatus(data.error || '插入失败', 'err');
-                    } catch (e) { setStatus('插入解析失败: ' + result, 'err'); }
-                });
-            });
+        busy = true;
+        setStatus('正在插入 ' + f.name + '…', '');
+        window.VHKeys.insert(csInterface, 'musiclib', f.fullPath, inSec, outSec, function (data) {
+            busy = false;
+            if (!data.ok) { setStatus(data.error || '插入失败', 'err'); return; }
+            setStatus('已插入 A' + (data.trackIndex + 1) + ' · ' + formatDur(data.positionSec) +
+                (data.ranged ? ' · 选段 ' + data.durationSec.toFixed(2) + ' 秒' : '') + ' · ' + f.name, 'ok');
         });
     }
 

@@ -1,7 +1,5 @@
 // vh-Atelier 后台桥（隐藏面板）
-// 职责：PR 启动时自动加载（AutoVisible=false），负责拉起网易云音乐本地服务（ncm）。
-// 历史：曾 spawn vh_keyhook.exe 做全局音效搜索热键（Ctrl+F2 唤起搜索浮窗），
-//       2026-09 应需求移除全局搜索功能后，keyhook 链不再需要，此面板仅保留服务管理。
+// PR 启动时探测网易云服务。快捷键由 search-bridge.js 单独管理。
 (function () {
     var cs = new CSInterface();
     var fs = require('fs');

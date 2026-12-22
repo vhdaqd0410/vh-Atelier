@@ -1477,6 +1477,7 @@
     } catch (e) {}
   }
   // ===== 初始化 =====
+  window.__vhRefreshRoots = renderRootSel;
   window.__mediaOnShow = function () {
     refreshProjInfo();
     if (!el.tree.innerHTML.trim() || !currentRoot) renderRootSel();

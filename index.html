@@ -5,6 +5,7 @@
     <title>vh-Atelier</title>
     <link rel="stylesheet" href="css/atelier.css">
     <link rel="stylesheet" href="css/studio.css">
+    <link rel="stylesheet" href="css/preferences.css">
     <link rel="stylesheet" href="css/subtitle-flow.css">
     <link rel="stylesheet" href="css/voice-flow.css">
     <link rel="stylesheet" href="css/task-flow.css">
@@ -24,6 +25,9 @@
         <button type="button" id="btnLogView" class="log-btn" title="查看运行日志" aria-label="查看运行日志">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h4"/></svg>
             <span id="logBadge" class="log-badge" style="display:none;">0</span>
+        </button>
+        <button type="button" id="atPrefs" title="插件设置" aria-label="插件设置" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 1-2h4l1 2 3 2 2-.2 2 3-1.5 2v3l1.5 2-2 3-2-.2-3 1.5-1 2h-4l-1-2-3-1.5-2 .2-2-3 1.5-2v-3l-1.5-2 2-3 2 .2z"/><circle cx="12" cy="12" r="3.4"/></svg>
         </button>
         <button type="button" id="atMoreBtn" class="log-btn" title="更多选项" aria-label="更多选项" aria-expanded="false" aria-controls="atMore">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="4"/></svg>
@@ -906,7 +910,7 @@
                     <option value="v1">v1 · 通用快速</option>
                     <option value="v2">v2 · 抑制原音色</option>
                 </select>
-                <button class="secondary mini" id="vcvFetchV2" title="下载 v2 四个权重（约 870MB，断点续传；下完才能用 v2）">⬇ v2 权重</button>
+                <button class="secondary mini" id="vcvFetchV2" title="下载 v2 四个权重（约 870MB，支持断点续传）。还需配置底层离线模型">⬇ v2 权重</button>
             </div>
             <div class="hint" style="margin-top:4px;">v1 生成快。v2 更贴近目标音色，需另下载权重。</div>
 
@@ -2999,8 +3003,10 @@
     <script src="js/errorlog.js"></script>
     <script src="js/log-overlay.js"></script>
     <script src="js/updater.js"></script>
+    <script src="js/audio-actions.js"></script>
     <script src="js/main.js"></script>
     <script src="js/workbench.js"></script>
+    <script src="js/preferences.js"></script>
     <script src="js/timeline-bar.js"></script>
     <script src="js/utils.js"></script>
     <script src="js/localsvc.js"></script>

@@ -162,6 +162,8 @@
         if (row) activate(Number(row.dataset.index));
     });
     document.addEventListener('keydown', function (event) {
+        var prefs=document.getElementById('vhSettings');
+        if(prefs && !prefs.hidden)return;
         if (!dialog.hidden) {
             // 输入法选字、空格及 Esc 都不能落到后台的播放器或剧本。
             event.stopImmediatePropagation();
