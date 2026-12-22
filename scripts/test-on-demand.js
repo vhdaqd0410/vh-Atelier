@@ -19,15 +19,6 @@ const context={window:{__vhAcRoot:()=>temp,__vhAcBackend:()=>'cpu'},SystemPath:{
  CSInterface:function(){this.getSystemPath=()=>temp;},CustomEvent:function(){},
  document:{addEventListener(){},dispatchEvent(){}},URL,require:n=>n==='https'?web:require(n)};
 (async()=>{
-    const src=read('bgm/server.js');
-    const scan=vm.runInNewContext('('+src.slice(src.indexOf('async function scanWav('),src.indexOf('function justCount('))+')',{
-        wavTo8kFloat32:n=>new Float32Array(n).fill(.12),audioMatch:async()=>[]
-    });
-    for(const [samples,windows] of [[23984,1],[47900,3],[23000,0],[48000,3]]){
-        const result=await scan({GenerateFP:async data=>{assert.strictEqual(data.length,24000);return 'fp';}},samples,'',{});
-        assert.strictEqual(result.windows,windows);
-    }
-    console.log('[OK] 短剧识曲 3 秒与 6 秒边界，过短音轨不补齐');
     vm.runInNewContext(read('js/model-catalog.js'),context);
     vm.runInNewContext(read('js/model-store.js'),context);
     const c=context.window.VHModelCatalog,m=context.window.VHModels;

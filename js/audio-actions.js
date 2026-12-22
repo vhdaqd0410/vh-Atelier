@@ -5,7 +5,7 @@
         quick: '音效快搜', sfx:'打开音效库', musiclib:'打开音乐库', media:'素材', script:'剧本',
         subtitle:'字幕识别', check:'字幕校对', export:'交付', separate:'两轨分离',
         audiocpp:'三轨分离', clone:'语音克隆', voiceconv:'换音色', 'ac-sfx':'生成音效',
-        breeze:'朗读设计',bgm:'短剧扒歌','ac-voice':'多模型合成','ac-music':'生成音乐','ac-create':'声场设计',music:'网易云音乐',soundtrack:'聚合搜歌',
+        breeze:'朗读设计',bgm:'听歌识曲','ac-voice':'多模型合成','ac-music':'生成音乐','ac-create':'声场设计',music:'网易云音乐',soundtrack:'聚合搜歌',
         progress:'项目进度', finder:'找功能', settings:'插件设置'
     };
     function defaults() { return {keys:{quick:'Ctrl+F2',finder:'Alt+/'}, sfx:-1, musiclib:-1}; }

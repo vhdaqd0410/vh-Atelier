@@ -133,15 +133,15 @@ console.log('\n=== 坑 3：本地服务管理共用 js/localsvc.js ===');
     ok('index.html 已引入 localsvc.js', idx.indexOf('js/localsvc.js') >= 0);
 
     // 加载顺序：localsvc 必须在三个使用方之前
-    const order = ['js/localsvc.js', 'js/music.js', 'js/bgm.js', 'js/video.js']
+    const order = ['js/localsvc.js', 'js/music.js', 'js/listen.js', 'js/video.js']
         .map(function (s) { return idx.indexOf(s); });
     ok('localsvc 先于 music/bgm 加载', (function () {
-    var i1 = idx.indexOf('js/localsvc.js'), i2 = idx.indexOf('js/music.js'), i3 = idx.indexOf('js/bgm.js');
+    var i1 = idx.indexOf('js/localsvc.js'), i2 = idx.indexOf('js/music.js'), i3 = idx.indexOf('js/listen.js');
     return i1 >= 0 && i2 > i1 && i3 > i1;
 })());
 
     // 三个板块应委托到共享模块
-    ['bgm.js', 'music.js', 'video.js'].forEach(function (f) {
+    ['music.js', 'video.js'].forEach(function (f) {
         const s = fs.readFileSync(path.join(JS, f), 'utf8');
         ok(f + ' 调用 __vhLocalSvc.create', /__vhLocalSvc\.create\(/.test(s));
         ok(f + ' api 委托 svc.api', /return svc\.api\(/.test(s));
@@ -183,7 +183,7 @@ console.log('\n=== 坑 4：关键链路失败落盘 ===');
         ['video.js', /__vhLog\.err\('\[video\]/, '视频下载'],
         ['enhance.js', /__vhLog\.err\('\[enhance\]/, '超分/去字幕'],
         ['media.js', /__vhLog\.err\('\[media\]/, '素材导入'],
-        ['bgm.js', /__vhLog\.err\('\[bgm\]/, '短剧扒歌']
+        ['listen.js', /__vhLog\.err\('\[listen\]/, '听歌识曲']
     ];
     targets.forEach(function (t) {
         const s = fs.readFileSync(path.join(JS, t[0]), 'utf8');
@@ -192,340 +192,16 @@ console.log('\n=== 坑 4：关键链路失败落盘 ===');
 }
 
 // ============================================================
-console.log('\n=== 坑 5：短剧扒歌播放器（反馈与控件）===');
+console.log('\n=== 听歌识曲 · 独立面板 ===');
 {
-    const idx = read('index.html');
-    const bgm = read('js/bgm.js');
-
-    // 1) 播放器不得再用原生 controls（与自制控制条重复，两套控件干同一件事）
-    const videoTag = (idx.match(/<video[^>]*id="bgmV"[^>]*>/) || [''])[0];
-    ok('bgmV 不再带原生 controls', videoTag !== '' && !/\bcontrols\b/.test(videoTag), videoTag.slice(0, 80));
-    ok('bgmV 存在', videoTag !== '');
-
-    // 2) 就绪前遮罩的四个必需元素
-    ['bgmBuf', 'bgmBufMsg', 'bgmBufBarWrap', 'bgmBufFill', 'bgmBufSub', 'bgmBufCancel'].forEach(function (id) {
-        ok('遮罩元素 ' + id + ' 存在', new RegExp('id="' + id + '"').test(idx));
-    });
-
-    // 3) 遮罩必须在播放器画面区内（否则盖不住视频）
-    const stageIdx = idx.indexOf('bgm-player-stage');
-    const bufIdx = idx.indexOf('id="bgmBuf"');
-    const barIdx = idx.indexOf('id="bgmBar"');
-    ok('bgmBuf 在 bgm-player-stage 内', stageIdx >= 0 && bufIdx > stageIdx && bufIdx < barIdx, `${stageIdx}/${bufIdx}/${barIdx}`);
-
-    // 4) 控制条已挪入播放器，且带全屏按钮
-    ok('bgmBar 已挪入播放器（在 bgmBuf 之后）', barIdx > bufIdx);
-    ok('控制条含全屏按钮', /id="btnBgmBarFull"/.test(idx));
-    ['btnBgmBarPlay', 'bgmBarVol', 'btnBgmBarPrev', 'btnBgmBarNext', 'btnBgmBarPick', 'btnBgmBarFull']
-        .forEach(function (id) {
-            ok('控制条含 ' + id, new RegExp('id="' + id + '"').test(idx));
-        });
-    // 进度条只有一条（画面下方那条），控制条内不再重复放进度条
-    ok('控制条内无重复进度条', !/id="bgmBarSeek"/.test(idx));
-    ok('控制条内无停止按钮（已并入播放/暂停）', !/id="btnBgmBarStop"/.test(idx));
-
-    // 5) CSS 必须定义了遮罩与旋转动画
-    const css = read('css/atelier.css');
-    ok('CSS 有 .bgm-buf', /\.bgm-buf\s*\{/.test(css));
-    ok('CSS 有旋转动画 keyframes', /@keyframes\s+bgm-buf-rotate/.test(css));
-    ok('CSS 有 .bgm-buf-fill 进度色', /\.bgm-buf-fill\s*\{/.test(css));
-    ok('CSS 有 .bgm-player-bar 覆盖', /\.bgm-player-bar\s*\{/.test(css));
-
-    // 6) JS：关键行为必须存在
-    ok('有 bufShow', /function bufShow\s*\(/.test(bgm));
-    ok('有 bufHide', /function bufHide\s*\(/.test(bgm));
-    ok('有 waitCanPlay（不再静默黑屏）', /function waitCanPlay\s*\(/.test(bgm));
-    ok('waitCanPlay 监听 canplay', /addEventListener\('canplay'/.test(bgm));
-    ok('waitCanPlay 监听 error', /addEventListener\('error'/.test(bgm));
-    ok('有加载超时兜底', /加载超时|setTimeout\(function \(\) \{\s*\n\s*done\(false/.test(bgm));
-
-    // 7) 关键回归：playLocal 不得再“load+play 一把梭、错误被吞”
-    ok('playLocal 不再直接 load+play 吞错误', !/v\.load\(\); v\.play\(\)\.catch\(function \(\) \{\}\);/.test(bgm));
-    // playLocal 应通过 waitCanPlay 接管就绪
-    const pl = bgm.slice(bgm.indexOf('function playLocal'));
-    ok('playLocal 调用 waitCanPlay', /waitCanPlay\(v, ep/.test(pl.slice(0, 2000)));
-
-    // 7) 高亮 bug 防复发（曾经的坑）：重画色块后必须重置高亮缓存，
-    //    否则 syncEpTimelineCurrent 会因缓存提前 return，新色块永远不亮。
-    ok('drawEpTimeline 重画后重置 epTlCurId', /重建色块后必须重置高亮缓存/.test(bgm));
-    ok('高亮态有放大效果（scaleY）', /\.bgm-mark\.is-current[\s\S]{0,300}scaleY/.test(css));
-    ok('高亮态有白边+发光', /\.bgm-mark\.is-current[\s\S]{0,400}box-shadow[^;]*0 0 0 2px/.test(css));
-    ok('容差为双向（前后都算）', /var TOL = 1\.5/.test(bgm) && /t < a\) \? \(a - t\)/.test(bgm));
-
-    // 7) 气泡提示（代替原先盖在画面上的常驻信息块）
-    ok('气泡元素存在', /id="bgmNowSong"/.test(idx));
-    ok('气泡带 bgm-nsbub 类', /id="bgmNowSong" class="bgm-nsbub"/.test(idx));
-    ok('气泡在进度条容器内', idx.indexOf('id="bgmNowSong"') > idx.indexOf('id="bgmProgWrap"'));
-    ok('气泡在 foot（不在画面区）', idx.indexOf('id="bgmNowSong"') > idx.indexOf('bgm-player-foot'));
-    ok('CSS 有 .bgm-nsbub', /\.bgm-nsbub\s*\{/.test(css));
-    ok('气泡有入场态 is-in', /\.bgm-nsbub\.is-in/.test(css));
-    ok('气泡有 transition 动画', /\.bgm-nsbub\s*\{[\s\S]{0,900}transition:/.test(css));
-    ok('气泡默认收起（opacity 0）', /\.bgm-nsbub\s*\{[\s\S]{0,600}opacity:\s*0/.test(css));
-    ok('旧 #bgmNowSong 常驻样式已清', !/#bgmNowSong\s*\{[^}]*border-left-width/.test(css));
-    ok('tickOverlay 控制 is-in', /tickOverlay[\s\S]{0,2000}classList\.add\('is-in'\)/.test(bgm));
-    ok('tickOverlay 播完收回', /classList\.remove\('is-in'\)/.test(bgm));
-    ok('气泡靠右时改右对齐', /rightSide \? 'auto' : pct/.test(bgm));
-
-    // 8) 点播放历史继续 -> 自动播放
-    ok('resumeInto 有 autoPlay 参数', /function resumeInto\(ep, pos, autoPlay\)/.test(bgm));
-    ok('点历史继续传 autoPlay=true', /resumeInto\(wantEp, wantPos, true\)/.test(bgm));
-    ok('重开面板恢复不传 autoPlay（不自动播）', /resumeInto\(wantEp, st\.pos \|\| 0\);/.test(bgm));
-
-    // 10) 剧集收藏
-    ok('榜单行有收藏标签', /id="bgmFavTab"[^>]*data-kind="fav"/.test(idx));
-    ok('JS 有 FAV_KEY', /var FAV_KEY = 'vh_bgm_fav_series'/.test(bgm));
-    ok('JS 有 toggleFavSeries', /function toggleFavSeries\s*\(/.test(bgm));
-    ok('JS 有 isFavSeries', /function isFavSeries\s*\(/.test(bgm));
-    ok('JS 有 renderFavGrid', /function renderFavGrid\s*\(/.test(bgm));
-    ok('JS 有 refreshFavCards', /function refreshFavCards\s*\(/.test(bgm));
-    ok('loadHot 支持 fav 走本地', /hotKind === 'fav'/.test(bgm));
-    ok('卡片渲染带 data-sid', /el\.setAttribute\('data-sid'/.test(bgm));
-    ok('卡片渲染色含星标', /bgm-card-fav/.test(bgm));
-    ok('星标点击不冒泡到卡片', /st\.addEventListener\('click'[\s\S]{0,120}stopPropagation/.test(bgm));
-    ok('上限 200 条', /FAV_MAX = 200/.test(bgm));
-    ok('CSS 有 .bgm-card-fav', /\.bgm-card-fav\s*\{/.test(css));
-    ok('CSS 有已收藏金色态', /\.bgm-card-fav\.is-on/.test(css));
-
-    // 11) 已下载页 + 剧集右键菜单
-    ok('榜单行有已下载标签', /id="bgmDlTab"[^>]*data-kind="downloaded"/.test(idx));
-    ok('JS 有 rebuildDlSeries（文件名反推聚合）', /function rebuildDlSeries\s*\(/.test(bgm));
-    ok('聚合按 _<4位集号> 约定', /\/\^\(\.\*\)_\(\\d\{4\}\)/.test(bgm));
-    ok('JS 有 dlEpsOf', /function dlEpsOf\s*\(/.test(bgm));
-    ok('JS 有 renderDlGrid', /function renderDlGrid\s*\(/.test(bgm));
-    ok('JS 有 delDlFiles', /function delDlFiles\s*\(/.test(bgm));
-    ok('删除走 /local-delete', /post\('\/local-delete'/.test(bgm));
-    ok('删除有二次确认', /function delDlFiles[\s\S]{0,300}confirm\(/.test(bgm));
-    ok('JS 有 playDlEp', /function playDlEp\s*\(/.test(bgm));
-    ok('JS 有 showSeriesMenu', /function showSeriesMenu\s*\(/.test(bgm));
-    ok('卡片挂 contextmenu', /el\.addEventListener\('contextmenu'/.test(bgm));
-    ok('菜单含下载该剧', /⬇ 下载该剧/.test(bgm));
-    ok('JS 有 downloadWholeSeries', /function downloadWholeSeries\s*\(/.test(bgm));
-    ok('下载该剧自动跳过已下载', /dlEpsOf\(info\.name/.test(bgm));
-    ok('CSS 有 .bgm-dl-series', /\.bgm-dl-series\s*\{/.test(css));
-    ok('CSS 有 .bgm-dl-ep', /\.bgm-dl-ep\s*\{/.test(css));
-    // 服务端安全约束
-    var srv = '';
-    try { srv = read('bgm/server.js'); } catch (e) {}
-    ok('服务端有 /local-delete', /p === '\/local-delete'/.test(srv));
-    ok('服务端删除前校验路径在下载目录内', /insideVideoDir/.test(srv));
-    ok('服务端拒绝目录外路径', /路径不在下载目录内/.test(srv));
-
-    // 12) 弹窗 UI + 下载进度
-    ok('有统一弹窗 bgmDialog', /var bgmDialog = \(function/.test(bgm));
-    ok('弹窗有 confirm', /confirm: function \(opt\)/.test(bgm));
-    ok('弹窗有 alert', /alert: function \(opt\)/.test(bgm));
-    ok('不再用原生 confirm', !/[^.]\bconfirm\('确定删除/.test(bgm) && !/window\.confirm/.test(bgm));
-    ok('CSS 有 .bgm-dlg-mask', /\.bgm-dlg-mask\s*\{/.test(css));
-    ok('CSS 有 .bgm-dlg-btn.is-primary', /\.bgm-dlg-btn\.is-primary/.test(css));
-    ok('CSS 有危险态', /\.bgm-dlg\.is-danger/.test(css));
-    ok('CSS 有 toast 胶囊', /\.bgm-toast\s*\{/.test(css));
-    ok('toast 有入场态', /\.bgm-toast\.is-in/.test(css));
-    ok('flash 改用 toast host', /bgm-toast-host/.test(bgm));
-    // 下载任务登记
-    ok('有 dlJobs 登记表', /var dlJobs = \{\}/.test(bgm));
-    ok('有 dlJobStart', /function dlJobStart\s*\(/.test(bgm));
-    ok('有 dlJobProgress', /function dlJobProgress\s*\(/.test(bgm));
-    ok('有 dlJobFinish', /function dlJobFinish\s*\(/.test(bgm));
-    ok('有 seriesTotalOf', /function seriesTotalOf\s*\(/.test(bgm));
-    // 进度汇总文案
-    ok('进度含「第 N / 共 M 集」', /第 ' \+ ep \+ ' \/ 共 ' \+ ctx\.total \+ ' 集/.test(bgm));
-    ok('进度含本集百分比', /本集 ' \+ pct \+ '%/.test(bgm));
-    ok('副文案含已完成数', /已完成 ' \+ ctx\.done \+ ' \/ ' \+ ctx\.total/.test(bgm));
-    ok('已下载页支持下载中卡片', /downloading\.forEach/.test(bgm));
-    ok('下载中卡片有进度条', /bgm-dl-prog/.test(bgm) && /\.bgm-dl-prog/.test(css));
-    ok('已下载显示 X/总 Y 集', /已下载 ' \+ item\.eps\.length \+ ' \/ ' \+ totalCnt/.test(bgm));
-
-    // 13) 已下载页改封面卡片 + 详情视图
-    ok('已下载用首页同款卡片类', /el\.className = 'bgm-grid-card'/.test(bgm));
-    ok('卡片带 data-dlname', /el\.setAttribute\('data-dlname'/.test(bgm));
-    ok('有封面占位块', /bgm-cover-ph/.test(bgm) && /\.bgm-cover-ph/.test(css));
-    ok('有下载中徽标', /bgm-card-badge/.test(bgm) && /\.bgm-card-badge/.test(css));
-    ok('有已下载标记', /bgm-card-dl-mark/.test(bgm) && /\.bgm-card-dl-mark/.test(css));
-    ok('有剧元数据缓存', /var META_KEY = 'vh_bgm_series_meta'/.test(bgm));
-    ok('有 rememberSeriesMeta', /function rememberSeriesMeta\s*\(/.test(bgm));
-    ok('打开剧集页时记封面', /rememberSeriesMeta\(r\.data\.name, r\.data\)/.test(bgm));
-    ok('下载时记封面', /rememberSeriesMeta\(info\.name \|\| it\.name, info\)/.test(bgm));
-    ok('收藏时记封面', /rememberSeriesMeta\(it\.name, it\)/.test(bgm));
-    // 详情视图
-    ok('有详情容器 bgmDlDetail', /id="bgmDlDetail"/.test(idx));
-    ok('JS 有 showDlDetail', /function showDlDetail\s*\(/.test(bgm));
-    ok('JS 有 closeDlDetail', /function closeDlDetail\s*\(/.test(bgm));
-    ok('点卡片进详情', /showDlDetail\(n\)/.test(bgm));
-    ok('详情页有返回按钮', /id="btnBgmDlBack"/.test(idx));
-    ok('详情页有删除该剧', /id="btnBgmDlDelAll"/.test(idx));
-    ok('切标签时收起详情', /hotKind !== 'downloaded'[\s\S]{0,200}bgmDlDetail/.test(bgm));
-
-    // 14) 详情页全集列表 + 勾选下载
-    ok('有通用下载函数 downloadEps', /function downloadEps\s*\(/.test(bgm));
-    ok('有选取下载 downloadPickedEps', /function downloadPickedEps\s*\(/.test(bgm));
-    ok('有补全剧集信息 fillSeriesInfo', /function fillSeriesInfo\s*\(/.test(bgm));
-    ok('整剧下载复用 downloadEps', /downloadEps\(info, miss\)/.test(bgm));
-    ok('列表按总集数列出', /for \(var ep = 1; ep <= showTotal; ep\+\+\)/.test(bgm));
-    ok('已下载行标记 is-have', /is-have/.test(bgm) && /\.bgm-dl-ep\.is-have/.test(css));
-    ok('未下载行标记 is-missing', /is-missing/.test(bgm) && /\.bgm-dl-ep\.is-missing/.test(css));
-    ok('集列表用紧凑格子（非一集一行）', /bgm-dl-grid/.test(bgm) && /\.bgm-dl-grid\s*\{/.test(css));
-    ok('格子是数字网格布局', /grid-template-columns: repeat\(auto-fill/.test(css));
-    ok('未下载格子可勾选', /is-picked/.test(bgm) && /\.bgm-dl-cell\.is-picked/.test(css));
-    ok('已下载/未下载格子样式不同', /\.bgm-dl-cell\.is-have/.test(css) && /\.bgm-dl-cell\.is-missing/.test(css));
-    ok('格子上有右键菜单', /function showCellMenu\s*\(/.test(bgm));
-    ok('详情页不再用行式列表', !/bgm-dl-epno/.test(bgm.slice(bgm.indexOf('function showDlDetail'), bgm.indexOf('function downloadPickedEps'))));
-    ok('有工具栏', /bgm-dl-toolbar/.test(bgm) && /\.bgm-dl-toolbar\s*\{/.test(css));
-    ok('有「选未下载」', /bgmDlPickMissing/.test(bgm));
-    ok('有「下载选中」', /bgmDlDownloadPicked/.test(bgm));
-    ok('有「一键下载未下载」', /bgmDlDownloadMissing/.test(bgm));
-    ok('下载前与本地比对（跳过已下载）', /have\.indexOf\(e\) >= 0[\s\S]{0,120}skipped\.push/.test(bgm));
-    ok('比对后提示跳过数', /已下载，自动跳过/.test(bgm));
-
-    // 8d) 歌曲色点必须在通用作用域（曾误锁进 .bgm-mini 导致正常模式不可见）
-    ok('列表色点通用样式', /\.bgm-dot\s*\{/.test(css));
-    ok('色点未被锁进小窗作用域', !/^\s*#bgmPlayerWrap\.bgm-mini \.bgm-dot\s*\{[\s\S]{0,60}width/s.test(css.replace(/^[^\n]*\n/m, '')));
-    ok('色点有尺寸与圆形', /\.bgm-dot\s*\{[\s\S]{0,120}width:\s*8px[\s\S]{0,120}border-radius:\s*50%/.test(css));
-    ok('列表色点用 songColor', /bgm-dot[\s\S]{0,80}songColor\(/.test(bgm));
-    ok('进度条色块用 songColor', /bgm-mark[\s\S]{0,200}songColor\(|songColor\([^)]*\)[\s\S]{0,160}bgm-mark/.test(bgm) || /background[^\n]*songColor\(/.test(bgm));
-
-    // 8c) 试听条独立（不再借视频播放器的进度条）
-    ok('试听条独立于视频播放器', /id="bgmSongBar"/.test(idx));
-    ok('试听条有进度与时间', /bgmSongFill/.test(idx) && /bgmSongCur/.test(idx) && /bgmSongDur/.test(idx));
-    ok('试听条有播放/上下首/音量/收起', /btnBgmSongPlay/.test(idx) && /btnBgmSongNext/.test(idx) && /bgmSongVol/.test(idx) && /btnBgmSongClose/.test(idx));
-    ok('syncSongBar 只驱动试听条', /function syncSongBar/.test(bgm) && /e\.fill\.style\.width/.test(bgm));
-    ok('curMedia 只返回视频', /function curMedia\(\) \{\s*return \$\(.bgmV.\);/.test(bgm));
-    ok('已无 songMode 双归属', !/songMode\s*=\s*(true|false)\s*;/.test(bgm));
-    ok('试听条拖拽绑定', /function bindSongBarUI/.test(bgm) && /bgmSongProgHit/.test(bgm));
-    ok('试听条上下首切换', /function songStep/.test(bgm));
-    ok('试听条定位到视频', /btnBgmSongLoc/.test(idx) && /locateInVideo/.test(bgm));
-    ok('CSS 有试听条样式', /\.bgm-songbar\s*\{/.test(css));
-
-    // 9) 恢复播放进度（关面板后重开回到原位置）
-    ok('saveUiState 存 playerOpen', /st\.playerOpen = /.test(bgm));
-    ok('saveUiState 存 pos', /st\.pos = /.test(bgm));
-    ok('currentTime 不可读时用 lastPlayPos 兜底', /st\.pos = ct > 1 \? ct : \(lastPlayPos \|\| 0\)/.test(bgm));
-    ok('有 lastPlayPos 变量', /var lastPlayPos = 0/.test(bgm));
-    ok('timeupdate 写 lastPlayPos', /lastPlayPos = v\.currentTime \|\| 0/.test(bgm));
-    ok('写盘节流（不每帧写 localStorage）', /if \(now - lastPosSaveAt > 3000\)/.test(bgm));
-    ok('restoreUiState 读 playerOpen', /st\.playerOpen && wantEp/.test(bgm));
-    ok('restore 走 resumeInto', /resumeInto\(wantEp, st\.pos \|\| 0\)/.test(bgm));
-    ok('有 resumeInto', /function resumeInto\s*\(/.test(bgm));
-    ok('playLocal 支持 startAtPos/noAutoPlay', /function playLocal\(ep, startAtPos, noAutoPlay\)/.test(bgm));
-    ok('恢复时不自动播（noAutoPlay 分支）', /if \(!noAutoPlay\)/.test(bgm));
-    ok('closePlayer 清恢复标记', /closePlayer[\s\S]{0,900}lastPlayPos = 0/.test(bgm));
-    ok('beforeunload 落盘兜底', /beforeunload[\s\S]{0,600}saveUiState/.test(bgm));
-    ok('转码也透传位置', /startTranscodeFor\(ep, loc, startAtPos, noAutoPlay\)/.test(bgm));
-
-    // 10) 播放历史（首页「接着看」）
-    ok('首页有播放历史区', /id="bgmPlayHistWrap"/.test(idx) && /id="bgmPlayHist"/.test(idx));
-    ok('播放历史在首页（bgmHome）内', idx.indexOf('id="bgmPlayHistWrap"') > idx.indexOf('id="bgmHome"'));
-    ok('有清空按钮', /id="bgmPlayHistClear"/.test(idx));
-    ok('CSS 有 .bgm-ph-item', /\.bgm-ph-item\s*\{/.test(css));
-    ok('CSS 有进度条样式', /\.bgm-ph-prog/.test(css));
-    ok('JS 有 PLAY_HIST_KEY', /var PLAY_HIST_KEY = 'vh_bgm_play_hist'/.test(bgm));
-    ok('JS 有 addPlayHist', /function addPlayHist\s*\(/.test(bgm));
-    ok('JS 有 updatePlayHistPos（不重排）', /function updatePlayHistPos\s*\(/.test(bgm));
-    ok('JS 有 renderPlayHist', /function renderPlayHist\s*\(/.test(bgm));
-    ok('JS 有 openPlayHist', /function openPlayHist\s*\(/.test(bgm));
-    ok('上限 30 条', /PLAY_HIST_MAX = 30/.test(bgm));
-    ok('播放时记历史', /addPlayHist\(\{[\s\S]{0,300}series_id: curSeries/.test(bgm));
-    ok('进度节流更新历史', /updatePlayHistPos\(playEp, lastPlayPos/.test(bgm));
-    ok('onShow 渲染历史', /renderPlayHist\(\);/.test(bgm));
-    ok('清空按钮已绑定', /on\('bgmPlayHistClear'/.test(bgm));
-
-    // 8) 点播未下载时要先亮遮罩
-    const pe = bgm.slice(bgm.indexOf('function playEpisode'));
-    // 线上优先的播放策略：未下载先试在线流，不再直接进下载
-    ok('playEpisode 未下载时先在线并亮遮罩', /bufShow\('正在获取在线片源/.test(pe.slice(0, 2000)));
-
-    // 9) 死引用已清（bgmBarTitle 元素已随旧控制条移除）
-    ok('无 bgmBarTitle 残留引用', !/bgmBarTitle/.test(bgm));
-}
-
-// ============================================================
-console.log('\n=== 坑 6：扒歌播放器体验（交互与布局）===');
-{
-    const idx = read('index.html');
-    const bgm = read('js/bgm.js');
-    const css = read('css/atelier.css');
-
-    // 1) 点击视频播放/暂停
-    ok('绑定 video click 切换播放', /stage\.addEventListener\('click'/.test(bgm));
-
-    // 2) BGM 时间轴叠在视频上
-    ['bgmProgWrap', 'bgmPbarHit', 'bgmPbarFill', 'bgmPbarKnob', 'bgmPbarCur', 'bgmPbarDur', 'bgmMarkerBar']
-        .forEach(function (id) {
-            ok('进度条元素 ' + id + ' 存在', new RegExp('id="' + id + '"').test(idx));
-        });
-    // 进度条在画面下方（foot），不在画面之上 —— 用户明确要求去掉盖住画面的遮罩
-    ok('进度条在 bgm-player-foot 内', idx.indexOf('id="bgmProgWrap"') > idx.indexOf('bgm-player-foot'));
-    ok('视频上不再有叠加遮罩', !/id="bgmEpTimeline"/.test(idx));
-    ok('CSS 有 .bgm-pbar', /\.bgm-pbar\s*\{/.test(css));
-    ok('CSS 有已播填充', /\.bgm-pbar-fill\s*\{/.test(css));
-    ok('CSS 有播放头', /\.bgm-pbar-knob/.test(css));
-    ok('JS 有 drawEpTimeline', /function drawEpTimeline\s*\(/.test(bgm));
-    ok('JS 有 syncEpTimelineCurrent', /function syncEpTimelineCurrent\s*\(/.test(bgm));
-    ok('按真实区间定位（用 at/duration）', /\(\(m\.at \|\| 0\) \/ dur\) \* 100/.test(bgm));
-    ok('timeupdate 同步高亮', /syncEpTimelineCurrent\(\);/.test(bgm));
-
-    // 3) 下载后不抢焦点（视觉留在播放器）
-    ok('renderSeries 支持下 noFocus 参数', /function renderSeries\(opt\)/.test(bgm));
-    ok('renderSeriesNow 尊重 noFocus', /if \(!\(opt && opt\.noFocus\)\) focusSeries\(\)/.test(bgm));
-    // 下载完成后的刷新必须传 noFocus
-    const doneSection = bgm.slice(bgm.indexOf('剧集下载（含 file 的结果）'), bgm.indexOf('if (jobKind === \'batch\')'));
-    ok('下载完成刷新不聚焦', /renderSeries\(\{ noFocus: true \}\)/.test(doneSection));
-    ok('批量完成刷新不聚焦', /refreshLocal\(\)\.then\(function \(\) \{ if \(curSeries\) renderSeries\(\{ noFocus: true \}\)/.test(bgm));
-
-    // 4) 选集按钮与浮层
-    ok('控制条有选集按钮', /id="btnBgmBarPick"/.test(idx));
-    ok('有选集浮层', /id="bgmEpPicker"/.test(idx) && /id="bgmEpPickerGrid"/.test(idx));
-    ok('JS 有 toggleEpPicker', /function toggleEpPicker\s*\(/.test(bgm));
-    ok('JS 有 renderEpPicker', /function renderEpPicker\s*\(/.test(bgm));
-    ok('CSS 有 .bgm-eppick', /\.bgm-eppick\s*\{/.test(css));
-    ok('CSS 有已下载/当前集态', /\.bgm-eppick-item\.is-local/.test(css) && /\.bgm-eppick-item\.is-cur/.test(css));
-
-    // 5) 预加载下一集
-    ok('JS 有 preloadNext', /function preloadNext\s*\(/.test(bgm));
-    ok('预加载在就绪后触发', /setTimeout\(preloadNext/.test(bgm));
-    ok('预加载只下不转（防争抢）', !/preloadNext[\s\S]{0,600}requestTranscode/.test(bgm.slice(bgm.indexOf('function preloadNext'))));
-
-    // 6) playNav 改走遮罩，不再只靠 flash
-    ok('playNav 改调 jumpToEp', /function playNav[\s\S]{0,400}jumpToEp\(ep\)/.test(bgm));
-    ok('有 jumpToEp', /function jumpToEp\s*\(/.test(bgm));
-    ok('jumpToEp 未下载时亮遮罩', /jumpToEp[\s\S]{0,2000}bufShow\('正在切到第 /.test(bgm));
-}
-
-// ============================================================
-console.log('\n=== 坑 7：播放进度条（合一：进度 + BGM 色块）===');
-{
-    const idx = read('index.html');
-    const bgm = read('js/bgm.js');
-    const css = read('css/atelier.css');
-
-    // 1) 进度条是一整条（填充 + 色块层 + 播放头）
-    ok('进度条含已播填充', /id="bgmPbarFill"/.test(idx));
-    ok('进度条含色块层', /id="bgmMarkerBar"/.test(idx));
-    ok('进度条含播放头', /id="bgmPbarKnob"/.test(idx));
-    ok('进度条含左右时间', /id="bgmPbarCur"/.test(idx) && /id="bgmPbarDur"/.test(idx));
-
-    // 2) updateBarFill 驱动新进度条
-    const uf = bgm.slice(bgm.indexOf('function updateBarFill'));
-    ok('updateBarFill 驱动 bgmPbarFill', /bgmPbarFill/.test(uf.slice(0, 700)));
-    ok('updateBarFill 驱动播放头', /bgmPbarKnob/.test(uf.slice(0, 700)));
-
-    // 3) 点击/拖动跳转接到新进度条
-    ok('拖拽绑定在 bgmPbarHit', /var sk = \$\('bgmPbarHit'\)/.test(bgm));
-    ok('不再引用旧 bgmBarSeek', !/bgmBarSeek/.test(bgm));
-
-    // 4) 色块高亮（与旧叠加层一致的视觉）
-    ok('色块有 is-current 高亮', /\.bgm-mark\.is-current/.test(css));
-    ok('色块高亮用放大', /\.bgm-mark\.is-current[\s\S]{0,200}scaleY/.test(css));
-    ok('色块高亮用白边发光', /\.bgm-mark\.is-current[\s\S]{0,300}box-shadow/.test(css));
-
-    // 5) 高亮同步挂在 timeupdate
-    ok('timeupdate 调 syncEpTimelineCurrent', /timeupdate[\s\S]{0,900}syncEpTimelineCurrent\(\);/.test(bgm) && !/!songMode\) syncEpTimelineCurrent/.test(bgm));
-    // 高亮目标从旧 chip 改为 bgmMarkerBar 的子节点
-    ok('高亮作用于 bgmMarkerBar 子节点', /var box = \$\('bgmMarkerBar'\)/.test(bgm));
-
-    // 6) 无 BGM 时仍显示纯进度（不是整条隐藏）
-    const det = bgm.slice(bgm.indexOf('function drawEpTimeline'));
-    ok('无标记时仍显示进度条', /if \(!marks\.length\)[\s\S]{0,200}wrap\.style\.display = ''/.test(det));
-
+    const idx=read('index.html'),css=read('css/atelier.css');
+    const listen=read('js/listen.js');
+    ok('工作台保留原快捷入口',idx.includes('data-tab="bgm">听歌识曲')&&idx.includes('js/listen.js'));
+    ok('不加载追剧和客户端',!/myhongguo|bgm-online|drama-player|bgmV"|js\/bgm\.js/i.test(idx));
+    ok('不再启动短剧服务',!read('js/main.js').includes('__bgmEnsure'));
+    ok('离开面板终止采集',listen.includes('vh:panelchange')&&listen.includes('proc.kill()'));
+    ok('不保存原始录音',!listen.includes('writeFile')&&!read('py/listen_system.py').includes('wave.open'));
+    ok('新界面无剧集控件',!css.includes('.bgm-player'));
     console.log('\n=== 坑 8：导出 AME 队列通道（不占用 PR 渲染）===');
     var expjs = read('js/export.js');
     var hostjsx = read('jsx/host.jsx');
@@ -562,27 +238,19 @@ console.log('\n=== 坑 7：播放进度条（合一：进度 + BGM 色块）==='
     ok('卷标并发去重', /_driveLabelsPending/.test(mjs));
     ok('ensureChildren 支持 COMPUTER', /node\.abs === 'COMPUTER'/.test(mjs));
 
-    console.log('\n=== 坑 10：扒歌下载可选保存目录（与音乐库同一弹窗）===');
-    var bgmSel = read('js/bgm.js');
+    console.log('\n=== 识曲与音乐库 ===');
     var musSel = read('js/music.js');
-    var srvSel = read('bgm/server.js');
-    ok('有 pickSongDir', /function pickSongDir/.test(bgmSel));
-    ok('起始目录取音乐库', /localStorage\.getItem\('mllibDir'\)/.test(bgmSel));
-    ok('复用音乐库选择器', /window\.__vhPickDir/.test(bgmSel));
+    ok('默认使用音乐库目录',listen.includes("localStorage.getItem('mllibDir')"));
+    ok('允许临时改存其他目录',listen.includes('showOpenDialog')&&listen.includes('vh.listen.dir'));
     ok('选择器已抽出公用', /function pickDirDialog/.test(musSel) && /window\.__vhPickDir = pickDirDialog/.test(musSel));
     ok('音乐库原行为保留', /function chooseDlDir\(cb\) \{\s*pickDirDialog/.test(musSel));
-    ok('单个下载先选目录', /pickSongDir\(function \(dir\)/.test(bgmSel) && /doDownloadOneSong/.test(bgmSel));
-    ok('批量下载先选目录', /downloadSelectedSongs[\s\S]{0,500}pickSongDir/.test(bgmSel));
-    ok('下载请求带 dir', /body\.dir = dir/.test(bgmSel));
-    ok('用户取消则中止', /if \(dir === null\) return;/.test(bgmSel));
-    ok('服务端支持 dir', /paramDir \|\| musicDir\(\)/.test(srvSel));
-    ok('服务端返回实际目录', /wantDir \|\| musicDir\(\)/.test(srvSel));
-
+    ok('下载完成后支持 CEP 拖入时间线',listen.includes('com.adobe.cep.dnd.file.0'));
+    ok('禁止覆盖音乐文件',read('js/listen-file.js').includes('COPYFILE_EXCL'));
     console.log('\n=== 坑 11：含 iframe 面板切走不黑屏 ===');
     var mjs2 = read('js/main.js');
     ok('有 IFRAME_PANELS 名单', /IFRAME_PANELS/.test(mjs2));
     ok('名单含审片/超分/反馈/管理台', /shenpian: 1[\s\S]{0,90}upscale: 1[\s\S]{0,90}feedback: 1[\s\S]{0,90}admin: 1/.test(mjs2));
-    ok('bgm 不在名单（小窗要常驻）', !/IFRAME_PANELS = \{[^}]*bgm/.test(mjs2));
+    ok('bgm 不在名单（识曲页无需 iframe）', !/IFRAME_PANELS = \{[^}]*bgm/.test(mjs2));
     ok('iframe 面板切走保留布局', /IFRAME_PANELS\[key\][\s\S]{0,320}visibility = 'hidden'/.test(mjs2));
     ok('iframe 面板切走移出可视区', /left = '-99999px'/.test(mjs2));
     ok('普通面板仍 display:none', /display = 'none';/.test(mjs2) && /at-pane-hidden/.test(mjs2));
@@ -591,7 +259,7 @@ console.log('\n=== 坑 7：播放进度条（合一：进度 + BGM 色块）==='
     ok('切回后触发重排', /at-pane-hidden[\s\S]{0,900}dispatchEvent\(new Event\('resize'\)\)/.test(mjs2));
     ok('CSS 有 at-pane-hidden', /\.tab-panel\.at-pane-hidden/.test(css));
 
-    console.log('\n=== 坑 12：影视板块已移除（改为红果短剧）===');
+    console.log('\n=== 坑 12：影视板块已移除===');
     var mj = read('js/main.js');
     var idx2 = read('index.html');
     ok('index.html 无影视面板 DOM', !/id="panel-movie"/.test(idx2));
@@ -680,21 +348,9 @@ console.log('\n=== 坑 15：语音克隆结果行（波形/试听/拖拽/导入/
 }
 
 // ============================================================
-console.log('\n=== 坑 18：短剧扒歌下载选目录改用系统对话框 ==='); {
-    var gjs = read('js/bgm.js');
-    var gsrv = read('bgm/server.js');
-    // 之前用音乐库树形弹窗（root 锁定，无法回上层）；现改系统原生文件夹选择器
-    ok('/pick-dir 支持 desc 参数', /VHBGM_DESC/.test(gsrv));
-    ok('/pick-dir 支持 startDir 初始目录', /VHBGM_START/.test(gsrv) && /Test-Path -LiteralPath \$env:VHBGM_START/.test(gsrv));
-    ok('选歌曲目录走 /pick-dir', /pickSongDir[\s\S]{0,700}\/pick-dir/.test(gjs));
-    ok('选歌曲目录默认音乐库', /musicLibStartDir\(\)[\s\S]{0,300}startDir/.test(gjs));
-    ok('仍保留树形选择器作兜底', /__vhPickDir\(\{/.test(gjs));
-}
-
-// ============================================================
 console.log('\n=== 附加：改动文件语法自检 ===');{
     const files = ['js/localsvc.js', 'js/errorlog.js', 'js/export.js', 'js/video.js',
-                   'js/music.js', 'js/bgm.js', 'js/enhance.js', 'js/media.js', 'js/updater.js',
+                   'js/music.js', 'js/listen.js', 'js/listen-match.js', 'js/listen-file.js', 'js/enhance.js', 'js/media.js', 'js/updater.js',
                    'js/progress.js', 'js/clone.js', 'js/audiocpp.js', 'js/audiocpp-create.js'];
     files.forEach(function (f) {
         let err = null;

@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.104.0",
-  "buildTime": "2026-12-22 17:22:48",
+  "version": "1.105.0",
+  "buildTime": "2026-12-22 17:48:53",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "MyHongguo 桌面搜剧与分集识曲"
+  "notes": "独立听歌识曲、分段比对与下载拖入时间线"
 }

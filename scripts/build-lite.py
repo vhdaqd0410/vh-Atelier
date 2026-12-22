@@ -38,7 +38,7 @@ def build(resources, cpu, node, output):
                     include(base, key)
 
     for key in ['index.html','changelog.json','version.json','soundtrack-web.html','使用说明.md',
-                'bgm/server.js','video/index.js','video/gv.js','ncm/index.js','breeze/server.js']:
+                'video/index.js','video/gv.js','ncm/index.js','breeze/server.js']:
         include(ROOT,key)
     for folder in ['assets','CSXS','css','js','jsx','py','bg','stubs','ncm/afp']:
         add_tree(ROOT,folder)

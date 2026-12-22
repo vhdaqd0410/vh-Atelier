@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="css/subtitle-flow.css">
     <link rel="stylesheet" href="css/voice-flow.css">
     <link rel="stylesheet" href="css/task-flow.css">
-    <link rel="stylesheet" href="css/drama-player.css">
+    <link rel="stylesheet" href="css/listen.css">
 </head>
 <body>
     <div class="top-head">
@@ -104,7 +104,7 @@
             </div>
             <div class="about-card">
               <div class="about-card-hd"><span class="about-ico">🎙️</span><span class="about-name">声音</span></div>
-              <div class="about-card-desc">人声分离、语音克隆（CosyVoice3）、Breeze 朗读、音效库、音乐库、网易云、短剧扒歌。</div>
+              <div class="about-card-desc">人声分离、语音克隆（CosyVoice3）、Breeze 朗读、音效库、音乐库、网易云、听歌识曲。</div>
             </div>
             <div class="about-card">
               <div class="about-card-hd"><span class="about-ico">🎬</span><span class="about-name">审片</span></div>
@@ -197,7 +197,7 @@
             <button class="tab" data-tab="musiclib">音乐库</button>
             <button class="tab" data-tab="music">网易云</button>
             <button class="tab" data-tab="soundtrack" title="声轨 · 多平台搜索">聚合搜歌</button>
-            <button class="tab" data-tab="bgm">短剧扒歌</button>
+            <button class="tab" data-tab="bgm">听歌识曲</button>
             <button class="tab" data-tab="ac-music" data-studio="music" title="音频工坊 · ACE-Step">生成音乐</button>
         </div>
         <div class="sound-options" data-tools="fx" hidden>
@@ -1436,11 +1436,11 @@
                     <button id="btnMusicBack" class="tbtn" style="display:none;">← 返回</button>
                     <span style="flex:1;"></span>
                     <button id="btnMusicOpenApp" class="tbtn" title="快捷打开网易云音乐客户端（本机 D:\\vhdaqd\\CloudMusic）">打开客户端</button>
-                    <button id="btnMusicIdentify" class="tbtn" style="background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;" title="抓取电脑正在播放的声音，识别是什么歌（适用于红果/抖音等外放 BGM）">听歌识曲</button>
-                    <button id="btnMusicIdentifyStop" class="tbtn danger" style="display:none;">⏹ 停止</button>
+                    <button id="btnMusicIdentify" class="tbtn" style="background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;" title="打开听歌识曲工作台">听歌识曲</button>
+
                 </div>
-                <div id="musicIdentifyProgress" style="display:none;margin-top:6px;padding:8px;border:1px solid #3a5d8a;border-radius:6px;background:#1a2a3d;font-size:12px;"></div>
-                <div id="musicIdentifyResult" style="display:none;margin-top:6px;padding:8px;border:1px solid #3a5d8a;border-radius:6px;background:#1a2a3d;font-size:12px;"></div>
+
+
                 <div class="tr" style="margin-top:6px;">
                     <button id="btnMusicSelectAll" class="tbtn">全选</button>
                     <span id="musicSelCount" style="font-size:11px;color:var(--muted);"></span>
@@ -1508,380 +1508,44 @@
     <!-- ==================== 板块：音频工坊（audio.cpp） ==================== -->
     <div class="tab-panel" id="panel-audiocpp" style="display:none;"></div>
 
-    <!-- ==================== 板块：短剧扒歌 ==================== -->
+    <!-- ==================== 板块：听歌识曲 ==================== -->
     <div class="tab-panel" id="panel-bgm" style="display:none;">
-        <div class="bgm-wrap" data-view="browse">
-            <nav class="drama-tabs" aria-label="短剧与配乐">
-                <button data-view="desktop" aria-pressed="true">桌面追剧</button>
-                <button data-view="browse" aria-pressed="false">网页</button>
-                <button data-view="series" hidden>正在看</button>
-                <button data-view="local">本地视频</button>
-                <button data-view="songs">歌曲 <span id="dramaCount">0</span></button>
-            </nav>
-            <section id="hgDesk" aria-label="MyHongguo 桌面追剧">
-                <div class="hg-card">
-                    <div class="hg-row"><b>MyHongguo</b><button id="hgLaunch">打开客户端</button><button id="hgPin" title="切换 MyHongguo 窗口置顶">置顶切换</button></div>
-                    <div class="hg-row"><input id="hgSearch" type="search" maxlength="100" placeholder="在 MyHongguo 搜剧名" aria-label="剧名"><button id="hgGo" class="hg-main">搜剧</button></div>
-                    <div class="hg-row"><button id="hgReload">读取结果</button><button id="hgSync">同步当前剧</button></div>
-                    <div id="hgNote" role="status">使用桌面 MyDouyin 快捷方式。已打开时请切到红果模式。</div>
-                    <div id="hgMatches"></div>
-                    <div id="hgNow" hidden>
-                        <div class="hg-row"><strong id="hgTitle"></strong><small id="hgCount"></small></div>
-                        <div class="hg-row"><button id="hgPrev">上集</button><input id="hgEpisode" type="number" min="1" max="9999" step="1" placeholder="集数" aria-label="目标集数"><button id="hgPlay" class="hg-main">播放</button><button id="hgNext">下集</button></div>
+        <section id="listen" aria-label="听歌识曲">
+            <div class="ls-console">
+                <div class="ls-line">
+                    <strong>听歌识曲</strong>
+                    <div id="lsModes" role="group" aria-label="识曲模式">
+                        <button id="lsOnce" aria-pressed="true">单次</button><button id="lsLoop" aria-pressed="false">连续</button>
                     </div>
                 </div>
-                <div class="hg-card">
-                    <div class="hg-row"><b>配乐识别</b><button id="hgOnce">听 6 秒</button><button id="hgLoop" class="hg-main">连续识曲</button><button id="hgStop" hidden>停止</button></div>
-                    <div id="hgMeter" role="status">点击后采集系统播放声音，提交指纹到网易云。请暂停其他声音。</div>
-                    <div id="hgLive" hidden></div>
-                    <div class="hg-row"><label for="hgSaveAs">剧名</label><input id="hgSaveAs" maxlength="150" placeholder="同步或手填"><input id="hgTag" type="number" min="1" max="9999" aria-label="记录集数" placeholder="集数"></div>
-                    <small>连续模式每轮听 6 秒，最多 10 分钟。客户端自动换集时请更新集数。</small>
+                <div class="ls-line ls-device">
+                    <select id="lsDevice" aria-label="系统播放设备"><option value="">跟随系统输出</option></select>
+                    <button id="lsRefresh" title="刷新播放设备" aria-label="刷新播放设备">↻</button>
                 </div>
-                <div class="hg-card">
-                    <div class="hg-row"><b>扒歌历史</b><span id="hgTotal"></span></div>
-                    <div class="hg-row"><select id="hgArchive" aria-label="按剧查看识曲记录"></select><button id="hgSongs">查看歌曲</button></div>
-                    <div id="hgRecent"></div>
+                <div class="ls-scope">
+                    <svg id="lsWave" viewBox="0 0 300 52" preserveAspectRatio="none" aria-hidden="true"></svg>
+                    <div class="ls-readout"><span id="lsStage">准备就绪</span><span id="lsTime">9 秒</span></div>
+                    <div class="ls-track"><i id="lsProgress"></i></div>
                 </div>
-            </section>
-            <section id="dramaLocal">
-                <div class="drama-file">
-                    <input id="dramaFile" type="file" accept="audio/*,video/*,.mkv,.mov,.m4v" hidden>
-                    <button id="dramaChoose" class="tbtn">打开本地视频</button>
-                    <span id="dramaFilename">也可选择音频文件</span>
-                </div>
-                <div class="drama-stage">
-                    <div id="dramaEmpty"><svg viewBox="0 0 60 60" fill="none" stroke="currentColor" stroke-width="2"><circle cx="30" cy="30" r="23"/><path d="M25 20l15 10-15 10Z"/></svg>打开一集，边看边找歌</div>
-                    <video id="dramaVideo" controls playsinline preload="metadata" hidden></video>
-                </div>
-                <div class="drama-range">
-                    <button id="dramaIn" title="标记当前位置为开始">设起点</button>
-                    <button id="dramaOut" title="标记当前位置为结束">设终点</button>
-                    <button id="dramaReset">清除</button>
-                </div>
-                <div class="drama-line"><span id="dramaRange">整集</span><button id="dramaRip" disabled>识别整集配乐</button></div>
-                <div id="dramaNote" role="status">可直接识别整集，也可在播放时标记片段。</div>
-                <details id="dramaBatch"><summary>批量处理文件夹 · 直接识别文件</summary></details>
-            </section>
-            <div id="dramaNoSongs">还没有识别结果。播放短剧后点「识别本集配乐」，或打开本地视频选段。</div>
-            <!-- 顶部：服务状态 + 搜索 -->
-            <div class="card" id="dramaSearch" style="padding:10px 12px;">
-                <div class="tr" style="display:flex;gap:6px;align-items:center;">
-                    <span id="bgmSrvState" class="music-server" style="font-size:11px;">服务未连接</span>
-                    <span style="flex:1;"></span>
-                    <span id="bgmLoginHint" style="font-size:11px;color:#ffb84d;"></span>
-                </div>
-                <div class="tr" style="display:flex;gap:6px;margin-top:8px;">
-                    <input type="text" id="bgmQuery" placeholder="输入短剧名搜索（如：剑宗）" style="flex:1;" autocomplete="off">
-                    <button id="btnBgmSearch" class="tbtn primary">搜索</button>
-                    <button id="dramaLink" class="tbtn" aria-expanded="false">链接</button>
-                </div>
-                <!-- 自动补全建议 -->
-                <div id="bgmSuggest" style="display:none;margin-top:4px;border:1px solid var(--border);border-radius:6px;background:var(--panel2);overflow:hidden;"></div>
-                <!-- 分享链接解析 -->
-                <div id="dramaShare" class="tr" hidden style="display:flex;gap:6px;margin-top:8px;">
-                    <input type="text" id="bgmShare" placeholder="粘贴红果分享链接/App 短链/剧 ID（可带文案）" style="flex:1;">
-                    <button id="btnBgmShareParse" class="tbtn primary">解析</button>
-                    <button id="btnBgmOpenApp" class="tbtn" title="打开 MyHongguo">桌面版</button>
-                </div>
-                <!-- 搜索历史 -->
-                <div id="bgmHistoryWrap" style="display:none;margin-top:8px;">
-                    <div style="display:flex;align-items:center;font-size:11px;color:var(--muted);margin-bottom:4px;">
-                        <span>搜索历史</span>
-                        <span style="flex:1;"></span>
-                        <span id="bgmHistClear" style="cursor:pointer;color:var(--fg-link);">清空</span>
-                    </div>
-                    <div id="bgmHistory" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-                </div>
+                <button id="lsStart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><span id="lsAction">开始识别</span></button>
+                <div id="lsInfo" role="status">在外部播放音乐后点击识别。只将音频指纹发送到网易云。</div>
             </div>
-
-            <!-- 首页：热门短剧瀑布流 -->
-            <div id="bgmHome" class="bgm-home">
-                <!-- 播放历史：接着看（首屏第一眼位置） -->
-                <div id="bgmPlayHistWrap" style="display:none;">
-                    <div class="bgm-sec-title">
-                        <span>播放历史</span>
-                        <span style="flex:1;"></span>
-                        <span id="bgmPlayHistClear" class="bgm-mini-link">清空</span>
-                    </div>
-                    <div id="bgmPlayHist" class="bgm-ph-list"></div>
-                </div>
-                <div class="bgm-sec-title">
-                    <span>热门短剧</span>
-                    <span style="flex:1;"></span>
-                    <span id="bgmHotRefresh" class="bgm-mini-link">刷新</span>
-                </div>
-                <!-- 榜单 -->
-                <div class="bgm-tab-row">
-                    <button class="tbtn bgm-hot-tab active" data-kind="all">热播</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="real">真人剧榜</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="ai">AI 剧榜</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="comic">漫剧榜</button>
-                    <button class="tbtn bgm-hot-tab" id="bgmFavTab" data-kind="fav">收藏</button>
-                    <button class="tbtn bgm-hot-tab" id="bgmDlTab" data-kind="downloaded">已下载</button>
-                </div>
-                <details class="drama-fold"><summary>按题材筛选</summary>
-                <!-- 题材分类 -->
-                <div class="bgm-tab-row">
-                    <span class="bgm-tab-label">题材</span>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:urban">都市</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:romance">甜宠</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:comeback">逆袭</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:suspense">悬疑</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:costume">古装</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:cute-kids">萌宝</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:fantasy">奇幻</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:family">家庭</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:comedy">喜剧</button>
-                    <button class="tbtn bgm-hot-tab" data-kind="cat:action-adventure">动作</button>
-                </div>
-                </details>
-                <div id="bgmHotGrid" class="bgm-grid"></div>
-                <!-- 已下载详情（点封面卡片后显示）：某剧的集列表 -->
-                <div id="bgmDlDetail" style="display:none;">
-                    <div class="bgm-dl-detail-head">
-                        <button id="btnBgmDlBack" class="tbtn">‹ 返回</button>
-                        <span class="bgm-dl-detail-title" id="bgmDlDetailTitle"></span>
-                        <span style="flex:1;"></span>
-                        <button id="btnBgmDlOpen" class="tbtn" title="打开所在目录">📂</button>
-                        <button id="btnBgmDlDelAll" class="tbtn danger" title="删除这部剧的全部本地文件">删除该剧</button>
-                    </div>
-                    <div class="bgm-dl-detail-sub" id="bgmDlDetailSub"></div>
-                    <div id="bgmDlDetailList" class="bgm-dl-detail-list"></div>
-                </div>
+            <div class="ls-line ls-head">
+                <strong>识曲记录 <span id="lsCount">0</span></strong>
+                <button id="lsDir" title="选择下载目录">下载目录</button>
             </div>
-
-            <!-- 搜索结果 -->
-            <div id="bgmSearchWrap" style="display:none;margin-top:8px;">
-                <div class="bgm-sec-title">搜索结果<button class="tbtn" id="dramaReturn" hidden>返回推荐</button></div>
-                <div id="bgmSearchList" class="bgm-list"></div>
+            <div id="lsPlayer" hidden>
+                <div class="ls-line"><b id="lsPlaying"></b><button id="lsClose" aria-label="关闭试听">×</button></div>
+                <audio id="lsAudio" controls controlslist="nodownload" preload="none"></audio>
             </div>
-
-            <!-- 剧集面板 -->
-            <div id="bgmSeriesWrap" style="display:none;margin-top:8px;">
-                <div class="card" style="padding:10px 12px;">
-                    <div class="tr" style="display:flex;gap:8px;align-items:center;">
-                        <button id="btnBgmBack" class="tbtn" style="padding:4px 8px;">←</button>
-                        <span id="bgmSeriesName" style="font-size:13px;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-                        <span id="bgmSeriesCount" style="font-size:11px;color:var(--muted);"></span>
-                    </div>
-                    <div id="bgmSeriesHead" class="bgm-card" style="border-bottom:none;padding:8px 0;"></div>
-
-                    <!-- 分区一：扒歌（识 BGM） -->
-                    <details class="drama-fold" id="dramaOnlineBatch"><summary>批量识别配乐</summary>
-                    <div class="tr" style="display:flex;gap:6px;margin-top:6px;align-items:center;">
-                        <span style="font-size:11px;color:var(--muted);">在线从第</span>
-                        <input type="number" id="bgmFromEp" placeholder="起始" style="width:52px;" min="1" value="1">
-                        <span style="font-size:11px;color:var(--muted);">集起扒</span>
-                        <input type="number" id="bgmCount" placeholder="集数" style="width:52px;" min="1" value="10">
-                        <span style="font-size:11px;color:var(--muted);">集</span>
-                        <button id="btnBgmOnlineBatch" class="tbtn primary">在线批量扒</button>
-                    </div>
-                    <div class="tr" style="display:flex;gap:6px;margin-top:6px;align-items:center;">
-                        <button id="btnBgmPickFile" class="tbtn">导入本地文件…</button>
-                        <button id="btnBgmPickDir" class="tbtn">导入本地目录…</button>
-                        <input type="number" id="bgmLimit" placeholder="上限" style="width:52px;" min="1" title="本地目录批量时最多处理多少集，留空=全部">
-                        <span style="font-size:11px;color:var(--muted);">目录上限集数</span>
-                        <span style="flex:1;"></span>
-                    </div>
-
-                    </details>
-                    <!-- 分区一点五：在线看（不落盘、不转码） -->
-                    <div id="dramaPlayRow"></div>
-                    <div class="tr" style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap;">
-                        <button id="btnBgmPlayNow" class="tbtn primary" title="直接播第一集（已下载则播本地）">▶ 立即播放</button>
-                        <input type="number" id="bgmPlayEpNo" placeholder="集" style="width:52px;" min="1" value="1" title="要播的集号">
-                        <span style="font-size:11px;color:var(--muted);">集</span>
-                        <span id="bgmPlayHint" style="font-size:11px;color:var(--muted);flex:1;"></span>
-                    </div>
-
-                    <!-- 分区二：下载（拿视频文件） -->
-                    <details class="drama-fold"><summary>下载剧集与目录</summary>
-                    <div class="tr" style="display:flex;gap:6px;margin-top:6px;align-items:center;">
-                        <button id="btnBgmDownloadAll" class="tbtn" title="下载全集">下载全集</button>
-                        <button id="btnBgmOpenDir" class="tbtn" style="padding:3px 8px;font-size:11px;">打开下载目录</button>
-                        <span id="bgmSeriesHint" style="font-size:11px;color:var(--muted);flex:1;"></span>
-                        <button id="btnBgmCancel" class="tbtn danger" style="display:none;">⏹ 停止</button>
-                    </div>
-                    </details>
-                    <div id="bgmEpMeta" style="font-size:11px;color:var(--muted);margin-top:4px;"></div>
-                </div>
-                <div id="bgmEpList" class="bgm-list" style="margin-top:6px;"></div>
+            <div id="lsFilter" hidden>
+                <input id="lsQuery" type="search" aria-label="筛选识曲记录" placeholder="搜索歌名或歌手">
+                <button id="lsSaved" aria-pressed="false">已下载</button>
             </div>
-
-            <!-- 剧集播放（本地已下载 / 边下边看） -->
-            <div id="bgmPlayerWrap" style="display:none;margin-top:8px;">
-                <div class="bgm-player">
-                    <!-- 头部：标题 + 工具 -->
-                    <div class="bgm-player-head">
-                        <span class="bgm-player-title" id="bgmPlayerTitle">未在播放</span>
-                        <span class="bgm-player-spacer"></span>
-                        <label class="bgm-player-chk">
-                            <input type="checkbox" id="bgmAutoNext" checked> 连播
-                        </label>
-                        <button id="btnBgmMini" class="bgm-pbtn" title="小窗/展开">小窗</button>
-                        <button id="btnBgmPlayerPrev" class="bgm-pbtn" title="上一集">◀</button>
-                        <button id="btnBgmPlayerNext" class="bgm-pbtn" title="下一集">▶</button>
-                        <button id="btnBgmPlayerClose" class="bgm-pbtn" title="关闭播放器">✕</button>
-                    </div>
-                    <!-- 画面 -->
-                    <div class="bgm-player-stage">
-                        <!-- 注意：不用原生 controls —— CEP 自带的原生控件与下方自制控制条重复，
-                             两套控件干同一件事。改由 .bgm-player-bar 统一接管。 -->
-                        <video id="bgmV" playsinline preload="metadata"></video>
-                        <!-- 就绪前遮罩：点播后立刻可见，覆盖 下载中/转码中/准备播放/失败 四种状态。
-                             以前这些只靠 2.2 秒的 flash 浮字提示，画面区是黑屏，用户感觉不到反馈。 -->
-                        <div id="bgmBuf" class="bgm-buf" style="display:none;">
-                            <div class="bgm-buf-inner">
-                                <div class="bgm-buf-spin"></div>
-                                <div class="bgm-buf-msg" id="bgmBufMsg">准备播放…</div>
-                                <div class="bgm-buf-bar" id="bgmBufBarWrap" style="display:none;">
-                                    <div class="bgm-buf-fill" id="bgmBufFill"></div>
-                                </div>
-                                <div class="bgm-buf-sub" id="bgmBufSub"></div>
-                                <div id="dramaRecovery" hidden>
-                                    <button type="button" class="tbtn" id="dramaRetry">重新找源</button>
-                                    <button type="button" class="tbtn" id="dramaOfficial">官网播放 ↗</button>
-                                    <button type="button" class="tbtn" id="dramaUseLocal">打开本地视频</button>
-                                </div>
-                                <button class="bgm-buf-cancel" id="bgmBufCancel" style="display:none;">取消</button>
-                            </div>
-                        </div>
-                        <!-- 悬浮听歌识曲（复用网易云板块的识曲链路）-->
-                        <button id="bgmIdentifyFab" class="bgm-fab" title="听歌识曲：录 6 秒正在播放的声音并识别">🎧</button>
-                        <div id="bgmIdentifyPanel" class="bgm-fab-panel" style="display:none;">
-                            <div style="display:flex;align-items:center;gap:6px;">
-                                <span style="flex:1;font-size:11.5px;color:var(--fg-info);">🎧 听歌识曲</span>
-                                <button id="btnBgmIdentifyStop" class="tbtn danger" style="display:none;padding:2px 7px;font-size:11px;">停</button>
-                                <button id="btnBgmIdentifyClose" class="tbtn" style="padding:2px 7px;font-size:11px;">✕</button>
-                            </div>
-                            <div id="bgmIdentifyProgress" class="bgm-fab-prog"></div>
-                            <div id="bgmIdentifyResult" class="bgm-fab-res" style="display:none;"></div>
-                        </div>
-                        <!-- 正在播放的 BGM 提示已改为进度条上的临时气泡（见 bgmProgWrap 内） -->
-                        <!-- 选集浮层（控制条「☰」触发，不用回列表） -->
-                        <div id="bgmEpPicker" class="bgm-eppick" style="display:none;">
-                            <div class="bgm-eppick-head">
-                                <span>选集</span>
-                                <span style="flex:1;"></span>
-                                <button class="bgm-pbtn" id="btnBgmEpPickerClose" title="关闭">✕</button>
-                            </div>
-                            <div class="bgm-eppick-grid" id="bgmEpPickerGrid"></div>
-                        </div>
-                    </div>
-                    <!-- 进度条 + BGM 色块（合一）：整条就是进度条（底色=轨道、高亮=已播、色块=BGM 区间），
-                         点击/拖动可跳转；当前播放的那首色块会放大+发光。
-                         原来视频上另蒙了一层半透明遮罩，挡住画面，已去掉。 -->
-                    <div class="bgm-player-foot">
-                        <div id="bgmProgWrap" class="bgm-pbar" style="display:none;">
-                            <!-- 当前 BGM 气泡：从进度条对应位置滑出，播完收回 -->
-                            <div id="bgmNowSong" class="bgm-nsbub" title="点这里跳到识别列表"></div>
-                            <span class="bgm-pbar-time" id="bgmPbarCur">0:00</span>
-                            <div class="bgm-pbar-hit" id="bgmPbarHit" title="点击/拖动跳转">
-                                <div class="bgm-pbar-fill" id="bgmPbarFill"></div>
-                                <div id="bgmMarkerBar"></div>
-                                <div class="bgm-pbar-knob" id="bgmPbarKnob"></div>
-                            </div>
-                            <span class="bgm-pbar-time" id="bgmPbarDur">0:00</span>
-                        </div>
-                        <div id="bgmMarkerTip" class="bgm-player-tip"></div>
-                        <div id="bgmTcHint" class="bgm-player-tip" style="display:none;color:var(--fg-warn-soft);"></div>
-                    </div>
-                    <!-- 播放器自带控制条（原面板底部 #bgmBar 挪入此处，与画面同体） -->
-                    <div id="bgmBar" class="bgm-player-bar" style="display:none;">
-                        <button id="btnBgmBarPlay" class="bgm-pbtn" title="播放/暂停">▶</button>
-                        <span class="bgm-bar-time" id="bgmBarCur">0:00</span>
-                        <span class="bgm-pbar-spacer"></span>
-                        <button id="btnBgmBarPrev" class="bgm-pbtn" title="上一集">◀</button>
-                        <button id="btnBgmBarPick" class="bgm-pbtn" title="选集">☰</button>
-                        <button id="btnBgmBarNext" class="bgm-pbtn" title="下一集">▶</button>
-                        <button id="btnBgmBarFull" class="bgm-pbtn" title="全屏">⛶</button>
-                        <input type="range" id="bgmBarVol" min="0" max="1" step="0.01" value="0.8"
-                            style="width:56px;flex:0 0 auto;" title="音量">
-                    </div>
-                    <!-- 播放器内直接扒此集（大按钮，省得回列表点） -->
-                    <div class="bgm-player-rip">
-                        <button id="btnBgmRipThis" class="bgm-rip-btn">识别本集配乐</button>
-                        <button id="dramaIdentify" class="tbtn">听歌识曲 · 6 秒</button>
-                    </div>
-                    <div id="bgmPlayerInfo" class="bgm-player-info"></div>
-                </div>
-            </div>
-
-            <!-- 内嵌预览（直接嵌官网播放页，不依赖逆向解析） -->
-            <div id="bgmPreviewWrap" style="display:none;margin-top:8px;">
-                <div class="bgm-sec-title">
-                    <span id="bgmPreviewTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;"></span>
-                    <span style="flex:1;"></span>
-                    <button id="btnBgmPreviewExternal" class="tbtn" style="padding:3px 8px;font-size:11px;">浏览器打开</button>
-                    <button id="btnBgmPreviewClose" class="tbtn" style="padding:3px 8px;font-size:11px;">✕ 关闭</button>
-                </div>
-                <iframe id="bgmPreviewFrame" title="红果官方播放器" src="about:blank" sandbox="allow-scripts allow-same-origin allow-presentation"
-                    allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                    style="display:block;width:100%;height:clamp(420px,60vh,720px);border:0;border-radius:6px;background:#000;"></iframe>
-                <div id="dramaWebBar">
-                    <button class="tbtn" id="dramaWebPrev">上一集</button>
-                    <button class="tbtn" id="dramaWebNext">下一集</button>
-                    <button class="tbtn primary" id="dramaListen">听歌识曲 · 6 秒</button>
-                    <button class="tbtn" id="dramaAlternate">切换播放器</button>
-                </div>
-                <div style="font-size:11px;color:#a9bbcc;line-height:1.6">点画面播放，集数以红果官网为准。点识曲后会采集 6 秒系统声音，交给网易云识别。</div>
-            </div>
-
-            <!-- 进度 -->
-            <div id="bgmProgress" style="display:none;margin-top:8px;padding:10px;border:1px solid #3a5d8a;border-radius:6px;background:#1a2a3d;">
-                <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#9db9ff;">
-                    <span id="bgmProgMsg">准备中…</span>
-                    <span style="flex:1;"></span>
-                    <span id="bgmProgPct">0%</span>
-                </div>
-                <div style="height:6px;background:#0f1a26;border-radius:3px;margin-top:8px;overflow:hidden;">
-                    <div id="bgmProgBar" style="height:100%;width:0;background:linear-gradient(90deg,#537d96,#7fb3d5);transition:width .3s;"></div>
-                </div>
-                <div id="bgmProgTime" style="font-size:11px;color:#889;margin-top:6px;"></div>
-            </div>
-
-            <!-- 结果 -->
-            <div id="bgmResultWrap" style="display:none;margin-top:8px;">
-                <div class="bgm-sec-title">
-                    <span id="bgmResultTitle">识别结果</span>
-                    <span style="flex:1;"></span>
-                    <span id="bgmSongSelInfo" style="font-size:10.5px;color:var(--muted);"></span>
-                    <button id="btnBgmSelAllSongs" class="tbtn" style="padding:3px 8px;font-size:11px;">全选</button>
-                    <button id="btnBgmDownloadSongs" class="tbtn ok" style="padding:3px 8px;font-size:11px;">下载选中歌曲</button>
-                    <button id="btnBgmToLib" class="tbtn" style="padding:3px 8px;font-size:11px;">加进歌单…</button>
-                    <button id="btnBgmMusicDir" class="tbtn" style="padding:3px 8px;font-size:11px;">音乐目录…</button>
-                </div>
-                <div id="bgmMusicDirLabel" style="font-size:10.5px;color:var(--muted);"></div>
-                <div id="bgmSongInfo" style="font-size:10.5px;color:var(--muted);"></div>
-                <!-- 试听条：只服务歌曲试听，与视频播放器互不干扰 -->
-                <div id="bgmSongBar" class="bgm-songbar" style="display:none;">
-                    <div class="bgm-songbar-row">
-                        <span class="bgm-songbar-ico">🎵</span>
-                        <span class="bgm-songbar-name" id="bgmSongName">未在试听</span>
-                        <span class="bgm-songbar-spacer"></span>
-                        <button class="bgm-pbtn" id="btnBgmSongPrev" title="上一首">◀</button>
-                        <button class="bgm-pbtn" id="btnBgmSongPlay" title="播放/暂停">▶</button>
-                        <button class="bgm-pbtn" id="btnBgmSongNext" title="下一首">▶</button>
-                        <span class="bgm-songbar-time" id="bgmSongCur">0:00</span>
-                        <input type="range" id="bgmSongVol" min="0" max="1" step="0.01" value="0.8"
-                            style="width:52px;flex:0 0 auto;" title="试听音量">
-                        <button class="bgm-pbtn" id="btnBgmSongClose" title="收起试听条">✕</button>
-                    </div>
-                    <div class="bgm-songbar-prog" id="bgmSongProgHit" title="点击/拖动跳转">
-                        <div class="bgm-songbar-fill" id="bgmSongFill"></div>
-                        <div class="bgm-songbar-knob" id="bgmSongKnob"></div>
-                    </div>
-                    <div class="bgm-songbar-sub">
-                        <span id="bgmSongDur">0:00</span>
-                        <span style="flex:1;"></span>
-                        <button class="bgm-songbar-loc" id="btnBgmSongLoc" title="定位到视频对应位置" style="display:none;">定位到视频</button>
-                    </div>
-                </div>
-                <div id="bgmResultList" class="bgm-list"></div>
-            </div>
-
-        </div>
-
+            <div id="lsEmpty">识别到的歌曲会出现在这里<br>可试听，下载后直接拖入时间线</div>
+            <div id="lsList"></div>
+            <button id="lsMore" hidden>显示更多</button>
+        </section>
     </div>
 
     <!-- ==================== 板块四：多版本导出 ==================== -->
@@ -3122,10 +2786,7 @@
     <script src="js/musiclib.js"></script>
     <script src="js/music.js"></script>
 <script src="js/soundtrack.js"></script>
-    <script src="js/bgm-online.js"></script>
-    <script src="js/bgm.js"></script>
-    <script src="js/drama-player.js"></script>
-    <script src="js/myhongguo.js"></script>
+    <script src="js/listen.js"></script>
     <script src="js/export.js"></script>
     <script src="js/en-shared.js"></script>
     <script src="js/en-local.js"></script>

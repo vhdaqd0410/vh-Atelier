@@ -32,30 +32,6 @@
     var selSet = {};                       // 批量下载多选：songId -> song
     var dlState = {};                      // 已下载记录：songId -> {dest}（本次会话内）
 
-    // ---- 识别历史 - 状态 ----
-    var IDENTIFY_HISTORY_KEY = 'vh_identify_history';
-    var identifyHistoryShown = false;
-    // ---- 识别进行中状态 ----
-    var identifyActive = false;      // 是否正在识别（边听边识别循环中）
-    var identifyStop = false;        // 用户点了停止
-    var identifyRound = 0;           // 当前第几轮录音
-    var identifyCache = [];          // 最近一次识别到的结果（song 对象数组）
-    function loadIdentifyHistory() {
-        try { return JSON.parse(localStorage.getItem(IDENTIFY_HISTORY_KEY) || '[]'); } catch (e) { return []; }
-    }
-    function saveIdentifyHistory(h) {
-        try { localStorage.setItem(IDENTIFY_HISTORY_KEY, JSON.stringify(h)); } catch (e) {}
-    }
-    function addIdentifyHistory(song) {
-        var h = loadIdentifyHistory();
-        var nm = song.name || '';
-        var ar = (song.artists || []).map(function (a) { return a.name; }).join(', ');
-        h = h.filter(function (x) { return x.id !== song.id; });   // 去重：同歌顶到最前
-        h.unshift({ id: song.id, name: nm, artist: ar, t: Date.now() });
-        if (h.length > 20) h = h.slice(0, 20);
-        saveIdentifyHistory(h);
-    }
-
     // 轻提示（若全局无 __copyFlash 则本地兜底）
     function flash(msg) {
         if (window.__copyFlash) { try { window.__copyFlash(msg); } catch (e) {} return; }
@@ -1156,8 +1132,6 @@
                     // 记录已下载，更新行内状态（替换顶部横幅）
                     if (songId) dlState[songId] = { dest: dest, name: name };
                     markRowDownloaded(songId, dest, safe);
-                    // 若识别结果框里有这首歌的下载按钮，也标成已下载
-                    markIdentifyDownloaded(songId, dest);
                     // 若音乐库 tab 开着，提示刷新可见（扫描目录即可看到）
                     var root = getMusicLibRoot();
                     var inLib = root && dest.indexOf(root) === 0;
@@ -1165,7 +1139,7 @@
                         flash('已存入音乐库 ✓ 可直接拖入时间线');
                         // 增量写入音乐库索引：不重扫全量，新歌下次打开音乐库直接可见
                         try {
-                            if (window.__musiclibAddFiles) window.__musiclibAddFiles({ path: dest });
+                            if (window.__musiclibAddFiles) window.__musiclibAddFiles([{ path: dest }]);
                         } catch (e2) {}
                     }
                     finish(true);
@@ -1190,29 +1164,6 @@
         row.setAttribute('draggable', 'true');
         row.dataset.dest = dest;
         // 注：下载按钮的 click 在 renderSongList 里统一处理（已下载→弹菜单/未下载→下载）
-    }
-
-    // 识别结果框里的下载按钮 → 「已下载」状态（绿色），可再点弹菜单（导入/改目录）
-    function markIdentifyDownloaded(songId, dest) {
-        if (!songId) return;
-        var box = $('musicIdentifyResult');
-        if (!box) return;
-        // 把 dest 写到条目上，供拖拽进时间线用
-        var item = box.querySelector('.identify-item[data-sid="' + songId + '"]');
-        if (item) item.dataset.dest = dest;
-        var btns = box.querySelectorAll('button[data-name][data-sid="' + songId + '"]');
-        btns.forEach(function (b) {
-            b.textContent = '✓ 已下载';
-            b.style.background = '#1e3a33';
-            b.style.color = '#7fd68b';
-            b.dataset.dest = dest;
-            // 改成弹菜单
-            b.removeAttribute('data-name');
-            b.addEventListener('click', function (ev) {
-                ev.stopPropagation();
-                showDownloadedMenu(songId, dest, b, ev);
-            }, true);
-        });
     }
 
     // ---------- 添加到歌单 ----------
@@ -1593,313 +1544,6 @@
         });
     }
 
-    // ================= 听歌识曲（抓系统正在播放的声音） =================
-    function findPython() {
-        var os2 = require('os');
-        // 按「装了 pyaudiowpatch 的优先」排：先用 runtime，再探测各 Python 是否可 import pyaudiowpatch
-        var cands = [
-            path.join(extRoot, 'runtime', 'python.exe'),
-            path.join(os2.homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python310', 'python.exe'),
-            path.join(os2.homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python313', 'python.exe')
-        ];
-        var usable = null;
-        for (var i = 0; i < cands.length; i++) {
-            var c = cands[i];
-            if (!fs.existsSync(c)) continue;
-            try {
-                var r = childProcess.spawnSync(c, ['-c', 'import pyaudiowpatch'], { encoding: 'utf8', timeout: 10000 });
-                if (r.status === 0) { usable = c; break; }
-            } catch (e) {}
-            if (!usable) usable = c; // 兜底：即使 import 失败也先记下，最后用
-        }
-        return usable || 'python';
-    }
-
-    function doIdentify() {
-        var btn = $('btnMusicIdentify');
-        if (!btn) return;
-        if (identifyActive) return;   // 已在识别中
-        var stopBtn = $('btnMusicIdentifyStop');
-        var prog = $('musicIdentifyProgress');
-        var box = $('musicIdentifyResult');
-
-        identifyActive = true;
-        identifyStop = false;
-        identifyRound = 0;
-        identifyCache = [];
-
-        btn.disabled = true;
-        btn.textContent = '🎵 识别中…（边听边识别）';
-        if (stopBtn) stopBtn.style.display = '';
-        if (prog) { prog.style.display = 'block'; prog.innerHTML = ''; }
-        if (box) box.style.display = 'none';
-
-        var py = findPython();
-        var scriptPath = path.join(extRoot, 'py', 'identify_record.py');
-        var tmpdir = require('os').tmpdir();
-
-        function setProg(html) {
-            if (prog) prog.innerHTML = html;
-        }
-
-        // 边听边识别：循环录 6 秒 → 识别 → 命中则显示结果，否则继续下一轮
-        // 录音文件用完即删：在每轮开始前清上一轮，finishIdentify 里清最后一轮，
-        // 否则反复点「听歌识曲」会在系统临时目录堆一大堆 wav。
-        var _identifyWav = null;
-        function dropIdentifyWav() {
-            try { if (_identifyWav && fs.existsSync(_identifyWav)) fs.unlinkSync(_identifyWav); } catch (e) {}
-            _identifyWav = null;
-        }
-
-        function round() {
-            if (identifyStop || !identifyActive) { finishIdentify(); return; }
-            dropIdentifyWav();                 // 清上一轮的录音（不再需要）
-            identifyRound++;
-            setProg('<div style="color:#9db9ff;">🎙 第 ' + identifyRound + ' 轮录音中（6 秒）… 正在捕捉电脑播放的声音</div>');
-            var wavPath = path.join(tmpdir, 'vh_identify_' + Date.now() + '.wav');
-            _identifyWav = wavPath;
-            childProcess.execFile(py, [scriptPath, wavPath, '6'], { encoding: 'utf8', timeout: 20000 }, function (err, stdout) {
-                if (identifyStop || !identifyActive) { finishIdentify(); return; }
-                var rec = null;
-                try { rec = JSON.parse((stdout || '').trim().split('\n').pop()); } catch (e) {}
-                if (err || !rec || !rec.ok) {
-                    // 录音失败：显示错误并停止循环
-                    identifyActive = false;
-                    finishIdentify();
-                    var diag = (rec && rec.allOutputDevices) ? ('<div style="margin-top:4px;font-size:11px;color:#889;">输出设备：' + rec.allOutputDevices.join('；') + '</div>') : '';
-                    if (box) { box.style.display = 'block'; box.innerHTML = '<div style="color:#ff9a9a;">录音失败：' + ((rec && rec.error) || (err && err.message) || '未知错误') + '</div>' + diag; }
-                    return;
-                }
-                if (rec.silent) {
-                    // 这轮静音：继续下一轮，不报错
-                    setProg('<div style="color:#9db9ff;">🎙 第 ' + identifyRound + ' 轮录音完成，未听到声音，继续监听…</div>');
-                    round();
-                    return;
-                }
-                // 识别
-                setProg('<div style="color:#9db9ff;">🔍 正在识别第 ' + identifyRound + ' 轮录音…</div>');
-                var body = JSON.stringify({ wavPath: wavPath });
-                var xhr = new XMLHttpRequest();
-                xhr.open('POST', API + '/identify', true);
-                xhr.setRequestHeader('Content-Type', 'application/json');
-                xhr.timeout = 20000;
-                xhr.onreadystatechange = function () {
-                    if (xhr.readyState !== 4) return;
-                    if (identifyStop || !identifyActive) { finishIdentify(); return; }
-                    try {
-                        var j = JSON.parse(xhr.responseText);
-                        var data = j.data || {};
-                        var results = data.result || [];
-                        if (results.length > 0 && results[0].song) {
-                            // 命中：显示结果，结束循环
-                            identifyActive = false;
-                            identifyCache = results.map(function (m) { return m.song; });
-                            renderIdentifyResult(results);
-                            finishIdentify();
-                        } else {
-                            setProg('<div style="color:#ffb84d;">第 ' + identifyRound + ' 轮未识别到，继续监听…（可点停止）</div>');
-                            round();
-                        }
-                    } catch (e) {
-                        identifyActive = false;
-                        finishIdentify();
-                        if (box) { box.style.display = 'block'; box.innerHTML = '<div style="color:#ff9a9a;">识别响应解析失败：' + e.message + '</div>'; }
-                    }
-                };
-                xhr.onerror = function () {
-                    if (identifyStop || !identifyActive) { finishIdentify(); return; }
-                    setProg('<div style="color:#ff9a9a;">无法连接识曲服务，重试中…</div>');
-                    round();
-                };
-                xhr.ontimeout = function () {
-                    if (identifyStop || !identifyActive) { finishIdentify(); return; }
-                    setProg('<div style="color:#ff9a9a;">识别超时，重试中…</div>');
-                    round();
-                };
-                xhr.send(body);
-            });
-        }
-
-        function finishIdentify() {
-            identifyActive = false;
-            identifyStop = false;
-            dropIdentifyWav();                 // 清最后一轮的录音
-            var b2 = $('btnMusicIdentify');
-            var s2 = $('btnMusicIdentifyStop');
-            var p2 = $('musicIdentifyProgress');
-            if (b2) { b2.disabled = false; b2.textContent = '🎵 听歌识曲'; }
-            if (s2) s2.style.display = 'none';
-            if (p2) p2.style.display = 'none';
-        }
-
-        round();
-    }
-
-    function stopIdentify() {
-        if (!identifyActive) return;
-        identifyStop = true;
-        identifyActive = false;
-        var b2 = $('btnMusicIdentify');
-        var s2 = $('btnMusicIdentifyStop');
-        var p2 = $('musicIdentifyProgress');
-        var box = $('musicIdentifyResult');
-        if (b2) { b2.disabled = false; b2.textContent = '🎵 听歌识曲'; }
-        if (s2) s2.style.display = 'none';
-        if (p2) { p2.style.display = 'none'; }
-        setStatus('已停止识别', '');
-        // 若之前已有识别结果，保留在结果框
-        if (identifyCache.length && box && box.style.display === 'none') {
-            // 无操作，保持现状
-        }
-    }
-
-    // 渲染识别结果（播放/下载/加歌单/搜），不关结果框
-    function renderIdentifyResult(results) {
-        var box = $('musicIdentifyResult');
-        if (!box) return;
-        var html = '<div style="font-weight:600;color:#7fd68b;margin-bottom:6px;">✅ 识别到：</div>';
-        var shown = 0;
-        var songById = {};
-        results.forEach(function (m) {
-            if (shown >= 3) return;
-            var s = m.song || {};
-            var nm = s.name || '未知';
-            var ar = (s.artists || []).map(function (a) { return a.name; }).join(', ');
-            var sid = s.id;
-            songById[sid] = s;
-            html += '<div class="identify-item" style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #2a3a5d;" data-sid="' + sid + '">' +
-                '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + nm + ' <span style="color:var(--muted);font-size:11px;">- ' + ar + '</span></span>' +
-                '<button class="tbtn" style="padding:2px 7px;font-size:11px;" data-play="1" data-sid="' + sid + '">播放</button>' +
-                '<button class="tbtn" style="padding:2px 7px;font-size:11px;" data-sid="' + sid + '" data-name="' + enc(nm) + '" data-artist="' + enc(ar) + '">下载</button>' +
-                '<button class="tbtn" style="padding:2px 7px;font-size:11px;" data-add="1" data-sid="' + sid + '">+ 歌单</button>' +
-                '<button class="tbtn" style="padding:2px 7px;font-size:11px;" data-q="' + enc(nm + ' ' + ar) + '">搜</button></div>';
-            shown++;
-        });
-        html += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #2a3a5d;text-align:right;">' +
-            '<button class="tbtn" id="btnIdentifyHistoryToggle" style="padding:2px 8px;font-size:11px;">📜 识别历史</button></div>';
-        box.innerHTML = html;
-        box.style.display = 'block';
-
-        if (results[0] && results[0].song) addIdentifyHistory(results[0].song);
-
-        box.querySelectorAll('button[data-play]').forEach(function (b) {
-            b.addEventListener('click', function () {
-                var s = songById[b.dataset.sid];
-                if (!s) return;
-                playQueue.push(s);
-                playFromQueue(playQueue.length - 1, null);
-            });
-        });
-        box.querySelectorAll('button[data-name]').forEach(function (b) {
-            b.addEventListener('click', function () {
-                var sid = b.dataset.sid;
-                var nm = decodeURIComponent(b.dataset.name);
-                var ar = decodeURIComponent(b.dataset.artist);
-                var s = songById[sid];
-                downloadSong(sid, nm, ar, null, null, s);
-            });
-        });
-        box.querySelectorAll('button[data-add]').forEach(function (b) {
-            b.addEventListener('click', function () {
-                var s = songById[b.dataset.sid];
-                if (s) addToPlaylist(s);
-            });
-        });
-        // 搜：填歌名+歌手搜索（不要填歌曲 id，否则搜出一串数字）
-        box.querySelectorAll('button[data-q]').forEach(function (b) {
-            b.addEventListener('click', function () {
-                $('musicQuery').value = decodeURIComponent(b.dataset.q);
-                $('musicType').value = '1';
-                doSearch();
-            });
-        });
-        // 双击整条结果 → 播放
-        box.querySelectorAll('.identify-item').forEach(function (it) {
-            it.style.cursor = 'pointer';
-            it.addEventListener('dblclick', function () {
-                var s = songById[it.dataset.sid];
-                if (!s) return;
-                playQueue.push(s);
-                playFromQueue(playQueue.length - 1, null);
-            });
-            // 拖拽进时间线：已下载则直接拖，未下载提示先下载
-            it.setAttribute('draggable', 'true');
-            it.addEventListener('dragstart', function (ev) {
-                if (ev.target && (ev.target.tagName === 'BUTTON' || ev.target.tagName === 'IMG')) {
-                    ev.preventDefault();
-                    return;
-                }
-                var sid = it.dataset.sid;
-                var dest = it.dataset.dest || (dlState[sid] && dlState[sid].dest);
-                if (!dest || !fs.existsSync(dest)) {
-                    ev.preventDefault();
-                    flash('请先点「下载」下载这首歌，才能拖入时间线');
-                    return;
-                }
-                ev.dataTransfer.setData('com.adobe.cep.dnd.file.0', dest);
-                ev.dataTransfer.setData('text/plain', dest);
-                ev.dataTransfer.effectAllowed = 'copy';
-            });
-            it.addEventListener('dragend', function (ev) {
-                try {
-                    var a2 = getAudio();
-                    if (a2 && !a2.paused && a2.src) a2.pause();
-                } catch (e) {}
-            });
-        });
-        var histBtn = box.querySelector('#btnIdentifyHistoryToggle');
-        if (histBtn) histBtn.addEventListener('click', function () { toggleIdentifyHistory(); });
-    }
-
-    // ---------- 识别历史（展开/收起，显示在结果框下方） ----------
-    function toggleIdentifyHistory() {
-        var box = $('musicIdentifyResult');
-        if (!box) return;
-        var existing = box.querySelector('#identifyHistoryList');
-        if (existing) { existing.remove(); identifyHistoryShown = false; return; }
-
-        var h = loadIdentifyHistory();
-        var wrap = document.createElement('div');
-        wrap.id = 'identifyHistoryList';
-        wrap.style.cssText = 'margin-top:6px;padding-top:6px;border-top:1px solid #2a3a5d;';
-        if (h.length === 0) {
-            wrap.innerHTML = '<div style="color:var(--muted);font-size:11px;">暂无识别历史</div>';
-        } else {
-            var html = '<div style="font-weight:600;color:#9db9ff;margin-bottom:4px;">📜 识别历史：</div>';
-            h.forEach(function (it) {
-                var t = new Date(it.t).toLocaleString();
-                html += '<div class="identify-hist-item" style="display:flex;align-items:center;gap:8px;padding:3px 0;border-bottom:1px solid #22304a;">' +
-                    '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (it.name || '未知') + ' <span style="color:var(--muted);font-size:11px;">- ' + (it.artist || '') + '</span></span>' +
-                    '<span style="color:var(--muted);font-size:10px;white-space:nowrap;">' + t + '</span>' +
-                    '<button class="tbtn" style="padding:1px 6px;font-size:11px;" data-hplay="' + it.id + '">播放</button>' +
-                    '<button class="tbtn" style="padding:1px 6px;font-size:11px;" data-hdl="' + it.id + '" data-hname="' + enc(it.name || '') + '" data-hartist="' + enc(it.artist || '') + '">下载</button></div>';
-            });
-            wrap.innerHTML = html;
-        }
-        box.appendChild(wrap);
-        identifyHistoryShown = true;
-
-        // 历史条目：播放/下载
-        wrap.querySelectorAll('button[data-hplay]').forEach(function (b) {
-            b.addEventListener('click', function () {
-                var sid = b.dataset.hplay;
-                api('/song/detail?ids=' + sid).then(function (r) {
-                    var songs = r && r.songs;
-                    if (songs && songs[0]) {
-                        playQueue.push(songs[0]);
-                        playFromQueue(playQueue.length - 1, null);
-                    }
-                });
-            });
-        });
-        wrap.querySelectorAll('button[data-hdl]').forEach(function (b) {
-            b.addEventListener('click', function () {
-                downloadSong(b.dataset.hdl, decodeURIComponent(b.dataset.hname), decodeURIComponent(b.dataset.hartist));
-            });
-        });
-    }
-
-
     // ===== 快捷打开网易云音乐客户端 =====
     var NETEASE_EXE_KEY = 'vh_netease_exe_v1';
     function neteaseCandidates() {
@@ -1980,9 +1624,7 @@
         var dirBtn = $('btnMusicSetDir');
         if (dirBtn) dirBtn.addEventListener('click', setDlDirFromUI);
         var idBtn = $('btnMusicIdentify');
-        if (idBtn) idBtn.addEventListener('click', doIdentify);
-        var idStopBtn = $('btnMusicIdentifyStop');
-        if (idStopBtn) idStopBtn.addEventListener('click', stopIdentify);
+        if (idBtn) idBtn.addEventListener('click', function(){window.__atSwitchTab('bgm');});
         $('btnMusicRefreshQr').addEventListener('click', function () { $('btnMusicRefreshQr').disabled = true; fetchQr(); });
         $('btnMusicLogout').addEventListener('click', function () {
             api('/logout').then(function () {
@@ -2039,6 +1681,10 @@
             restorePlayerState();
         }
     }
+    window.__listenUrl = async function(id, br) {
+        var r = await api('/song/url?id=' + enc(String(id)) + '&br=' + br);
+        return r && r.data && r.data[0];
+    };
     window.__musicOnShow = onTabVisible;
     // 供 main.js 启动预热：只确保本地服务在跑，不动界面
     window.__ncmEnsure = function () { try { return ensureServer(); } catch (e) { return null; } };

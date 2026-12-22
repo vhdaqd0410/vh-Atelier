@@ -316,7 +316,6 @@
         var tasks = [
             // [名称, 全局钩子名, 延迟 ms]
             ['网易云', '__ncmEnsure', 300],
-            ['短剧扒歌', '__bgmEnsure', 1200],
             ['视频下载', '__videoEnsure', 2200],
         ];
         tasks.forEach(function (t) {

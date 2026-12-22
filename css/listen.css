@@ -1,0 +1,56 @@
+#listen{max-width:700px;margin:0 auto;padding-bottom:18px;color:#e6edf5;font-size:12px;line-height:1.5}
+#listen [hidden]{display:none!important}
+#listen *{box-sizing:border-box}
+#listen .ls-line,#listen #lsFilter,#listen .ls-controls{display:flex;align-items:center;gap:7px}
+#listen strong{font-size:14px;font-weight:600;letter-spacing:.3px;flex:1}
+#listen button,#listen select,#listen input{margin:0;min-width:0;border:1px solid #3c4755;border-radius:6px;color:#d6e1ee;background:#252d38;font:inherit;line-height:1.4;padding:6px 9px}
+#listen button{flex:0 0 auto;cursor:pointer;white-space:nowrap;transition:background .14s}
+#listen button:hover:not(:disabled){background:#374655;border-color:#708397}
+#listen button:disabled{cursor:default;opacity:.5}
+#listen :focus-visible{outline:2px solid #8bdacb;outline-offset:1px}
+#listen button[aria-pressed=true]{color:#92ecda;background:#1a413f;border-color:#36695f}
+#listen .ls-console{border:1px solid #384854;background:linear-gradient(145deg,#202e36,#192129 78%);border-radius:12px;padding:14px}
+#lsModes{display:flex;background:#111921;padding:3px;border-radius:7px}
+#lsModes button{background:none;border:1px solid transparent;padding:3px 12px;color:#acbacb}
+#listen .ls-device{margin-top:12px;gap:4px}
+#listen select,#listen input{flex:1;background:#121a22;text-overflow:ellipsis;width:0}
+#listen #lsRefresh,#listen #lsClose{font-size:19px;padding:1px 8px;color:#bdd1df}
+#listen .ls-scope{margin:11px 0 13px}
+#lsWave{display:block;width:100%;height:56px}
+#lsWave rect{fill:#71d8c1;opacity:.46;transition:height .1s,y .1s}
+#listen[data-busy=true] #lsWave rect{opacity:.98}
+#listen .ls-readout{display:flex;justify-content:space-between;gap:5px;color:#bad1d4;font-size:11px;padding:5px 0}
+#lsTime{font-variant-numeric:tabular-nums}
+#listen .ls-track{height:3px;border-radius:6px;background:#384750;overflow:hidden}
+#lsProgress{height:100%;display:block;background:#6fdfc3;width:0;transition:width .12s linear}
+#listen #lsStart{display:flex;flex:none;width:100%;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:600;border:0;background:#78e1c9;color:#0a312b;min-height:41px;border-radius:8px}
+#listen #lsStart:hover{background:#9deed9}
+#lsStart svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+#listen[data-busy=true] #lsStart{background:#673943;color:#ffe4e6}
+#listen[data-busy=true] #lsStart:hover{background:#874552}
+#listen[data-busy=true] #lsStart svg{display:none}
+#listen[data-busy=true] #lsStart:before{content:"";width:11px;height:11px;background:currentColor;border-radius:2px}
+#lsInfo{font-size:11.5px;color:#abbfce;margin-top:10px;overflow-wrap:anywhere}
+#lsInfo[data-error=true],#listen .ls-error{color:#ffb39f}
+#listen .ls-head{margin:14px 0 8px}
+#lsCount{font-size:12px;font-weight:400;margin-left:4px;color:#9db7cc}
+#listen #lsDir{padding:4px 7px;background:transparent;border-color:transparent;color:#adbfce;max-width:52%;text-overflow:ellipsis;overflow:hidden}
+#listen #lsDir:hover{background:#293643}
+#lsEmpty{text-align:center;color:#9aaaba;border:1px dashed #3c4652;border-radius:9px;font-size:12px;line-height:1.9;padding:23px 8px}
+#lsPlayer{position:sticky;top:0;z-index:1;padding:7px 10px;background:#21323a;border-radius:8px;margin-bottom:9px}
+#lsPlaying{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#lsAudio{width:100%;height:32px;display:block;margin-top:5px;color-scheme:dark}
+#listen article{background:#1e252f;border-radius:9px;border:1px solid #343f4c;padding:10px;margin-top:8px}
+#listen article[data-playing=true]{border-color:#509c90}
+#listen .ls-meta{flex:1;min-width:0}
+#listen .ls-meta b,#listen .ls-meta small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#listen .ls-meta b{font-size:13px;color:#eef2f8}
+#listen .ls-meta small{font-size:11.5px;color:#a6b5c7}
+#listen .ls-count{color:#8ad8c7;font-size:11px}
+#listen .ls-controls{margin-top:9px;gap:5px;flex-wrap:wrap}
+#listen .ls-controls button{font-size:11.5px;padding:5px 10px;flex:1}
+#listen .ls-controls .ls-download{background:#26453f;color:#baf0df;border-color:#395e58}
+#listen .ls-controls [draggable=true]{cursor:grab;color:#a4e8db;border:1px dashed #46857b;background:#1a3636;font-size:11.5px;flex:2;text-align:center;border-radius:6px;padding:5px 7px;white-space:nowrap}
+#listen .ls-error{overflow-wrap:anywhere;font-size:11px;margin-top:5px}
+#listen #lsMore{width:100%;margin-top:8px}
+@media(max-width:330px){#listen .ls-console{padding:10px}#listen .ls-controls button{padding:5px 6px}#lsModes button{padding:3px 9px}}

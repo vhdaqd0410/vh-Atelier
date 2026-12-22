@@ -27,12 +27,8 @@ ok('py 有 url 子命令（云端直链预览）', /\['login', 'account', 'check
   fs.readFileSync(path.join(ROOT, 'py', 'enhance_client.py'), 'utf8')) &&
   fs.readFileSync(path.join(ROOT, 'py', 'enhance_client.py'), 'utf8').indexOf("elif args.cmd == 'url':") >= 0);
 
-// 扒歌：红果客户端快捷入口
 const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok('扒歌面板有「红果客户端」按钮', idxHtml.indexOf('btnBgmOpenApp') >= 0);
-const bgm = fs.readFileSync(path.join(ROOT, 'js', 'bgm.js'), 'utf8');
-ok('绑定了打开红果的动作', /on\('btnBgmOpenApp', openHongguoApp\)/.test(bgm));
-ok('只使用桌面追剧入口，不再扫描应用宝安装目录', bgm.includes('window.vhHongguo.open()') && !bgm.includes('findHongguoExe'));
+ok('仅显示听歌识曲', idxHtml.includes('id="lsStart"') && !idxHtml.includes('btnBgmOpenApp'));
 
 // 字幕语言联动（A 版没有字幕面板则跳过）
 const subPath = path.join(ROOT, 'js', 'subtitle.js');
@@ -77,13 +73,6 @@ if (s < 0 || e <= s) {
 
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (err) {}
 }
-
-// ---------- C. 客户端启动范围 ----------
-const bridge = fs.readFileSync(path.join(ROOT,'bg','MyHongguo.cs'),'utf8');
-ok('仅接受桌面 MyDouyin 快捷方式和指定目标', bridge.includes('SpecialFolder.DesktopDirectory') &&
-    bridge.includes('"MyDouyin.exe.lnk"') && bridge.includes('Path.GetFileName(file),"MyDouyin.exe"'));
-ok('有窗口时复用红果模式，避免重复启动', bridge.includes('MainWindowTitle=="MyHongguo"') &&
-    bridge.includes('GetProcessesByName("MyDouyin").Length==0'));
 
 // ---------- D. 素材刷新 / 网易云快捷入口 / 任务行导入已下载 ----------
 ok('素材面板有刷新按钮', idxHtml.indexOf('mdRefresh') >= 0);

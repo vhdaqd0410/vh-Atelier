@@ -34,7 +34,7 @@
         subtitle: '语音转文字 转录 srt whisper', check: '校对 纠错',
         separate: '分离 人声分离 消音 伴奏 分轨 Spleeter 双轨 二轨 2轨', clone: '配音 tts cosyvoice',
         voiceconv: '变声', breeze: '配音 Breeze 朗读 tts 声音设计 声音克隆 语气导演 参考音', musiclib: '配乐 bgm',
-        sfx: '音效库 特效音 拟音 sfx', music: '网易云音乐', bgm: '扒歌 bgm',
+        sfx: '音效库 特效音 拟音 sfx', music: '网易云音乐', bgm: '听歌识曲 音乐识别 扒歌 bgm',
         soundtrack: '声轨 多平台 歌曲 歌手 soundtrack musicdl',
         audiocpp: '音频工坊 拆声音 人声分离 三轨分离 拆分 分轨 3轨 DBS audio.cpp',
         'ac-sfx': '音频工坊 文字转音效 Stable Audio audio.cpp',

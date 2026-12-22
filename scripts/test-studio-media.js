@@ -2,59 +2,6 @@
 const assert=require('assert'),fs=require('fs'),path=require('path'),vm=require('vm'),cp=require('child_process');
 const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8');
 const wait=n=>new Promise(r=>setTimeout(r,n));
-function episodeIds(){
-    const code=read('bgm/server.js');
-    const parse=vm.runInNewContext('('+code.slice(code.indexOf('function seriesIndex('),code.indexOf('async function getSeries('))+')');
-    const info=parse('{"episode_cnt":88,"vid_list":["10000000000000000123","v1_xY-Z_02","v1_03"]}');
-    assert.strictEqual(info.total,88);
-    assert.strictEqual(info.vids.join(','),'10000000000000000123,v1_xY-Z_02,v1_03');
-    assert.strictEqual(parse('{"episode_cnt":100,"vid_list":[]}').vids.length,0);
-    assert.strictEqual(parse('{"vid_list":["v1_a","","v1_c"]}').vids.length,1);
-    console.log('[OK] 数字与字母剧集编号，官网列表与总集数分开，缺集不串位');
-}
-episodeIds();
-async function streaming(){
-    const sessions=[],urls=[],listeners={};
-    const video={dataset:{},videoWidth:640,paused:false,readyState:3,currentTime:0,
-        play(){return Promise.resolve();},pause(){},load(){},removeAttribute(){},
-        addEventListener(k,f){listeners[k]=f;},removeEventListener(k,f){if(listeners[k]===f)delete listeners[k];}};
-    class Hls{
-        constructor(o){sessions.push(this);this.cb={};this.config=o;}
-        static isSupported(){return true;}
-        on(k,f){this.cb[k]=f;}
-        loadSource(){this.cb.manifest();}
-        attachMedia(){}
-        destroy(){this.destroyed=true;}
-        fail(){this.cb.error(null,{fatal:true,type:'network'});}
-    }
-    Hls.Events={ERROR:'error',MANIFEST_PARSED:'manifest'};Hls.ErrorTypes={MEDIA_ERROR:'media'};
-    class Xhr{
-        open(_,url){urls.push(url);this.id=urls.length;}
-        abort(){this.onabort();}
-        send(){this.status=200;this.responseText=JSON.stringify({code:0,data:{url:'/test'+this.id,sourceId:'s'+this.id}});this.onload();}
-    }
-    const ctx={window:{Hls},document:{getElementById:()=>video},XMLHttpRequest:Xhr,setTimeout,clearTimeout};
-    vm.runInNewContext(read('js/bgm-online.js'),ctx);
-    const api=ctx.window.vhBgmOnline;
-    let starts=0,err;
-    const opts={seriesName:'test',ep:1,onReady:()=>starts++,onError:e=>err=e};
-    const r=api.play(opts);
-    assert.strictEqual(api.play(opts),r);
-    await wait(5);assert.strictEqual(starts,0);
-    sessions[0].fail();await wait(5);
-    assert(urls[1].includes('exclude=s1'));assert(sessions[0].destroyed);
-    listeners.playing();await r;assert.strictEqual(starts,1);
-    video.currentTime=7.5;sessions[1].fail();await wait(5);
-    assert.strictEqual(sessions[2].config.startPosition,7.5);listeners.playing();await wait(5);
-    assert.strictEqual(starts,2);sessions[2].fail();await wait(5);
-    assert(err&&urls.length===3);assert(!Object.keys(listeners).length);
-    let unlock;
-    const old=api.play({...opts,ep:2,ensure:()=>new Promise(r=>unlock=r)}).catch(e=>e);
-    const latest=api.play({...opts,ep:3});
-    unlock();await wait(5);assert((await old).cancelled);assert.strictEqual(video.dataset.ep,'3');
-    listeners.playing();await latest;api.stop();assert(!Object.keys(listeners).length);
-    console.log('[OK] 等待画面，启动和中途换源，重试上限，快速切集与清理');
-}
 async function drag(){
     const root=fs.mkdtempSync(path.join(require('os').tmpdir(),'vh-clip-'));
     try{
@@ -117,4 +64,4 @@ function generationTasks(){
     console.log('[OK] 两个生成任务独立停止、重复点击及取消后晚到的成功回调');
 }
 generationTasks();
-streaming().then(drag).catch(e=>{console.error(e);process.exitCode=1;});
+drag().catch(e=>{console.error(e);process.exitCode=1;});
