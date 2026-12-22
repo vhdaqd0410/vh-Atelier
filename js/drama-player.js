@@ -10,6 +10,7 @@
         if(view!=='local')local.pause();
         if(view!=='series'&&!$('bgmPlayerWrap').classList.contains('bgm-mini'))online.pause();
         if(view!=='browse'&&view!=='series'&&$('bgmPreviewWrap').style.display!=='none')$('btnBgmPreviewClose').click();
+        if(view!=='desktop' && window.vhHongguo)window.vhHongguo.stop();
         wrap.dataset.view=view;
         tabs.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.view===view));});
     }

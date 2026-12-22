@@ -1512,11 +1512,37 @@
     <div class="tab-panel" id="panel-bgm" style="display:none;">
         <div class="bgm-wrap" data-view="browse">
             <nav class="drama-tabs" aria-label="短剧与配乐">
-                <button data-view="browse" aria-pressed="true">找短剧</button>
+                <button data-view="desktop" aria-pressed="true">桌面追剧</button>
+                <button data-view="browse" aria-pressed="false">网页</button>
                 <button data-view="series" hidden>正在看</button>
                 <button data-view="local">本地视频</button>
                 <button data-view="songs">歌曲 <span id="dramaCount">0</span></button>
             </nav>
+            <section id="hgDesk" aria-label="MyHongguo 桌面追剧">
+                <div class="hg-card">
+                    <div class="hg-row"><b>MyHongguo</b><button id="hgLaunch">打开客户端</button><button id="hgPin" title="切换 MyHongguo 窗口置顶">置顶切换</button></div>
+                    <div class="hg-row"><input id="hgSearch" type="search" maxlength="100" placeholder="在 MyHongguo 搜剧名" aria-label="剧名"><button id="hgGo" class="hg-main">搜剧</button></div>
+                    <div class="hg-row"><button id="hgReload">读取结果</button><button id="hgSync">同步当前剧</button></div>
+                    <div id="hgNote" role="status">使用桌面 MyDouyin 快捷方式。已打开时请切到红果模式。</div>
+                    <div id="hgMatches"></div>
+                    <div id="hgNow" hidden>
+                        <div class="hg-row"><strong id="hgTitle"></strong><small id="hgCount"></small></div>
+                        <div class="hg-row"><button id="hgPrev">上集</button><input id="hgEpisode" type="number" min="1" max="9999" step="1" placeholder="集数" aria-label="目标集数"><button id="hgPlay" class="hg-main">播放</button><button id="hgNext">下集</button></div>
+                    </div>
+                </div>
+                <div class="hg-card">
+                    <div class="hg-row"><b>配乐识别</b><button id="hgOnce">听 6 秒</button><button id="hgLoop" class="hg-main">连续识曲</button><button id="hgStop" hidden>停止</button></div>
+                    <div id="hgMeter" role="status">点击后采集系统播放声音，提交指纹到网易云。请暂停其他声音。</div>
+                    <div id="hgLive" hidden></div>
+                    <div class="hg-row"><label for="hgSaveAs">剧名</label><input id="hgSaveAs" maxlength="150" placeholder="同步或手填"><input id="hgTag" type="number" min="1" max="9999" aria-label="记录集数" placeholder="集数"></div>
+                    <small>连续模式每轮听 6 秒，最多 10 分钟。客户端自动换集时请更新集数。</small>
+                </div>
+                <div class="hg-card">
+                    <div class="hg-row"><b>扒歌历史</b><span id="hgTotal"></span></div>
+                    <div class="hg-row"><select id="hgArchive" aria-label="按剧查看识曲记录"></select><button id="hgSongs">查看歌曲</button></div>
+                    <div id="hgRecent"></div>
+                </div>
+            </section>
             <section id="dramaLocal">
                 <div class="drama-file">
                     <input id="dramaFile" type="file" accept="audio/*,video/*,.mkv,.mov,.m4v" hidden>
@@ -1555,7 +1581,7 @@
                 <div id="dramaShare" class="tr" hidden style="display:flex;gap:6px;margin-top:8px;">
                     <input type="text" id="bgmShare" placeholder="粘贴红果分享链接/App 短链/剧 ID（可带文案）" style="flex:1;">
                     <button id="btnBgmShareParse" class="tbtn primary">解析</button>
-                    <button id="btnBgmOpenApp" class="tbtn" title="打开红果短剧客户端">客户端</button>
+                    <button id="btnBgmOpenApp" class="tbtn" title="打开 MyHongguo">桌面版</button>
                 </div>
                 <!-- 搜索历史 -->
                 <div id="bgmHistoryWrap" style="display:none;margin-top:8px;">
@@ -3099,6 +3125,7 @@
     <script src="js/bgm-online.js"></script>
     <script src="js/bgm.js"></script>
     <script src="js/drama-player.js"></script>
+    <script src="js/myhongguo.js"></script>
     <script src="js/export.js"></script>
     <script src="js/en-shared.js"></script>
     <script src="js/en-local.js"></script>

@@ -34,6 +34,7 @@ JOBS = [
     ("test-regression.js", "node", True,  "回归测试：锁历史坑（changelog/版本号/共享模块/落盘）", None),
     ("test-quick-gestures.py", "python", True, "快搜原生菜单、双击、三击和取消", None),
     ("test-quick-actions.js", "node", True, "收藏验证、文件定位和快捷键配置", None),
+    ("test-desktop-drama.py", "python", True, "MyHongguo 搜剧选集、停止、去重与入库", None),
     ("test-studio-media.js", "node", True, "短剧切集与故障恢复，音频选段拖放", None),
     ("test-on-demand.js", "node", True, "共用模型、校验、续传、保护旧文件", None),
     ("test-sound-settings.py", "python", True, "插件设置、快捷键录入和波形选段", None),

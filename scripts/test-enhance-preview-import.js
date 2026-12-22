@@ -32,7 +32,7 @@ const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 ok('扒歌面板有「红果客户端」按钮', idxHtml.indexOf('btnBgmOpenApp') >= 0);
 const bgm = fs.readFileSync(path.join(ROOT, 'js', 'bgm.js'), 'utf8');
 ok('绑定了打开红果的动作', /on\('btnBgmOpenApp', openHongguoApp\)/.test(bgm));
-ok('会先找安装目录里的 exe 再启动', /function findHongguoExe/.test(bgm) && /红果免费短剧/.test(bgm));
+ok('只使用桌面追剧入口，不再扫描应用宝安装目录', bgm.includes('window.vhHongguo.open()') && !bgm.includes('findHongguoExe'));
 
 // 字幕语言联动（A 版没有字幕面板则跳过）
 const subPath = path.join(ROOT, 'js', 'subtitle.js');
@@ -78,29 +78,12 @@ if (s < 0 || e <= s) {
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (err) {}
 }
 
-// ---------- C. 红果 exe 定位（本机有装才验）----------
-const HG_DIR = 'C:\\Users\\Admin\\AppData\\Local\\红果免费短剧';
-if (fs.existsSync(HG_DIR)) {
-  const s2 = bgm.indexOf('    // ===== 打开本地「红果免费短剧」客户端（备选方案）=====');
-  const e2 = bgm.indexOf('    function bind() {', s2);
-  if (s2 < 0 || e2 <= s2) {
-    ok('取到红果定位源码', false);
-  } else {
-    const ctx2 = {
-      fs, path, console,
-      localStorage: { getItem: () => null, setItem: () => {} },
-      childProcess: { spawn: () => ({ unref: () => {} }) },
-      flash: () => {}
-    };
-    vm.createContext(ctx2);
-    vm.runInContext(bgm.slice(s2, e2) + '\n;globalThis.__hg=findHongguoExe;', ctx2);
-    const exe = ctx2.__hg();
-    ok('能在安装目录里定位到客户端 exe', !!exe && fs.existsSync(exe), exe);
-    ok('不会误选卸载程序', !!exe && !/uninstall/i.test(exe), exe);
-  }
-} else {
-  console.log('  [SKIP] 本机未安装红果客户端，跳过 exe 定位');
-}
+// ---------- C. 客户端启动范围 ----------
+const bridge = fs.readFileSync(path.join(ROOT,'bg','MyHongguo.cs'),'utf8');
+ok('仅接受桌面 MyDouyin 快捷方式和指定目标', bridge.includes('SpecialFolder.DesktopDirectory') &&
+    bridge.includes('"MyDouyin.exe.lnk"') && bridge.includes('Path.GetFileName(file),"MyDouyin.exe"'));
+ok('有窗口时复用红果模式，避免重复启动', bridge.includes('MainWindowTitle=="MyHongguo"') &&
+    bridge.includes('GetProcessesByName("MyDouyin").Length==0'));
 
 // ---------- D. 素材刷新 / 网易云快捷入口 / 任务行导入已下载 ----------
 ok('素材面板有刷新按钮', idxHtml.indexOf('mdRefresh') >= 0);

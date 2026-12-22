@@ -235,6 +235,7 @@
     var lastPlayPos = 0;
     var lastPosSaveAt = 0;
     function saveUiState() {
+        if (window.vhHongguo && !uiRestored) return;
         try {
             var st = {
                 view: 'home',
@@ -3219,11 +3220,12 @@
     }
 
     var listenProcess=null,listenRequest=null;
-    function doBgmIdentify(single) {
-        if (idActive) return;
+    function doBgmIdentify(single, onSample) {
+        if (idActive) { if(onSample)onSample('另一项识曲正在运行'); return; }
+        var settled=false;
         var btn = $('bgmIdentifyFab');
         if (btn) { btn.disabled = true; btn.textContent = '🎧…'; }
-        openIdentifyPanel();
+        if(!onSample)openIdentifyPanel();
         var stopBtn = $('btnBgmIdentifyStop');
         if (stopBtn) stopBtn.style.display = '';
         var box = $('bgmIdentifyResult');
@@ -3236,7 +3238,10 @@
         var scriptPath = path.join(extRoot, 'py', 'identify_record.py');
         var tmpdir = require('os').tmpdir();
 
-        function finish() {
+        function finish(error, results) {
+            if(settled)return;
+            settled=true;
+            var cancelled=idStop;
             idActive = false; idStop = false;
             $('dramaListen').disabled=false;listenProcess=null;listenRequest=null;
             dropIdWav();
@@ -3244,9 +3249,11 @@
             if (b2) { b2.disabled = false; b2.textContent = '🎧'; }
             var s2 = $('btnBgmIdentifyStop');
             if (s2) s2.style.display = 'none';
+            if(onSample)onSample(cancelled?'已停止':error,results||[]);
         }
 
         function round() {
+            if(settled)return;
             if (idStop || !idActive) { finish(); return; }
             dropIdWav();
             if(single&&idRound){setIdProg('未识别到歌曲，请选配乐更清晰的片段再试');finish();return;}
@@ -3254,13 +3261,14 @@
             setIdProg('<span style="color:var(--fg-info);">🎙 第 ' + idRound + ' 轮录音中（6 秒）…</span>');
             var wavPath = path.join(tmpdir, 'vh_bgm_id_' + Date.now() + '.wav');
             idWav = wavPath;
-            listenProcess=childProcess.execFile(py, [scriptPath, wavPath, '6'], { encoding: 'utf8', timeout: 20000 }, function (err, stdout) {
+            listenProcess=childProcess.execFile(py, [scriptPath, wavPath, '6'], { encoding: 'utf8', windowsHide:true, timeout: 20000 }, function (err, stdout) {
+                if(settled)return;
                 if (idStop || !idActive) { finish(); return; }
                 listenProcess=null;
                 var rec = null;
                 try { rec = JSON.parse((stdout || '').trim().split('\n').pop()); } catch (e) {}
                 if (err || !rec || !rec.ok) {
-                    idActive = false; finish();
+                    finish((rec&&rec.error)||'无法采集系统声音，请检查输出设备和录音环境');
                     var diag = (rec && rec.allOutputDevices) ? ('<div style="font-size:10.5px;color:var(--muted);margin-top:4px;">输出设备：' + esc(rec.allOutputDevices.join(' / ')) + '</div>') : '';
                     setIdProg('<span style="color:var(--fg-err-soft);">录音失败：' + esc((rec && rec.error) || (err && err.message) || '未知') + '</span>' + diag);
                     return;
@@ -3277,39 +3285,40 @@
                 xhr.setRequestHeader('Content-Type', 'application/json');
                 xhr.timeout = 20000;
                 xhr.onreadystatechange = function () {
-                    if (xhr.readyState !== 4) return;
+                    if (xhr.readyState !== 4 || settled) return;
                     if (idStop || !idActive) { finish(); return; }
                     try {
                         var j = JSON.parse(xhr.responseText);
-                        if(xhr.status!==200||!j.data){setIdProg('识曲服务未就绪，请检查网易云连接和登录');finish();return;}
+                        if(xhr.status!==200||!j.data){setIdProg('识曲服务未就绪，请检查网易云连接和登录');finish('识曲服务未就绪，请检查网易云连接和登录');return;}
                         var data = j.data || {};
                         var results = data.result || [];
                         if (results.length > 0 && results[0].song) {
-                            finish();
-                            renderIdentifyHits(results);
+                            finish(null,results);
+                            if(!onSample)renderIdentifyHits(results);
                         } else {
                             setIdProg('<span style="color:var(--fg-warn-soft);">第 ' + idRound + ' 轮没识别出，继续下一轮…</span>');
                             round();
                         }
                     } catch (e) {
-                        idActive = false; finish();
+                        finish('识曲服务返回异常，请检查网易云服务');
                         setIdProg('<span style="color:var(--fg-err-soft);">识别出错：' + esc(e.message) + '</span>');
                     }
                 };
                 xhr.onerror = function () {
-                    if (!idStop && idActive) {
+                    if (!settled && !idStop && idActive) {
                         setIdProg('<span style="color:var(--fg-err-soft);">无法连接识曲服务（请先打开「网易云」板块，它会自动启动本地服务）</span>');
-                        finish();
+                        finish('无法连接识曲服务');
                     }
                 };
-                xhr.ontimeout = function () { if (!idStop && idActive) round(); };
+                xhr.onabort = function(){finish('已停止');};
+                xhr.ontimeout = function () { if(!settled)finish('识曲超时，请重试'); };
                 xhr.send(JSON.stringify({ wavPath: wavPath }));
             });
         }
         setIdProg('正在连接识曲服务…');
         Promise.resolve(window.__ncmEnsure && window.__ncmEnsure()).then(round,function(){
             if(!idStop)setIdProg('网易云识曲服务不可用，请检查安装');
-            finish();
+            finish('网易云识曲服务不可用，请检查安装');
         });
     }
 
@@ -3550,6 +3559,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
                 flash('\u5df2\u4e0b\u8f7d ' + n + ' \u9996\u5230 ' + (res.dir || ''));
                 var bad = (res.failed || []).length;
                 markSongsDownloaded(res.files || []);
+                if(window.__musiclibAddFiles)window.__musiclibAddFiles((res.files||[]).map(function(f){return {path:f.file};}));
                 // 有失败就把每首的原因列出来（不再吞掉）
                 if (bad) {
                     var info3 = $('bgmSongInfo');
@@ -3568,6 +3578,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
                 if (info2) info2.textContent = '\u5df2\u4fdd\u5b58\u5230\uff1a' + res.file;
                 if (pendingSongRow) attachSongDrag(pendingSongRow, res.file);
                 pendingSongRow = null;
+                if(window.__musiclibAddFiles)window.__musiclibAddFiles([{path:res.file}]);
             }
             return;
         }
@@ -3655,7 +3666,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         // 把命中点记下来画到进度条：
         // 用结果自带的集号（res.ep），不再只认"正在播放的那集"——
         // 否则单独扒完一集不记标记，之后再播放也看不到色块
-        var markEp = res.localFile ? 0 : res.ep || playEp;
+        var markEp = res.localFile || res.desktop ? 0 : res.ep || playEp;
         if (markEp && res.songs && res.songs.length) rememberMarks(markEp, res.songs);
         drawMarkers(playEp || markEp);
         selected = {};
@@ -3716,7 +3727,13 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
                     ev.stopPropagation(); playSongInline(s, el);
                 });
                 el.querySelector('.bgm-m-dl').addEventListener('click', function (ev) {
-                    ev.stopPropagation(); downloadOneSong(s, el);
+                    ev.stopPropagation();
+                    if(res.desktop){
+                        if(curJobId){flash('请等待当前任务完成');return;}
+                        var dir=localStorage.getItem('mllibDir');
+                        if(dir&&fs.existsSync(dir)){doDownloadOneSong(s,el,dir);return;}
+                    }
+                    downloadOneSong(s, el);
                 });
                 el.querySelector('.bgm-m-loc').addEventListener('click', function (ev) {
                     ev.stopPropagation(); locateInVideo(s);
@@ -3731,11 +3748,18 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
                     else { selected[id] = s; btn.classList.add('on'); btn.textContent = '\u5df2\u9009'; }
                     updateSongSelUI();
                 });
+                if(res.desktop){
+                    el.querySelector('.bgm-m-loc').remove();
+                    var save=el.querySelector('.bgm-m-dl');
+                    save.textContent='存入音乐库';
+                    save.title='下载到已配置的音乐库目录，完成后可拖入时间轴';
+                }
                 el.addEventListener('dblclick', function () { playSongInline(s, el); });
                 box.appendChild(el);
             });
         }
         wrap.style.display = '';
+        if(res.background)return;
         // 结果列表出现后聚焦（留一点延迟等布局稳定）
         setTimeout(function () {
             var rw = $('bgmResultWrap');
@@ -4219,6 +4243,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         try { renderPlayHist(); } catch (e) {}   // 首页的「接着看」
         // 首次进入本会话：尝试恢复上次页面；已有内容则不动
         if (!uiRestored) {
+            if (window.vhHongguo && document.querySelector('#panel-bgm .bgm-wrap').dataset.view !== 'browse') return;
             uiRestored = true;
             var ok = false;
             try { ok = restoreUiState(); } catch (e) { ok = false; }
@@ -4241,51 +4266,9 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         } catch (e) { return false; }
     }
 
-    // ===== 打开本地「红果免费短剧」客户端（备选方案）=====
-    var HONGGUO_DIR_KEY = 'vh_hongguo_dir_v1';
-    var HONGGUO_DEFAULT_DIR = 'C:\\Users\\Admin\\AppData\\Local\\红果免费短剧';
-    function collectExes(dir, depth, out) {
-      if (!dir || depth > 3) return;
-      var entries = [];
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
-      for (var i = 0; i < entries.length; i++) {
-        var d = entries[i];
-        var full = dir + '\\' + d.name;
-        if (d.isDirectory()) collectExes(full, depth + 1, out);
-        else if (/\.exe$/i.test(d.name)) {
-          var size = 0;
-          try { size = fs.statSync(full).size; } catch (e) {}
-          out.push({ path: full, name: d.name, size: size });
-        }
-      }
-    }
-    function findHongguoExe() {
-      var roots = [];
-      try { var saved = localStorage.getItem(HONGGUO_DIR_KEY); if (saved) roots.push(saved); } catch (e) {}
-      roots.push(HONGGUO_DEFAULT_DIR);
-      for (var r = 0; r < roots.length; r++) {
-        var out = [];
-        collectExes(roots[r], 0, out);
-        if (!out.length) continue;
-        var named = out.filter(function (x) { return /红果|hongguo|duanju/i.test(x.name); });
-        var pick = (named.length ? named : out).sort(function (a, b) { return b.size - a.size; })[0];
-        if (pick) return pick.path;
-      }
-      return '';
-    }
     function openHongguoApp() {
-      var exe = findHongguoExe();
-      if (exe) {
-        try {
-          childProcess.spawn(exe, [], { detached: true, stdio: 'ignore', cwd: exe.replace(/[\\/][^\\/]+$/, '') }).unref();
-          flash('已打开红果短剧客户端');
-          return;
-        } catch (e) { flash('启动失败: ' + (e && e.message || e)); }
-      }
-      try {
-        childProcess.spawn('explorer.exe', [HONGGUO_DEFAULT_DIR]);
-        flash('没找到客户端 exe，已打开安装目录：' + HONGGUO_DEFAULT_DIR);
-      } catch (e) { flash('打开目录失败: ' + (e && e.message || e)); }
+        if (window.vhHongguo) window.vhHongguo.open();
+        else flash('桌面追剧加载失败，请重新打开插件');
     }
 
     function bind() {
@@ -4506,6 +4489,22 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', safeBind);
     else safeBind();
 
+    window.vhDeskMusic={
+        listen:function(done){
+            if(inlineAudio)inlineAudio.pause();
+            if($('bgmV'))$('bgmV').pause();
+            doBgmIdentify(true,done);
+        },
+        stop:stopBgmIdentify,
+        show:function(title,songs,background){
+            renderResult({desktop:true,songs:songs,background:background});
+            $('bgmResultTitle').textContent=title+' · '+songs.length+' 首';
+            if(!background)window.__vhDramaView('songs');
+        }
+    };
+    document.querySelector('#panel-bgm .drama-tabs [data-view=browse]').addEventListener('click',function(){
+        if (!uiRestored && window.vhHongguo) onShow();
+    });
     window.__bgmOnShow = onShow;
     // 供 main.js 启动预热：只确保本地服务在跑，不动界面
     window.__bgmEnsure = function () { try { return ensureServer(0, true); } catch (e) { return null; } };
