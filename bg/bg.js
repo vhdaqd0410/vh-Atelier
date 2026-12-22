@@ -25,6 +25,8 @@
     var nodeExe = null;
 
     function findNode() {
+        var bundled=path.join(extRoot,'runtime','node.exe');
+        if(fs.existsSync(bundled))return bundled;
         var candidates = [
             'C:\\Program Files\\nodejs\\node.exe',
             'C:\\Program Files (x86)\\nodejs\\node.exe'

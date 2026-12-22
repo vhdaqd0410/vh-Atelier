@@ -25,7 +25,38 @@
         cache.sort(function(a,b){return Number(b.favorite)-Number(a.favorite);});
         stamp=sig;
     }
+    var toolList=[], waveTimer, waveProc;
+    function waveform(msg){
+        clearTimeout(waveTimer);
+        if(waveProc){waveProc.kill();waveProc=null;}
+        var row=msg.rev===revision&&current[msg.id];
+        if(!row||!row.file)return;
+        waveTimer=setTimeout(function(){
+            var ff=path.join(root,'bin','ffmpeg-win32-x64.exe');
+            if(!fs.existsSync(ff)||!fs.existsSync(row.file)||row!==current[msg.id])return;
+            var task=waveProc=cp.execFile(ff,['-nostdin','-v','error','-i',row.file,'-t','120','-vn','-ac','1','-ar','8000','-f','s16le','pipe:1'],
+                {windowsHide:true,encoding:'buffer',timeout:9000,maxBuffer:2000000},function(err,pcm){
+                    if(task!==waveProc)return;
+                    waveProc=null;
+                    if(err||row!==current[msg.id]||!pcm.length)return;
+                    var bins=new Array(173).fill(0),max=1;
+                    for(var i=0;i+1<pcm.length;i+=2){
+                        var n=Math.floor(i*bins.length/pcm.length),amp=Math.abs(pcm.readInt16LE(i));
+                        bins[n]=Math.max(bins[n],amp);max=Math.max(max,amp);
+                    }
+                    send({op:'peaks',rev:msg.rev,id:msg.id,peaks:bins.map(function(p){return Math.round(16*Math.sqrt(p/max));})});
+                });
+        },105);
+    }
     function search(msg){
+        if(msg.finder){
+            var terms=msg.q.toLowerCase().trim().split(/\s+/);
+            current=toolList.filter(function(t){return terms.every(function(s){return t.text.indexOf(s)>=0;});})
+                .map(function(t,i){return {id:i,title:t.title,detail:t.detail,name:t.name};});
+            revision=msg.rev;
+            send({op:'rows',rev:revision,rows:current,text:current.length+' 项功能'});
+            return;
+        }
         var rows=[], text='先在音效库选择目录并扫描';
         try {
             readIndex();
@@ -36,7 +67,7 @@
                 total++;
                 if(rows.length<150) rows.push({id:rows.length,file:item.file,title:(item.favorite?'★  ':'')+item.title,detail:item.detail});
             });
-            if(cache.length) text=total ? (total>150?'前 150 / ':'')+total+' 项    Ctrl + Enter 连续插入    Shift + 空格 分词' : '没有匹配的音效，可用文件名或目录名搜索';
+            if(cache.length) text=total ? (total>150?'前 150 / ':'')+total+' 项    拖动到时间线    Shift + 空格 分词    波形最多显示前 120 秒' : '没有匹配的音效，可用文件名或目录名搜索';
         } catch(e) { if(e.code!=='ENOENT')text='音效索引暂不可读，请稍后重试或重新扫描'; }
         revision=msg.rev; current=rows;
         send({op:'rows',rev:msg.rev,rows:rows,text:text});
@@ -58,9 +89,9 @@
         } catch(e){ report('读取设置失败，未改动原设置'); }
     }
     var waiting=null;
-    function openPanel(action){
-        if(!Object.prototype.hasOwnProperty.call(hot.actions,action))return;
-        waiting={action:action,id:String(Date.now())};
+    function openPanel(action,name){
+        if(action!=='finderItem'&&!Object.prototype.hasOwnProperty.call(hot.actions,action))return;
+        waiting={action:action,name:name,id:String(Date.now())};
         cs.requestOpenExtension('com.vh.atelier.panel','');
         hot.notify('activateTool',waiting);
         var original=waiting;
@@ -70,13 +101,20 @@
         if(msg.op==='ready'){ready=true;configure();}
         if(msg.op==='status')report(msg.bad.length?'快捷键被占用，请更换 · '+msg.bad.map(function(k){return hot.actions[k];}).join('、'):'快捷键服务已就绪');
         if(msg.op==='action')openPanel(msg.action);
+        if(msg.op==='wave')waveform(msg);
+        if(msg.op==='tool'&&msg.rev===revision&&current[msg.id]&&current[msg.id].name)openPanel('finderItem',current[msg.id].name);
         if(msg.op==='query'){
+            if(msg.finder&&!toolList.length){
+                toolList=Object.keys(hot.actions).filter(function(k){return k!=='quick'&&k!=='finder'&&k!=='settings';})
+                    .map(function(k){return {name:k,title:hot.actions[k],text:hot.actions[k].toLowerCase(),detail:'常用'};});
+                hot.notify('needTools',{});
+            }
             current=[]; clearTimeout(queryTimer);
             queryTimer=setTimeout(function(){search(msg);},55);
         }
         if(msg.op==='insert'){
             var row=msg.rev===revision && current[msg.id];
-            if(!row){send({op:'result',rev:msg.rev,text:'搜索结果已变化，请重新选择'});return;}
+            if(!row||!row.file){send({op:'result',rev:msg.rev,text:'搜索结果已变化，请重新选择'});return;}
             hot.insert(cs,'sfx',row.file,null,null,function(res){
                 send({op:'result',rev:msg.rev,ok:!!res.ok,text:res.ok?'已插入 A'+(res.trackIndex+1)+' · '+row.title:res.error});
             });
@@ -104,6 +142,7 @@
     function clean(){
         try{if(exe && fs.existsSync(exe))fs.unlinkSync(exe);if(temp)fs.rmdirSync(temp);}catch(e){}
     }
+    hot.listen('toolList',function(msg){if(Array.isArray(msg.items))toolList=msg.items;});
     hot.listen('keysSaved',configure);
     hot.listen('recordKey',function(m){send({op:'record',ok:!!m.active});});
     hot.listen('keyProbe',function(){report(last || '正在启动快捷键服务');});
@@ -113,7 +152,7 @@
         if(ready)send({op:'open'});else report(last || '正在准备快捷键服务');
     });
     window.addEventListener('unload',function(){
-        closed=true;clearTimeout(restart);clearTimeout(queryTimer);
+        closed=true;clearTimeout(waveTimer);if(waveProc)waveProc.kill();clearTimeout(restart);clearTimeout(queryTimer);
         if(child){send({op:'exit'});child.stdin.end();}else clean();
     });
     try {

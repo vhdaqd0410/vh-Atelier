@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.99.0",
-  "buildTime": "2026-12-22 08:19:06",
+  "version": "1.100.0",
+  "buildTime": "2026-12-22 12:53:10",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "音效快搜、插件设置和双库选段"
+  "notes": "按需下载模型、共享配音引擎、鼠标附近快搜与短剧识曲"
 }

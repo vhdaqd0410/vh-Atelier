@@ -43,7 +43,7 @@
             if(changed()){status('有未保存的设置，请先保存或取消',true);return;}
             hot.notify('openSearch',{});
         };
-        add(hero,'p','↑ ↓ 选择，空格试听，回车插入。Ctrl + Enter 插入后继续搜索。');
+        add(hero,'p','↑ ↓ 选择，空格试听。回车连续插入，Shift + 回车插入并关闭，也可直接拖到时间线。');
         Object.keys(hot.actions).forEach(function(id){
             var row=add(id==='quick'?hero:p,'div','','pref-row');
             var key=add(row,'span',id==='quick'?'唤起搜索框':hot.actions[id]);
@@ -88,10 +88,15 @@
             var select=model.cloneNode(true);select.id='pref-subtitleModel';select.value=initial.model=model.value;
             row.appendChild(select);
         }
+        if(window.VHModels){
+            var downloads=add(pages.models,'div','','pref-hero');
+            pages.models.insertBefore(downloads,pages.models.firstChild);
+            window.VHModels.mount(downloads);
+        }
         var group=add(pages.models,'div','','pref-hero');
         if(window.__vhV2Status)add(group,'p','换音色 v2 · '+window.__vhV2Status());
         add(group,'b','本地模型');
-        [['FunASR','models/funasr'],['Whisper medium','models/faster-whisper/medium/model.bin'],
+        if(!window.VHModels)[['FunASR','models/funasr'],['Whisper medium','models/faster-whisper/medium/model.bin'],
          ['Breeze','breeze/models/breeze-tts-2-q4_k-dd2.gguf'],['两轨分离','models/spleeter/sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx']].forEach(function(pair){
             var r=add(group,'div','','pref-row'),file=path.join(ext,pair[1]);add(r,'span',pair[0]);
             var st;try{st=fs.statSync(file);}catch(e){}
@@ -132,7 +137,7 @@
                 if(v&&(!path.isAbsolute(v)||!fs.existsSync(v)||!fs.statSync(v).isDirectory()||(f[3]&&!fs.existsSync(path.join(v,f[3])))))throw Error('请检查目录 · '+f[2]);
                 if(f[1]==='mediaRoot'&&!Array.isArray(JSON.parse(localStorage.getItem('vh_media_roots')||'[]')))throw Error('现有素材目录记录不可读，已保留');
             });
-            var next={keys:draft,sfx:Number($('#pref-sfx').value),musiclib:Number($('#pref-musiclib').value)};
+            var next={keys:draft,finderConfigured:true,sfx:Number($('#pref-sfx').value),musiclib:Number($('#pref-musiclib').value)};
             if(JSON.stringify(config)!==JSON.stringify(next))hot.save(next);
             list.forEach(function(f){
                 var k=f[1],v=$('#pref-'+k).value.trim();
@@ -154,7 +159,7 @@
                 model.value=$('#pref-subtitleModel').value;
                 model.dispatchEvent(new Event('change',{bubbles:true}));
             }
-            hot.notify('keysSaved',{});close();
+            hot.notify('keysSaved',{});document.dispatchEvent(new Event('vh:keysChanged'));close();
             scans.forEach(function(id){document.getElementById(id).click();});
             flash(list.length?'目录已保存，重开插件后全部生效':'设置已保存');
         } catch(e){status(e.message,true);}
@@ -176,6 +181,11 @@
         $('header button').focus();
     }
     window.addEventListener('unload',function(){if(active)hot.notify('recordKey',{active:false});});
+    window.__vhOpenModels=function(key){
+        open();page('models');
+        var b=box.querySelector('[data-model="'+key+'"]');
+        if(b){b.scrollIntoView({block:'center'});b.focus({preventScroll:true});}
+    };
     trigger.onclick=open;$('#vhPrefsSave').onclick=save;
     box.querySelectorAll('[data-exit]').forEach(function(b){b.onclick=close;});
     document.addEventListener('keydown',function(e){
@@ -193,7 +203,7 @@
         if(!id)return;
         e.preventDefault();
         if(e.repeat||['Shift','Control','Alt','Meta'].indexOf(e.key)>=0)return;
-        var code=e.code.replace(/^(Key|Digit)/,'');
+        var code=e.code==='Slash'?'/':e.code.replace(/^(Key|Digit)/,'');
         var combo=(e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey?'Shift+':'')+code;
         if(e.metaKey||!hot.binding(combo)){status('请使用 Ctrl 或 Alt 与字母、数字或 F1 至 F11，避开系统常用按键',true);return;}
         var other=Object.keys(draft).find(function(a){return a!==id&&draft[a]===combo;});
@@ -208,9 +218,15 @@
         if(b)b.click();else if(window.__atSwitchTab)window.__atSwitchTab(name);
     }
     hot.listen('activateTool',function(m){
-        if(!Object.prototype.hasOwnProperty.call(hot.actions,m.action)||lastId===m.id)return;
+        if(lastId===m.id)return;
+        if(m.action==='finderItem'&&window.__vhFinder){
+            lastId=m.id;hot.notify('toolOpened',{id:m.id});if(!active)window.__vhFinder.activate(m.name);return;
+        }
+        if(!Object.prototype.hasOwnProperty.call(hot.actions,m.action))return;
         lastId=m.id;hot.notify('toolOpened',{id:m.id});activate(m.action);
     });
     hot.listen('keyStatus',function(m){if(active)status(m.text);else if(/占用|失败/.test(m.text))flash(m.text);});
-    window.addEventListener('load',function(){hot.notify('panelReady',{});});
+    function shareTools(){if(window.__vhFinder)hot.notify('toolList',{items:window.__vhFinder.items()});}
+    hot.listen('needTools',shareTools);
+    window.addEventListener('load',function(){shareTools();hot.notify('panelReady',{});});
 })();

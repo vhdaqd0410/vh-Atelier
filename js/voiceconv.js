@@ -166,7 +166,14 @@
         return miss.length ? '请检查离线依赖 · ' + miss.join('、') + '。可先用 v1' : '已找到 v2 依赖';
     };
     function engineStatus() {
-        if (!state.pkg || state.fetching || state.child || state.preparing) return;
+        if (state.fetching || state.child || state.preparing) return;
+        if(el.engine && el.engine.value==='cpp' && window.VHModels){
+            var ok=window.VHModels.ready('cosy');
+            setStatus(ok?'共用 CosyVoice3 已就绪':'首次使用请下载共用模型 · 2.26 GB',ok?'ok':'warn');
+            if(el.cfg)el.cfg.style.display='none';
+            return;
+        }
+        if (!state.pkg) {setStatus('请选择原版便携包目录或切到 audio.cpp','warn');return;}
         if (el.engine && el.engine.value === 'v2') {
             var msg = window.__vhV2Status(state.pkg);
             setStatus(msg, msg.indexOf('请检查') === 0 ? 'warn' : 'ok');
@@ -178,7 +185,11 @@
         var eng = (el.engine && el.engine.value) || 'v1';
         if (el.v1Box) el.v1Box.style.display = (eng === 'v1') ? '' : 'none';
         if (el.v2Box) el.v2Box.style.display = (eng === 'v2') ? '' : 'none';
-        if (el.fetchV2) el.fetchV2.hidden = eng !== 'v2' && !state.fetching;
+        if (el.fetchV2) {
+            el.fetchV2.title=eng==='cpp'?'查看共用的 CosyVoice3 下载状态':'仅下载四个专用权重，需另备底层离线模型';
+            el.fetchV2.hidden = eng === 'v1' && !state.fetching;
+            if(!state.fetching)el.fetchV2.textContent=eng==='cpp'?'共用模型':'⬇ v2 权重';
+        }
         log('引擎切换：' + eng + (eng === 'v2' ? '（抑制源音色，参数更敏感）' : '（通用，速度快）'));
     }
 
@@ -219,6 +230,7 @@
         }
         if (!hit) {
             state.pkg = '';
+            if(el.engine&&el.engine.value==='cpp'&&window.VHModels){engineStatus();return false;}
             setStatus('未找到「音色转换」便携包，点「⚙ 设置」指定目录', 'err');
             if (el.cfg) el.cfg.style.display = '';
             return false;
@@ -439,7 +451,10 @@
 
     // ---------- 生成 ----------
     function run() {
-        if (!state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
+        var engine = (el.engine && el.engine.value) || 'v1';
+        var cpp = engine === 'cpp';
+        if(cpp && !window.VHModels.require('cosy'))return;
+        if (!cpp && !state.pkg) { setStatus('先设置引擎目录', 'err'); return; }
         if (state.child || state.preparing) { setStatus('正在生成，先停止当前任务', 'warn'); return; }
         var ref = state.refPath || (el.refSel && el.refSel.value) || '';
         if (!ref || !fs.existsSync(ref)) { setStatus('参考音频无效', 'err'); return; }
@@ -461,7 +476,6 @@
 
             var outDir = path.join(extRoot, 'collect', 'vc_out');
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
-            var engine = (el.engine && el.engine.value) || 'v1';
             var steps = clampInt(el.steps, 4, 100, 30);
             var args = [path.join(extRoot, 'py', 'vcv_run.py'),
                 '--pkg', state.pkg,
@@ -483,6 +497,12 @@
                 args.push('--candidates', String(clampInt(el.cands, 1, 6, 1)));
             }
 
+            var command;
+            if(cpp){
+                try{
+                    command=window.VHModels.command('vc',{ref:ref,source:srcWav,steps:steps,out:path.join(outDir,'vc_cpp_'+Date.now()+'.wav')});
+                }catch(e){setRunning(false);setStatus(e.message,'err');return;}
+            }
             var env = Object.assign({}, process.env, {
                 HF_HOME: path.join(state.app, 'cache'),
                 TRANSFORMERS_OFFLINE: '1',
@@ -504,7 +524,8 @@
             state.startedAt = Date.now();
             startTick();
 
-            var child = child_process.spawn(state.py, args, { cwd: state.app, env: env, windowsHide: true });
+            var child = cpp ? child_process.spawn(command.exe,command.args,{cwd:command.cwd,windowsHide:true}) :
+                child_process.spawn(state.py, args, { cwd: state.app, env: env, windowsHide: true });
             state.child = child;
             var buf = '';
             var errBuf = '';
@@ -552,8 +573,8 @@
                     log('失败：' + tail, 'err');
                     return;
                 }
-                var wav = resultWav || findOutput(outDir, '');
-                if (!wav) {
+                var wav = cpp ? command.args[command.args.indexOf('--out')+1] : resultWav || findOutput(outDir, '');
+                if (!wav || !fs.existsSync(wav)) {
                     setStatus('引擎结束但没找到输出 wav', 'err');
                     return;
                 }
@@ -745,7 +766,9 @@
         }
         if (el.grabClip) el.grabClip.addEventListener('click', grabClip);
         if (el.pickFile) el.pickFile.addEventListener('click', pickSrcFile);
-        if (el.fetchV2) el.fetchV2.addEventListener('click', fetchV2Weights);
+        if (el.fetchV2) el.fetchV2.addEventListener('click', function(){
+            if(el.engine.value==='cpp')window.__vhOpenModels('cosy');else fetchV2Weights();
+        });
         if (el.engine) el.engine.addEventListener('change', function () {
             try { localStorage.setItem('vh_vc_engine_v1', el.engine.value); } catch (e) {}
             syncEngineUI();
@@ -843,8 +866,10 @@
         try {
             var savedEng = localStorage.getItem('vh_vc_engine_v1');
             if (savedEng === 'v1' || savedEng === 'v2') el.engine.value = savedEng;
+            else if(window.VHModels && (savedEng==='cpp'||!state.pkg))el.engine.value='cpp';
         } catch (e) {}
         syncEngineUI();
+        document.addEventListener('vh:model',function(e){if(e.detail==='cosy'&&el.engine.value==='cpp')engineStatus();});
         if (el.insPos && el.insCustom) el.insCustom.style.display = 'none';
         setProg(0, '待命');
     }

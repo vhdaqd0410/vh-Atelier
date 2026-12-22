@@ -19,15 +19,27 @@ class StudioSearch : Form {
     [DllImport("winmm.dll",CharSet=CharSet.Unicode)] static extern int mciSendString(string cmd,StringBuilder response,int len,IntPtr hwnd);
     public class Binding { public string action; public uint mods; public uint vk; }
     public class Row { public string title; public string detail; public string file; public int id; }
-    public class Packet { public string op; public Binding[] keys; public Row[] rows; public string text; public bool ok; public int rev; }
+    public class Packet { public string op; public Binding[] keys; public Row[] rows; public string text; public bool ok; public int rev; public int id; public int[] peaks; }
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
-    readonly TextBox query=new TextBox();
+    readonly QueryBox query=new QueryBox();
     readonly ListBox list=new ListBox();
     readonly Label note=new Label();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     Binding[] keys=new Binding[0];
     readonly HashSet<int> registered=new HashSet<int>();
-    bool active, busy, stay, test;
+    bool active, busy, stay, test, finder, dragging, composing;
+    readonly Label title=new Label(), help=new Label();
+    readonly Panel wave=new Panel();
+    int[] peaks;
+    Point down;
+    int pressed=-1;
+    class QueryBox : TextBox {
+        public Action<bool> Composition;
+        protected override void WndProc(ref Message m){
+            if(m.Msg==0x10d || m.Msg==0x10e)Composition(m.Msg==0x10d);
+            base.WndProc(ref m);
+        }
+    }
     DateTime recordUntil;
     int poll;
     int revision, playing=-1;
@@ -61,7 +73,7 @@ class StudioSearch : Form {
         if(msg.Msg==0x312){
             int id=msg.WParam.ToInt32();
             if(registered.Contains(id)&&Premiere()){
-                if(keys[id-1].action=="quick")Open();
+                if(keys[id-1].action=="quick"||keys[id-1].action=="finder")Open(keys[id-1].action=="finder");
                 else Send(new{op="action",action=keys[id-1].action});
             }
             return;
@@ -75,13 +87,28 @@ class StudioSearch : Form {
         Font=new Font("Microsoft YaHei UI",10f);
         StartPosition=FormStartPosition.Manual;
         ClientSize=new Size(552,410);
-        var title=new Label{Text="音效快搜",ForeColor=Hex("88E0CA"),Bounds=new Rectangle(16,11,115,24)};
-        var help=new Label{Text="↑ ↓ 选择     空格 试听     Enter 插入     Esc 关闭",TextAlign=ContentAlignment.MiddleRight,
-            ForeColor=Hex("A3B6D0"),Bounds=new Rectangle(128,9,407,24),Font=new Font(Font.FontFamily,9f)};
+        title.ForeColor=Hex("88E0CA");title.SetBounds(16,11,99,24);
+        help.TextAlign=ContentAlignment.MiddleRight;help.ForeColor=Hex("A3B6D0");
+        help.SetBounds(114,9,422,24);help.Font=new Font(Font.FontFamily,9f);
+        query.Composition=v=>composing=v;
+        SetMode(false);
         query.SetBounds(16,39,520,30);query.BackColor=Hex("303D50");query.ForeColor=Color.White;
         query.BorderStyle=BorderStyle.FixedSingle; query.Font=new Font(Font.FontFamily,12f);
         query.AccessibleName="输入文件名或目录";query.MaxLength=120;
-        list.SetBounds(16,79,520,288);list.IntegralHeight=false;list.ItemHeight=36;
+        list.SetBounds(16,79,520,252);list.IntegralHeight=false;list.ItemHeight=36;list.TabStop=false;
+        wave.SetBounds(16,337,520,36);wave.BackColor=Hex("171D26");
+        wave.Paint+=delegate(object o,PaintEventArgs e){
+            if(peaks==null||peaks.Length==0){
+                TextRenderer.DrawText(e.Graphics,"选中音效预览波形",help.Font,wave.ClientRectangle,Hex("8192A8"),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                return;
+            }
+            using(var pen=new Pen(Hex("80DCC9"),2)){
+                for(int i=0;i<peaks.Length;i++){
+                    int h=Math.Max(1,Math.Min(16,peaks[i])),x=i*wave.Width/peaks.Length+1;
+                    e.Graphics.DrawLine(pen,x,18-h,x,18+h);
+                }
+            }
+        };
         list.DrawMode=DrawMode.OwnerDrawFixed;list.BorderStyle=BorderStyle.None;
         list.BackColor=BackColor;list.ForeColor=ForeColor;
         list.DrawItem+=delegate(object o,DrawItemEventArgs e){
@@ -94,12 +121,37 @@ class StudioSearch : Form {
             TextRenderer.DrawText(e.Graphics,row.detail,Font,new Rectangle(w*2/3,e.Bounds.Y,w/3-9,e.Bounds.Height),Hex("A6BDD6"),flags|TextFormatFlags.Right);
         };
         note.SetBounds(16,374,520,26);note.ForeColor=Hex("A9BAD0");note.AutoEllipsis=true;note.Font=help.Font;
-        Controls.AddRange(new Control[]{title,help,query,list,note});
+        Controls.AddRange(new Control[]{title,help,query,list,note,wave});
+        list.SelectedIndexChanged+=delegate{
+            Stop();list.Invalidate();peaks=null;wave.Invalidate();
+            var row=list.SelectedItem as Row;
+            if(row!=null&&!finder&&!test)Send(new{op="wave",rev=revision,id=row.id});
+        };
         query.TextChanged+=delegate{if(Visible)Search();};
-        list.MouseClick+=delegate{Play();};
-        list.DoubleClick+=delegate{Apply(false);};
+        list.MouseDown+=delegate(object o,MouseEventArgs e){
+            down=e.Location;pressed=e.Button==MouseButtons.Left?list.IndexFromPoint(down):-1;
+            if(pressed>=0)list.SelectedIndex=pressed;
+        };
+        list.MouseMove+=delegate(object o,MouseEventArgs e){
+            if(finder||dragging||pressed<0||e.Button!=MouseButtons.Left||list.SelectedIndex!=pressed)return;
+            if(Math.Abs(e.X-down.X)+Math.Abs(e.Y-down.Y)<7)return;
+            var r=list.SelectedItem as Row;
+            if(r==null||!System.IO.File.Exists(r.file))return;
+            pressed=-1;Stop();dragging=true;
+            try {
+                var data=new DataObject(DataFormats.FileDrop,new string[]{r.file});
+                if(list.DoDragDrop(data,DragDropEffects.Copy|DragDropEffects.Link)!=DragDropEffects.None)Dismiss(false);
+            } finally {dragging=false;if(Visible)query.Focus();}
+        };
+        list.MouseUp+=delegate(object o,MouseEventArgs e){
+            if(pressed>=0&&pressed==list.IndexFromPoint(e.Location)&&Visible){
+                if(finder)Apply(false);else {Play();query.Focus();}
+            }
+            pressed=-1;
+        };
+        list.DoubleClick+=delegate{pressed=-1;Apply(false);};
         KeyDown+=OnKeys;
-        Deactivate+=delegate{if(Visible&&!test)Dismiss(false);};
+        Deactivate+=delegate{if(Visible&&!test&&!dragging)Dismiss(false);};
         timer.Interval=150;
         timer.Tick+=delegate{
             Sync();
@@ -113,17 +165,27 @@ class StudioSearch : Form {
         FormClosed+=delegate{Release();Stop();};
         if(!test)timer.Start();
     }
-    void Open(){
-        if(Visible){query.Focus();query.SelectAll();return;}
+    void SetMode(bool tools){
+        finder=tools;wave.Visible=!tools;list.Height=tools?288:252;
+        query.AccessibleName=tools?"输入功能名称":"输入文件名或目录";
+        title.Text=tools?"找功能":"音效快搜";
+        help.Text=tools?"↑ ↓ 选择     Enter 打开     Esc 关闭":"↑ ↓ 选择    空格 试听    Enter 插入    Shift + Enter 插入并关闭";
+    }
+    void Open(bool tools){
+        SetMode(tools);
+        if(Visible){query.Focus();query.SelectAll();Search();return;}
         previous=GetForegroundWindow();
         Release();
-        var area=Screen.FromHandle(previous).WorkingArea;
-        Location=new Point(area.Left+Math.Max(0,(area.Width-Width)/2),area.Top+Math.Max(0,(area.Height-Height)/3));
-        query.Clear();list.Items.Clear();Show();Activate();SetForegroundWindow(Handle);query.Focus();Search();
+        Point mouse=Cursor.Position;
+        var area=Screen.FromPoint(mouse).WorkingArea;
+        Location=new Point(Math.Max(area.Left,Math.Min(mouse.X-Width/2,area.Right-Width)),
+                           Math.Max(area.Top,Math.Min(mouse.Y-52,area.Bottom-Height)));
+        composing=false;query.Clear();list.Items.Clear();Show();Activate();SetForegroundWindow(Handle);query.Focus();Search();
+        BeginInvoke((Action)(()=>{if(Visible){Activate();query.Focus();}}));
     }
     void Search(){
-        Stop();list.Items.Clear();note.Text="正在读取音效索引…";
-        Send(new{op="query",q=query.Text,rev=++revision});
+        Stop();list.Items.Clear();peaks=null;wave.Invalidate();note.Text=finder?"正在查找功能…":"正在读取音效索引…";
+        Send(new{op="query",q=query.Text,rev=++revision,finder=finder});
     }
     void Dismiss(bool restore){
         Stop();Hide();revision++;
@@ -147,17 +209,33 @@ class StudioSearch : Form {
     void Apply(bool keep){
         Row r=list.SelectedItem as Row;
         if(r==null||busy||test)return;
+        if(finder){Send(new{op="tool",id=r.id,rev=revision});Dismiss(true);return;}
         Stop();busy=true;stay=keep;
         note.Text="正在插入…";
         Send(new{op="insert",id=r.id,rev=revision});
     }
+    protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
+        if(!composing){
+            var e=new KeyEventArgs(keyData);
+            OnKeys(this,e);
+            if(e.Handled)return true;
+        }
+        return base.ProcessCmdKey(ref msg,keyData);
+    }
     void OnKeys(object sender,KeyEventArgs e){
+        if(composing)return;
         if(e.KeyCode==Keys.Escape)Dismiss(true);
-        else if(e.KeyCode==Keys.Enter)Apply(e.Control);
-        else if(e.KeyCode==Keys.Space&&!e.Shift)Play();
+        else if(e.KeyCode==Keys.Enter)Apply(!e.Shift);
+        else if(e.KeyCode==Keys.Space&&!e.Shift&&!finder)Play();
         else if(e.KeyCode==Keys.Down||e.KeyCode==Keys.Up){
             Stop();
             if(list.Items.Count>0)list.SelectedIndex=Math.Max(0,Math.Min(list.Items.Count-1,list.SelectedIndex+(e.KeyCode==Keys.Down?1:-1)));
+            if(list.SelectedIndex>=0){
+                int row=list.SelectedIndex,visible=Math.Max(1,list.ClientSize.Height/list.ItemHeight);
+                if(row<list.TopIndex)list.TopIndex=row;
+                if(row>=list.TopIndex+visible)list.TopIndex=row-visible+1;
+                list.Invalidate();
+            }
             query.Focus();
         }else return;
         e.SuppressKeyPress=true;
@@ -167,7 +245,10 @@ class StudioSearch : Form {
             Packet p=json.Deserialize<Packet>(line);
             if(p.op=="configure"){Release();keys=p.keys;Sync();}
             else if(p.op=="record"){recordUntil=p.ok?DateTime.UtcNow.AddMinutes(2):DateTime.MinValue;Sync();}
-            else if(p.op=="open" && Premiere())Open();
+            else if(p.op=="open" && Premiere())Open(p.ok);
+            else if(p.op=="peaks" && !finder && p.rev==revision && list.SelectedItem!=null && ((Row)list.SelectedItem).id==p.id){
+                peaks=p.peaks;wave.Invalidate();
+            }
             else if(p.op=="exit"){Release();Stop();Application.ExitThread();}
             else if(p.op=="rows"&&p.rev==revision){
                 list.BeginUpdate();list.Items.Clear();list.Items.AddRange(p.rows);
@@ -190,7 +271,8 @@ class StudioSearch : Form {
                 app.Location=new Point(-12000,-12000);app.Opacity=0;app.Show();
                 app.query.Text="雨";
                 app.revision=0;
-                app.Receive("{\"op\":\"rows\",\"rev\":0,\"rows\":[{\"title\":\"雨落在玻璃窗.wav\",\"detail\":\"环境 · 雨\",\"id\":1},{\"title\":\"小雨与远处雷声.wav\",\"detail\":\"环境 · 雨\",\"id\":2}],\"text\":\"示例结果    Ctrl + Enter 连续插入    Shift + 空格 输入空格\"}");
+                app.Receive("{\"op\":\"rows\",\"rev\":0,\"rows\":[{\"title\":\"雨落在玻璃窗.wav\",\"detail\":\"环境 · 雨\",\"id\":1},{\"title\":\"小雨与远处雷声.wav\",\"detail\":\"环境 · 雨\",\"id\":2}],\"text\":\"示例结果    拖动到时间线    Shift + 空格 分词\"}");
+                app.peaks=new int[173];for(int j=0;j<173;j++)app.peaks[j]=(int)(2+14*Math.Abs(Math.Sin(j*1.71)*Math.Cos(j*.12)));
                 using(var img=new Bitmap(app.Width,app.Height)){app.DrawToBitmap(img,app.ClientRectangle);img.Save(args[1]);}
                 return;
             }

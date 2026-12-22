@@ -199,6 +199,12 @@
 
         if (el.modelCard) el.modelCard.style.display = ready ? 'none' : '';
 
+        if (window.VHModels) {
+            ready=window.VHModels.ready('breeze');
+            if(el.modelCard)el.modelCard.style.display=ready?'none':'';
+            if(!ready&&el.modelStat)el.modelStat.textContent='首次使用需下载 Breeze 模型，约 2.46 GB';
+            return ready;
+        }
         if (!ready) {
             // 从 Node 服务读下载进度（如果有）
             fetch('http://127.0.0.1:' + PORT + '/api/model/status')
@@ -228,6 +234,7 @@
     }
 
     function downloadModel() {
+        if(window.VHModels){window.__vhOpenModels('breeze');return;}
         if (el.btnDlModel) { el.btnDlModel.disabled = true; el.btnDlModel.textContent = '启动中…'; }
         fetch('http://127.0.0.1:' + PORT + '/api/model/download', { method: 'POST' })
             .then(function (r) { return r.json(); })

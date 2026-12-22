@@ -54,6 +54,10 @@
 
     // 找 node.exe：先查两个默认安装位置，再退回 PATH 里的 where node
     function findNode() {
+        try {
+            var bundled=require('path').join(new CSInterface().getSystemPath(SystemPath.EXTENSION),'runtime','node.exe');
+            if(fs.existsSync(bundled))return bundled;
+        } catch(e){}
         var candidates = [
             'C:\\Program Files\\nodejs\\node.exe',
             'C:\\Program Files (x86)\\nodejs\\node.exe'

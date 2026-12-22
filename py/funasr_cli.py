@@ -22,6 +22,15 @@ MODEL_ASR = "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab840
 MODEL_VAD = "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch"
 MODEL_PUNC = "iic/punc_ct-transformer_zh-cn-common-vocab272727-pytorch"
 
+# 仅在主插件下载了全部必需文件时直接走本地目录，避免 ModelScope 另下同一份。
+def _prefer_local(repo):
+    folder = os.path.join(CACHE, 'models', repo.replace('/', '--'), 'snapshots', 'master')
+    return folder if all(os.path.isfile(os.path.join(folder, n)) for n in
+                         ('model.pt', 'configuration.json', 'config.yaml')) else repo
+
+
+MODEL_ASR, MODEL_VAD, MODEL_PUNC = map(_prefer_local, (MODEL_ASR, MODEL_VAD, MODEL_PUNC))
+
 # 断句标点：句末标点 + 逗号顿号（中英文都覆盖）
 BREAK_PUNCT = set('。！？；，、.!?;,')
 

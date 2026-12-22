@@ -1539,6 +1539,7 @@
     }
 
     function renderSearch(list) {
+        if(window.__vhDramaView)window.__vhDramaView('browse');
         var wrap = $('bgmSearchWrap'), box = $('bgmSearchList');
         if (!wrap || !box) return;
         box.innerHTML = '';
@@ -1563,8 +1564,8 @@
                         (actorTxt ? '<div class="bgm-card-actor">' + actorTxt + '</div>' : '') +
                         '<div class="bgm-card-intro">' + esc(it.intro || '') + '</div>' +
                         '<div class="bgm-card-actions">' +
-                            '<span class="bgm-item-act bgm-pick">选此剧扒歌</span>' +
-                            '<span class="bgm-item-act bgm-look">先看看</span>' +
+                            '<span class="bgm-item-act bgm-pick">选集与识曲</span>' +
+                            '<span class="bgm-item-act bgm-look">预览</span>' +
                         '</div>' +
                     '</div>';
                 el.querySelector('.bgm-play').addEventListener('click', function () { openSeries(it); });
@@ -1574,8 +1575,8 @@
             });
         }
         wrap.style.display = '';
-        $('bgmSeriesWrap').style.display = 'none';
-        $('bgmResultWrap').style.display = 'none';
+        $('bgmHome').hidden=true;
+        $('dramaReturn').hidden=false;
         focusSearchResult();   // 结果出来自动滚到视野
         saveUiState();
     }
@@ -1598,6 +1599,8 @@
     }
 
     function openPreview(url, title, isFirst) {
+        var pw=$('bgmPreviewWrap');
+        if(pw)document.querySelector('#panel-bgm .bgm-wrap').insertBefore(pw,$('dramaLocal'));
         var wrap = $('bgmPreviewWrap');
         if (!wrap) return;
         wrap.style.display = '';
@@ -1663,6 +1666,7 @@
 
     function renderSeries(opt) {
         if (!curSeries) return;
+        if(window.__vhDramaView&&!(opt&&opt.noFocus))window.__vhDramaView('series');
         // 先给个即时反馈
         $('bgmSearchWrap').style.display = 'none';
         $('bgmSeriesWrap').style.display = '';
@@ -1680,6 +1684,7 @@
     }
 
     function renderSeriesNow(opt) {
+        if(window.__vhDramaView&&!(opt&&opt.noFocus))window.__vhDramaView('series');
         var d = curSeries;
         if (!d) return;
         // 只有真正切换剧集时才自动聚焦；下载后刷新列表不聚焦（保留在播放器）
@@ -1740,7 +1745,7 @@
             el.dataset.ep = String(ep);
             var cached = !!getCached(ep);
             // 主按钮：扒这集/看结果（核心动作，primary 色）；重扒（有缓存时）
-            var pickLabel = cached ? '看结果' : '扒这集';
+            var pickLabel = cached ? '看结果' : '识配乐';
             el.innerHTML =
                 '<input type="checkbox" class="bgm-ep-cb" data-ep="' + ep + '" style="flex:0 0 auto;">' +
                 '<span class="bgm-item-idx">' + ep + '</span>' +
@@ -1811,6 +1816,7 @@
         if (getCached(epNo)) {
             flash('\u5df2\u6709\u7f13\u5b58\u7ed3\u679c\uff0c\u76f4\u63a5\u5c55\u793a\uff08\u60f3\u91cd\u626c\u70b9\u300c\u91cd\u626c\u300d\uff09');
             renderEpisodeSongList(epNo);
+            if(window.__vhDramaView)window.__vhDramaView('songs');
             highlightSong(null, false);
             return;
         }
@@ -2236,6 +2242,7 @@
 
     // 播放器容器显示出来（遮罩要盖在它上面）
     function showPlayer() {
+        if(window.__vhDramaView)window.__vhDramaView('series');
         var wrap = $('bgmPlayerWrap');
         if (wrap) wrap.style.display = '';
         var bar = $('bgmBar');
@@ -2423,10 +2430,10 @@
         if (!b) return;
         var cached = !!getCached(ep);
         if (cached) {
-            b.textContent = '✓ 已扒 · 看结果';
+            b.textContent = '查看本集歌曲';
             b.classList.add('done');
         } else {
-            b.textContent = '🎵 扒此集';
+            b.textContent = '识别本集配乐';
             b.classList.remove('done');
         }
     }
@@ -2794,6 +2801,10 @@
 
     // ⑦ 双向定位：从音乐列表定位到视频对应位置
     function locateInVideo(s) {
+        if(s.localPath){
+            if(!window.__vhDramaSeek(s.localPath,s.at))flash('请先在本地视频中打开对应文件');
+            return;
+        }
         if (!playEp) { flash('\u5148\u64ad\u653e\u4e00\u96c6\uff0c\u624d\u80fd\u5b9a\u4f4d'); return; }
         var marks = bgmMarks[ckey(playEp)] || [];
         var m = null;
@@ -2801,6 +2812,7 @@
         if (!m) { flash('\u5f53\u524d\u96c6\u6ca1\u6709\u8fd9\u9996\u7684\u547d\u4e2d\u8bb0\u5f55'); return; }
         var v = $('bgmV');
         if (!v) return;
+        if(window.__vhDramaView)window.__vhDramaView('series');
         // 展开（若在小窗，保持小窗但滚到播放器）
         try { v.currentTime = m.at; v.play().catch(function () {}); } catch (e) {}
         highlightSong(s.id, true);
@@ -3240,6 +3252,7 @@
         // 写进结果区，复用同一套下载/选用/加歌单逻辑
         lastResult = { songs: songs, identify: true };
         renderResult(lastResult);
+        if(window.__vhDramaView)window.__vhDramaView('songs');
         setTimeout(function () {
             var rw = $('bgmResultWrap');
             if (rw && rw.style.display !== 'none') focusEl(rw, { bias: 0.08 });
@@ -3278,9 +3291,15 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         }, '在线批量 ' + from + '~' + (from + cnt - 1) + ' 集');
     }
 
+    var startingJob=false, localTask=null;
+    window.__vhDramaRip=function(file,start,end){
+        startBgm('/single',{input:file,start:start,end:end,mode:'accomp'},start==null?'本地整集配乐':'选段配乐');
+    };
     function startBgm(endpoint, body, label) {
+        if(startingJob||curJobId){flash('已有任务正在处理，请等它完成或点停止');return;}
+        startingJob=true;
         // 纯下载 / 自动下载不需要网易云登录；只有扒歌（识别）才需要
-        var needLogin = (endpoint === '/single' || endpoint === '/batch')
+        var needLogin = (endpoint === '/single' || endpoint === '/batch' || endpoint === '/episode')
         var needSep = (endpoint !== '/download')
         ensureServer().then(function (h) {
             if (needLogin && !h.logged) { flash('未登录网易云，请先在「网易云」板块登录'); throw new Error('__stop'); }
@@ -3289,9 +3308,13 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         }).then(function (r) {
             if (!r || r.code !== 0) { flash((r && r.msg) || '启动失败'); return; }
             curJobId = (r.data || {}).jobId;
+            if(!curJobId){flash('服务没有返回任务编号');return;}
+            localTask=endpoint==='/single'?{path:body.input,offset:body.start||0}:null;
+            if(localTask||body.dir)lastPickEp=0;
             showProgress(label);
             poll();
-        }).catch(function (e) { if (e.message !== '__stop') flash(e.message); });
+        }).catch(function (e) { if (e.message !== '__stop') flash(e.message); })
+          .then(function(){startingJob=false;});
     }
 
     function showProgress(label) {
@@ -3327,8 +3350,10 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
 
     function poll() {
         if (!curJobId) return;
+        var requested=curJobId;
         if (pollTimer) clearTimeout(pollTimer);
         api('/status?jobId=' + encodeURIComponent(curJobId), { timeout: 15000 }).then(function (r) {
+            if(requested!==curJobId)return;
             if (r.code !== 0) { flash(r.msg || '任务丢失'); hideProgress(); return; }
             var d = r.data || {};
             var elapsed = d.elapsed || 0;
@@ -3483,7 +3508,16 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         if (jobKind === 'batch') {
             refreshLocal().then(function () { if (curSeries) renderSeries({ noFocus: true }); });
         }
+        if(jobKind==='single'&&localTask){
+            res.localFile=true;
+            (res.songs||[]).forEach(function(song){
+                song.localPath=localTask.path;
+                if(song.at!=null)song.at=Number((Number(song.at)+localTask.offset).toFixed(2));
+                if(song.to!=null)song.to=Number((Number(song.to)+localTask.offset).toFixed(2));
+            });
+        }
         renderResult(res);
+        if(window.__vhDramaView)window.__vhDramaView('songs');
         // 统一在此写缓存：批量结果带 perEp（逐集），单集结果带 ep
         try {
             if (res && res.songs && res.ep) {
@@ -3526,13 +3560,14 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         // 把命中点记下来画到进度条：
         // 用结果自带的集号（res.ep），不再只认"正在播放的那集"——
         // 否则单独扒完一集不记标记，之后再播放也看不到色块
-        var markEp = res.ep || playEp;
+        var markEp = res.localFile ? 0 : res.ep || playEp;
         if (markEp && res.songs && res.songs.length) rememberMarks(markEp, res.songs);
         drawMarkers(playEp || markEp);
         selected = {};
         lastHlId = null;
         var wrap = $('bgmResultWrap'), box = $('bgmResultList');
         var songs = res.songs || [];
+        if(window.__vhDramaView)window.__vhDramaView(null,songs.length);
         // 更新播放器内「扒此集」按钮状态（当前集扒完 → 变为已扒·看结果）
         if (res.ep) { try { updateRipBtn(res.ep); } catch (e) {} }
         $('bgmResultTitle').textContent = (res.cached ? '\u8bc6\u522b\u7ed3\u679c\uff08\u5df2\u7f13\u5b58\uff09 \u00b7 ' : '\u8bc6\u522b\u7ed3\u679c \u00b7 ') + songs.length + ' \u9996' +
@@ -3552,7 +3587,9 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
             '\u2022 <b>@16.5~115.5s</b> = \u9996\u6b21\u51fa\u73b0 ~ \u672b\u6b21\u51fa\u73b0\u7684\u65f6\u95f4\u70b9\u3002<br>' +
             '\u2022 <b>\u9009\u7528</b> = \u52fe\u4e0a\u8fd9\u9996\uff0c\u6700\u540e\u7528\u300c\u52a0\u8fdb\u6b4c\u5355\u2026\u300d\u6279\u91cf\u5165\u5e93\u3002\u4e0d\u52fe\u5c31\u4e0d\u5165\u5e93\u3002<br>' +
             '\u2022 <b>\u53cc\u51fb</b>\u4efb\u610f\u4e00\u884c = \u8bd5\u542c\uff1b<b>\u4e0b\u8f7d</b>\u540e\u53ef\u62d6\u8fdb PR \u65f6\u95f4\u7ebf\u3002';
-        box.appendChild(help);
+        var tips=document.createElement('details');
+        tips.className='drama-fold';tips.innerHTML='<summary>如何看命中次数和时间</summary>';
+        tips.appendChild(help);box.appendChild(tips);
 
         if (!songs.length) {
             var e0 = document.createElement('div');
@@ -4161,6 +4198,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         var q = $('bgmQuery');
         if (!q) return;
         q.addEventListener('keydown', function (e) {
+            if(e.isComposing||e.keyCode===229)return;
             if (e.key === 'Enter') { var box = $('bgmSuggest'); if (box) box.style.display = 'none'; doSearch(); }
         });
         q.addEventListener('input', onQueryInput);

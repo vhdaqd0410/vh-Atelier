@@ -146,6 +146,8 @@
         if (state.manualPkg && saved) return saved;
         var best = detectedPkg;
         var hasDbs = function (p) { try { return !!p && fs.existsSync(path.join(p, 'model_specs', 'dbs.json')); } catch (e) { return false; } };
+        var bundled = path.join(extRoot,'engine','audio');
+        if (!best && fs.existsSync(path.join(bundled,'audiocpp_cli.exe'))) best = bundled;
         if (!saved) return best || DEFAULT_PKG;
         if (!fs.existsSync(path.join(saved, 'audiocpp_server.exe'))) return best || saved;
         if (!hasDbs(saved) && hasDbs(best)) {
@@ -155,6 +157,11 @@
         }
         return saved;
     }
+    function backend() {
+        return fs.existsSync(path.join(pkgOf(), 'ggml-cuda.dll')) ? 'cuda' : 'cpu';
+    }
+    window.__vhAcRoot = pkgOf;
+    window.__vhAcBackend = backend;
     function serverExe() { return path.join(pkgOf(), 'audiocpp_server.exe'); }
 
     // 模型说明（中文，按 family；优劣势来自模型本身的定位）
@@ -219,7 +226,7 @@
                 HF_ENDPOINT: 'https://hf-mirror.com',
                 AUDIOCPP_HF_XET: '0'
             });
-            var child = cp.spawn(exe, ['--ui', '--ui-management', '--backend', 'cuda', '--port', String(PORT)],
+            var child = cp.spawn(exe, ['--ui', '--ui-management', '--backend', backend(), '--port', String(PORT)],
                 { cwd: pkg, env: env, detached: true, stdio: ['ignore', out, out], windowsHide: true });
             child.unref();
         } catch (e) {
@@ -276,6 +283,14 @@
             state.packs = ((s && s.data) || []).filter(function (x) { return x.installed; });
         } catch (e2) {
             if (!state.packs.length) state.packs = [];
+        }
+        // 直接下载的 GGUF 不一定含有服务器的包清单，补充可按路径加载的条目。
+        if(window.VHModels){
+            [['m5','m5_tts_50m_voiceclone_q8_0','m5_tts'],['cosy','cosyvoice3_q8_0','cosyvoice3']].forEach(function(row){
+                if(!window.VHModels.ready(row[0])||state.packs.some(function(p){return p.id===row[1];}))return;
+                state.packs.push({id:row[1],installed:true,package:{family:row[2]},
+                    load_target:{family:row[2],model_path:window.VHModels.path(row[0])}});
+            });
         }
     }
 
@@ -344,6 +359,12 @@
     }
 
     async function installPackage(id, spec, pk) {
+        if (window.VHModels && pk.files && pk.files.length===1) {
+            var found=Object.keys(window.VHModelCatalog).find(function(k){
+                return window.VHModelCatalog[k].files[0].rel===pk.files[0];
+            });
+            if(found){window.__vhOpenModels(found);return;}
+        }
         try {
             await apiJson('POST', '/v1/ui/models/install', { id: id }, 15000);
             log('开始下载：' + id, 'ok');
@@ -533,6 +554,7 @@
         if (!fs.existsSync(cli)) { setSepStatus('找不到 audiocpp_cli.exe：' + cli, 'err'); return; }
         sourceTicket++;
         var model = dbsModelPath();
+        if (window.VHModels && !window.VHModels.require('dbs')) return;
         if (!modelReady(model, 1)) {
             setSepStatus('正在下载三轨模型（约 4MB）…');
             state.sepRunning = true;
@@ -560,7 +582,7 @@
 
         var found = {};
         var child = cp.execFile(cli, ['--task', 'sep', '--family', 'dbs', '--model', model,
-            '--backend', 'cuda', '--threads', '8', '--audio', state.sepSrc, '--out-dir', outDir],
+            '--backend', backend(), '--threads', '8', '--audio', state.sepSrc, '--out-dir', outDir],
             { timeout: 1800000, maxBuffer: 16 << 20 }, function (err, stdout, stderr) {
                 clearInterval(tick);
                 state.sepRunning = false;
@@ -712,7 +734,7 @@
         try {
             if (!fs.existsSync(p)) return false;
             var sz = fs.statSync(p).size;
-            if (sz < (minMB || 1) * 1048576) { try { fs.unlinkSync(p); } catch (e) {} return false; }
+            if (sz < (minMB || 1) * 1048576) return false;
             return true;
         } catch (e) { return false; }
     }
@@ -741,6 +763,7 @@
 
     function ensureSfxModel(cb) {
         var m = sfxModelPath();
+        if (window.VHModels && !window.VHModels.require('sfx')) { cb(Error('请先下载生成音效模型')); return; }
         if (modelReady(m, 200)) { cb(null, m); return; }
         setSfxStatus('首次使用：下载音效模型（1.6GB，只需一次）…');
         msDownload(SFX_REL, m, function (err) { cb(err, m); }, function (done, total) {
@@ -767,7 +790,7 @@
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
             var out = path.join(outDir, 'sfx_' + stamp + '.wav');
-            var args = ['--task', 'gen', '--family', 'stable_audio', '--model', model, '--backend', 'cuda',
+            var args = ['--task', 'gen', '--family', 'stable_audio', '--model', model, '--backend', backend(),
                 '--threads', '8', '--text', prompt, '--duration-seconds', String(dur),
                 '--num-inference-steps', String(steps), '--out', out];
             if (neg) args.splice(args.length - 2, 0, '--request-option', 'negative_prompt=' + neg);
@@ -949,6 +972,7 @@
 
     function ensureAceModel(cb) {
         var m = aceModelPath();
+        if (window.VHModels && !window.VHModels.require('music')) { cb(Error('请先下载生成音乐模型')); return; }
         if (modelReady(m, 1000)) { cb(null, m); return; }
         setMusicStatus('首次使用：下载 ACE-Step 模型（5.9GB，只需一次）…');
         msDownload(ACE_REL, m, function (err) { cb(err, m); }, function (done, total) {
@@ -976,7 +1000,7 @@
             try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
             var out = path.join(outDir, 'music_' + stamp + '.wav');
-            var args = ['--task', 'gen', '--family', 'ace_step', '--model', model, '--backend', 'cuda',
+            var args = ['--task', 'gen', '--family', 'ace_step', '--model', model, '--backend', backend(),
                 '--threads', '8', '--text', prompt, '--duration-seconds', String(dur),
                 '--num-inference-steps', '8', '--out', out];
             if (lyrics) { args.splice(args.length - 2, 0, '--lyrics', lyrics); }

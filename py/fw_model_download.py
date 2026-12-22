@@ -136,12 +136,16 @@ def model_dir(model):
     return os.path.join(MODEL_ROOT, model)
 
 
+def required_files(model):
+    return REQUIRED[:-1] + ["vocabulary.json"] if model == "large-v3" else REQUIRED
+
+
 def is_ready(model):
     """模型是否已完整下载。"""
     d = model_dir(model)
     if not os.path.isdir(d):
         return False
-    for f in REQUIRED:
+    for f in required_files(model):
         p = os.path.join(d, f)
         if not os.path.exists(p) or os.path.getsize(p) == 0:
             return False
@@ -225,7 +229,7 @@ def ensure_model(model, mirror=None):
                 meta = json.loads(r.read().decode("utf-8"))
             files = [s["rfilename"] for s in (meta.get("siblings") or [])]
             if not files:
-                files = REQUIRED
+                files = required_files(model)
             # 只要必要的几类文件，跳过 README/.gitattributes 等
             keep = []
             for f in files:
@@ -236,7 +240,7 @@ def ensure_model(model, mirror=None):
                     continue
                 keep.append(f)
             if not keep:
-                keep = REQUIRED
+                keep = required_files(model)
 
             # 进度口径：优先按字节（model.bin 占 99%，按文件数算会卡在 25%）。
             # HEAD 探测失败时退化为按文件数，绝不出现 >100% 或 "0 B" 总长。
@@ -299,7 +303,7 @@ def ensure_model(model, mirror=None):
                               "size": total_size_bytes(model),
                               "cached": False, "source": base}
             last_err = "文件不完整（缺 %s）" % ", ".join(
-                f for f in REQUIRED if not os.path.exists(os.path.join(model_dir(model), f)))
+                f for f in required_files(model) if not os.path.exists(os.path.join(model_dir(model), f)))
         except Exception as e:
             last_err = "%s：%s" % (base, str(e)[:160])
             progress("retry", 0, last_err)

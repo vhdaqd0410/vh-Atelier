@@ -8,7 +8,7 @@
         breeze:'朗读设计',bgm:'短剧扒歌','ac-voice':'多模型合成','ac-music':'生成音乐','ac-create':'声场设计',music:'网易云音乐',soundtrack:'聚合搜歌',
         progress:'项目进度', finder:'找功能', settings:'插件设置'
     };
-    function defaults() { return {keys:{quick:'Ctrl+F2'}, sfx:-1, musiclib:-1}; }
+    function defaults() { return {keys:{quick:'Ctrl+F2',finder:'Alt+/'}, sfx:-1, musiclib:-1}; }
     function filename() {
         return require('path').join(new CSInterface().getSystemPath(SystemPath.EXTENSION),'collect','studio-settings.json');
     }
@@ -17,6 +17,7 @@
         if (!fs.existsSync(f)) return defaults();
         var data = JSON.parse(fs.readFileSync(f,'utf8').replace(/^\uFEFF/,''));
         if (!data || !data.keys || typeof data.keys !== 'object') throw Error('无法读取快捷键文件，未覆盖原设置');
+        if(data.keys.finder===undefined&&data.finderConfigured!==true)data.keys.finder='Alt+/';
         return data;
     }
     function save(data) {
@@ -28,7 +29,7 @@
     function binding(value) {
         var parts=String(value).split('+'), key=parts.pop();
         var mods=parts.reduce(function(m,k){return m|({Alt:1,Ctrl:2,Shift:4}[k]||0);},0);
-        var vk=/^F([1-9]|1[01])$/.test(key)?111+Number(key.slice(1)):/^[A-Z0-9]$/.test(key)?key.charCodeAt(0):0;
+        var vk=key==='/'?191:/^F([1-9]|1[01])$/.test(key)?111+Number(key.slice(1)):/^[A-Z0-9]$/.test(key)?key.charCodeAt(0):0;
         // 禁用无修饰键以及常用系统组合。F12 为系统保留。
         if (!vk || !(mods&3) || /^(Alt\+F4|Ctrl\+F4|Ctrl\+[ACSVOXYZWF])$/.test(value)) return null;
         return {mods:mods,vk:vk};

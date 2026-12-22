@@ -401,6 +401,7 @@
         if (ids.length === 0) { setStatus('请先勾选要识别的序列', 'err'); return; }
         if (useFunasrEngine()) {
             if (el.selLang.value !== 'zh') { setStatus('FunASR 只支持中文，请切换模型。', 'err'); return; }
+            if(window.VHModels&&!window.VHModels.require('funasr'))return;
             runBatch(ids);
             return;
         }
@@ -881,7 +882,7 @@
     }
 
     function fwModelReady(model) {
-        var need = ['config.json', 'model.bin', 'tokenizer.json', 'vocabulary.txt'];
+        var need = ['config.json', 'model.bin', 'tokenizer.json', model==='large-v3'?'vocabulary.json':'vocabulary.txt'];
         var dir = fwModelPath(model);
         for (var i = 0; i < need.length; i++) {
             var f = path.join(dir, need[i]);

@@ -211,7 +211,14 @@ async function scanWav(afp, wavPath, cookie, opts) {
   const WIN = opts.win || 3
   const STEP = opts.step || 1.5
   const SR = 8000
-  const f32 = wavTo8kFloat32(wavPath)
+  let f32 = wavTo8kFloat32(wavPath)
+  // 分离器可能截掉末尾不足一帧的采样。接近完整识曲窗口时补静音，避免整 3 秒的选段被跳过。
+  const nextEnd = WIN * SR + Math.max(0, Math.ceil((f32.length - WIN * SR) / (STEP * SR))) * STEP * SR
+  if (nextEnd > f32.length && nextEnd - f32.length <= 0.05 * SR) {
+    const padded = new Float32Array(nextEnd)
+    padded.set(f32)
+    f32 = padded
+  }
   const total = f32.length / SR
   const hits = [], byId = {}
   let windows = 0, skipped = 0

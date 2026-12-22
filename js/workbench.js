@@ -64,9 +64,19 @@
     });
 
     // CEP 的注册会覆盖原列表。切离音效库就把它的搜索键交还给 Premiere。
+    var currentTab='progress', finderKey='Alt+/';
+    function readFinderKey(){
+        if(window.VHKeys){
+            try{finderKey=window.VHKeys.load().keys.finder||'';}catch(e){}
+        }
+        find.title=finderKey?'查找功能（'+finderKey+'）':'查找功能';
+    }
+    readFinderKey();
+    document.addEventListener('vh:keysChanged',function(){readFinderKey();registerKeys(currentTab);});
     function registerKeys(name) {
+        currentTab=name;
         if (!window.CSInterface) return;
-        var keys = [{ keyCode: 191, altKey: true }];
+        var keys = finderKey==='Alt+/' ? [{ keyCode: 191, altKey: true }] : [];
         if (name === 'sfx') {
             keys.push({ keyCode: 191 }, { keyCode: 70, ctrlKey: true }, { keyCode: 70, metaKey: true });
         }
@@ -130,6 +140,12 @@
         results.scrollTop = 0;
         select(0);
     }
+    window.__vhFinder={
+        items:function(){return entries.filter(function(e){return !e.group.hidden&&e.group.style.display!=='none';}).map(function(e){
+            return {name:e.name,title:e.label,detail:e.title,text:e.index};
+        });},
+        activate:function(name){var e=entries.find(function(x){return x.name===name;});if(e)e.button.click();}
+    };
     function openFinder() {
         toggleMenu(false);
         priorFocus = document.activeElement;
@@ -137,6 +153,7 @@
         input.value = '';
         render();
         input.focus();
+        requestAnimationFrame(function(){if(!dialog.hidden&&document.activeElement!==input)input.focus({preventScroll:true});});
     }
     function closeFinder() {
         dialog.hidden = true;
@@ -177,7 +194,7 @@
         } else if (!menu.hidden && event.key === 'Escape') {
             toggleMenu(false);
             more.focus();
-        } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        } else if (finderKey==='Alt+/' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
                    (event.code === 'Slash' || event.keyCode === 191) && !event.isComposing && !event.repeat) {
             openFinder();
         } else return;

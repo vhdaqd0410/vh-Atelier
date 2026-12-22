@@ -291,17 +291,6 @@
             return;
         }
 
-        if (!isVolc) {
-            try {
-                var engChk = window.__vhCosyEngine ? window.__vhCosyEngine.check() : null;
-                if (engChk && !engChk.canRun) {
-                    setStatus('引擎未就绪：' + engChk.summary + '（见上方引擎状态）', 'err');
-                    try { window.__cloneEngineOnShow && window.__cloneEngineOnShow(); } catch (_) {}
-                    return;
-                }
-            } catch (e) {}
-        }
-
         var pythonExe = detectPython();
         if (!pythonExe) { setStatus('未找到 Python 环境', 'err'); return; }
         var cliPath = path.join(extRoot, 'py', 'volc_tts_cli.py');
@@ -378,7 +367,11 @@
         el.refInfo.hidden = !cloud && !refWavPath;
         el.transcript.open = mode !== 'cross';
         el.modelLabel.hidden = cloud;
-        if (el.modelSel.parentElement) el.modelSel.parentElement.hidden = cloud;
+        if (el.modelSel.parentElement) el.modelSel.parentElement.hidden = cloud || useCpp();
+        document.getElementById('voiceBackendRow').hidden=cloud||!window.VHModels;
+        document.getElementById('ceCard').hidden=useCpp()||cloud;
+        document.getElementById('voiceCppHint').hidden=!useCpp();
+        el.modelLabel.hidden=cloud||useCpp();
         Array.prototype.forEach.call(el.modeRow.querySelectorAll('.vc-mode'), function (b) {
             b.classList.toggle('active', b.dataset.mode === mode);
             b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
@@ -1231,6 +1224,7 @@
         }, 15000);
     }
 
+    function useCpp(){return !!window.VHModels && document.getElementById('voiceBackend').value==='cpp';}
     function clone() {
         if (busy) return;
         var isVolc = (currentEngine === 'volc2');
@@ -1244,11 +1238,13 @@
         var speed = parseFloat(el.speedRange.value) || 1.0;
         var modelVariant = el.modelSel.value || 'base';
 
-        var pythonExe = detectPython();
-        if (!pythonExe) { setStatus('未找到 Python 环境', 'err'); return; }
+        var cpp = !isVolc && useCpp();
+        if (cpp && !window.VHModels.require('cosy')) return;
+        var pythonExe = cpp ? '' : detectPython();
+        if (!cpp && !pythonExe) { setStatus('未找到 Python 环境', 'err'); return; }
 
         var cliPath = path.join(extRoot, 'py', isVolc ? 'volc_tts_cli.py' : 'cosyvoice_cli.py');
-        if (!fs.existsSync(cliPath)) { setStatus('合成脚本缺失: ' + cliPath, 'err'); return; }
+        if (!cpp && !fs.existsSync(cliPath)) { setStatus('合成脚本缺失: ' + cliPath, 'err'); return; }
 
         var tmpDir = path.join(os.tmpdir(), 'vc_clone');
         if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
@@ -1292,7 +1288,12 @@
                 }
             } catch (e) {}
         }
-        fs.writeFileSync(cfgPath, JSON.stringify(cfg), 'utf8');
+        var nativeCmd;
+        if(cpp){
+            try{
+                nativeCmd=window.VHModels.command(mode,{ref:refWavPath,out:outWav,text:ttsText,transcript:refText,instruction:instructText,speed:speed});
+            }catch(e){setStatus(e.message,'err');return;}
+        }else fs.writeFileSync(cfgPath, JSON.stringify(cfg), 'utf8');
 
         var modeName = { clone: '克隆', instruct: '情绪指令', cross: '跨语言' }[mode] || '克隆';
         stopRequested = false;
@@ -1307,7 +1308,9 @@
             startCloneTick('加载/合成中');
         }
 
-        var proc = cloneProc = child_process.execFile(pythonExe, [cliPath, cfgPath], {
+        var started=Date.now();
+        var proc = cloneProc = child_process.execFile(cpp?nativeCmd.exe:pythonExe, cpp?nativeCmd.args:[cliPath,cfgPath], {
+            windowsHide:true, cwd:cpp?nativeCmd.cwd:undefined,
             timeout: 1800000,
             maxBuffer: 1024 * 1024 * 50
         }, function (error, stdout, stderr) {
@@ -1325,6 +1328,15 @@
                 setBusy(false);
                 setStatus('克隆失败: ' + error.message + ' ' + detail, 'err');
                 return;
+            }
+            if(cpp){
+                try {
+                    var wav=fs.readFileSync(outWav), sec=(Date.now()-started)/1000;
+                    if(wav.length<=44 || wav.toString('ascii',0,4)!=='RIFF')throw Error('未生成有效音频');
+                    var duration=Number(((wav.length-44)/wav.readUInt32LE(28)).toFixed(2));
+                    stdout=JSON.stringify({ok:true,out:outWav,mode:cfg.mode,duration:duration,model:'cpp',speed:speed,
+                        load_sec:'含在总耗时内',gen_sec:sec.toFixed(2),rtf:(sec/duration).toFixed(2)});
+                } catch(e){setBusy(false);setStatus(e.message,'err');return;}
             }
             var line = (stdout || '').trim().split(/\r?\n/).filter(function (l) { return l.trim().indexOf('{') === 0; }).pop();
             if (!line) {
@@ -1380,8 +1392,8 @@
                     '<span class="k">模式</span> ' + ({ clone: '零样本克隆', instruct: '情绪指令', cross: '跨语言' }[res.mode] || '克隆') + '<br>' +
                     '<span class="k">时长</span> ' + res.duration + ' 秒<br>' +
                     '<span class="k">语速</span> ' + res.speed + '×<br>' +
-                    '<span class="k">模型</span> ' + (res.model === 'rl' ? 'RL 强化学习版' : '基础版') + '<br>' +
-                    '<span class="k">模型加载</span> ' + res.load_sec + ' 秒<br>' +
+                    '<span class="k">模型</span> ' + (cpp?'audio.cpp · CosyVoice3':res.model === 'rl' ? 'RL 强化学习版' : '基础版') + '<br>' +
+                    (cpp?'':'<span class="k">模型加载</span> ' + res.load_sec + ' 秒<br>') +
                     '<span class="k">生成耗时</span> ' + res.gen_sec + ' 秒<br>' +
                     '<span class="k">RTF</span> ' + res.rtf + '<br>' +
                     '<span class="k">产物</span> ' + res.out;
@@ -1810,6 +1822,15 @@
         el.speedVal.textContent = v;
     });
 
+    // 已经配置完整版的用户保留原来的合成入口。
+    if(window.VHModels){
+        var backend=document.getElementById('voiceBackend');
+        var saved=localStorage.getItem('vh_clone_backend');
+        var legacy=window.__vhCosyEngine && window.__vhCosyEngine.getRoot();
+        backend.value=saved==='legacy'||(!saved&&legacy&&fs.existsSync(path.join(legacy,'pretrained_models')))?'legacy':'cpp';
+        backend.onchange=function(){localStorage.setItem('vh_clone_backend',backend.value);setMode(mode);};
+        document.getElementById('voiceModelManage').onclick=function(){window.__vhOpenModels('cosy');};
+    }
     // 初始化
     setMode('clone');
     setRefSrc('clip');
