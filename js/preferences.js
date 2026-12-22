@@ -3,7 +3,7 @@
     'use strict';
     var hot=window.VHKeys, trigger=document.getElementById('atPrefs');
     if(!trigger||!hot)return;
-    var box=document.createElement('div'), active=false, initial={}, config, previous, draft={}, lastId='';
+    var box=document.createElement('div'), active=false, initial={}, config, previous, draft={}, taps={}, gap=320, lastId='';
     var sections={keys:'快捷键',paths:'目录',models:'模型管理',tracks:'插入'};
     var fields=[
         ['paths','sfxDir','音效库'],['paths','mllibDir','音乐库'],['paths','mediaRoot','添加素材根目录'],
@@ -34,27 +34,50 @@
         var b=add($('nav'),'button',sections[id]);b.dataset.id=id;b.onclick=function(){page(id);};
         pages[id]=add($('.pref-pages'),'div','','pref-page');pages[id].dataset.id=id;
     });
+    function conflict(id,value,n){
+        return Object.keys(draft).find(function(a){
+            return a!==id&&draft[a]===value&&(n===1||!taps[a]||taps[a]===n);
+        });
+    }
     function renderKeys(){
         var p=pages.keys;p.textContent='';
-        add(p,'p','仅在 Premiere 位于前台时生效。点右侧按键框，按下含 Ctrl 或 Alt 的字母、数字或 F1 至 F11 组合。');
+        add(p,'p','先选单击、双击或三击，再点按键框录入一次。双击和三击可用单键，推荐 Ctrl 或 Shift。仅 Premiere 前台生效。');
+        var timing=add(p,'div','','pref-row');add(timing,'span','连按最大间隔');
+        var speed=add(timing,'select');speed.id='pref-tapGap';
+        [220,320,450,600].forEach(function(ms){add(speed,'option',ms+' 毫秒').value=ms;});
+        speed.value=gap;speed.onchange=function(){gap=Number(this.value);};
+        add(p,'p','连按会保留 Premiere 原按键作用。相同按键可分别绑定双击和三击，此时双击会等待第三次按键。');
         var hero=add(p,'div','','pref-hero');
         add(hero,'b','音效快搜');
         var launch=add(hero,'button','打开快搜');launch.onclick=function(){
             if(changed()){status('有未保存的设置，请先保存或取消',true);return;}
             hot.notify('openSearch',{});
         };
-        add(hero,'p','↑ ↓ 选择，空格试听。回车连续插入，Shift + 回车插入并关闭，也可直接拖到时间线。');
+        add(hero,'p','↑ ↓ 自动试听，空格播放或停止。右键可收藏或定位文件。回车插入，Shift + 回车插入并关闭。');
         Object.keys(hot.actions).forEach(function(id){
             var row=add(id==='quick'?hero:p,'div','','pref-row');
             var key=add(row,'span',id==='quick'?'唤起搜索框':hot.actions[id]);
+            row.classList.add('pref-binding');
+            var mode=add(row,'select','','pref-taps');
+            mode.dataset.taps=id;mode.setAttribute('aria-label',key.textContent+'触发方式');
+            ['单击','双击','三击'].forEach(function(text,i){add(mode,'option',text).value=i+1;});
+            mode.value=taps[id]||1;
+            mode.onchange=function(){
+                var n=Number(mode.value),old=taps[id]||1;
+                if(draft[id]&&conflict(id,draft[id],n)){mode.value=old;status('与已有快捷键冲突，请先清除或换键',true);return;}
+                if(n===1)delete taps[id];else taps[id]=n;
+                if(draft[id]&&!hot.binding(draft[id],n)){
+                    delete draft[id];paint();status('单击需要组合键，请重新录入');
+                }else status('保存设置后生效');
+            };
             var input=add(row,'button',draft[id]||'未设置','pref-key');
             input.dataset.key=id;input.setAttribute('aria-label',key.textContent+'快捷键');
             function paint(){input.textContent=draft[id]||'未设置';}
-            input.onfocus=function(){input.textContent='按下组合键';hot.notify('recordKey',{active:true});};
-            input.onblur=function(){paint();hot.notify('recordKey',{active:false});};
+            input.onfocus=function(){input.textContent=taps[id]?'按一次键':'按下组合键';hot.notify('recordKey',{active:true});};
+            input.onblur=function(){delete input.dataset.modKey;paint();hot.notify('recordKey',{active:false});};
             add(row,'button','清除','pref-clear').onclick=function(){delete draft[id];paint();};
         });
-        add(p,'button','恢复默认快捷键','pref-link').onclick=function(){draft=hot.defaults().keys;renderKeys();status('保存后恢复默认快捷键');};
+        add(p,'button','恢复默认快捷键','pref-link').onclick=function(){draft=hot.defaults().keys;taps={};gap=320;renderKeys();status('保存后恢复默认快捷键');};
     }
     function pathValue(key){
         if(key==='mediaRoot')return '';
@@ -127,7 +150,7 @@
     }
     function changes(){return fields.filter(function(f){return $('#pref-'+f[1]).value.trim()!==initial[f[1]];});}
     function modelChanged(){var s=$('#pref-subtitleModel');return s&&s.value!==initial.model;}
-    function changed(){return modelChanged()||changes().length||JSON.stringify(draft)!==JSON.stringify(config.keys)||Number($('#pref-sfx').value)!==config.sfx||Number($('#pref-musiclib').value)!==config.musiclib;}
+    function changed(){return gap!==(config.tapGap||320)||JSON.stringify(taps)!==JSON.stringify(config.taps||{})||modelChanged()||changes().length||JSON.stringify(draft)!==JSON.stringify(config.keys)||Number($('#pref-sfx').value)!==config.sfx||Number($('#pref-musiclib').value)!==config.musiclib;}
     function save(){
         try {
             var fs=require('fs'),path=require('path'),list=changes(), scans=[];
@@ -137,7 +160,7 @@
                 if(v&&(!path.isAbsolute(v)||!fs.existsSync(v)||!fs.statSync(v).isDirectory()||(f[3]&&!fs.existsSync(path.join(v,f[3])))))throw Error('请检查目录 · '+f[2]);
                 if(f[1]==='mediaRoot'&&!Array.isArray(JSON.parse(localStorage.getItem('vh_media_roots')||'[]')))throw Error('现有素材目录记录不可读，已保留');
             });
-            var next={keys:draft,finderConfigured:true,sfx:Number($('#pref-sfx').value),musiclib:Number($('#pref-musiclib').value)};
+            var next=Object.assign({},config,{keys:draft,taps:taps,tapGap:gap,finderConfigured:true,sfx:Number($('#pref-sfx').value),musiclib:Number($('#pref-musiclib').value)});
             if(JSON.stringify(config)!==JSON.stringify(next))hot.save(next);
             list.forEach(function(f){
                 var k=f[1],v=$('#pref-'+k).value.trim();
@@ -173,7 +196,7 @@
         if(active)return;
         previous=document.activeElement;active=true;box.hidden=false;
         try{
-            config=hot.load();draft=Object.assign({},config.keys);
+            config=hot.load();draft=Object.assign({},config.keys);taps=Object.assign({},config.taps||{});gap=config.tapGap||320;
             renderKeys();renderPaths();renderTracks();page('keys');
             $('#vhPrefsSave').disabled=false;status('快捷键服务尚未响应，首次更新后请重启 Premiere');
             hot.notify('keyProbe',{});
@@ -210,14 +233,28 @@
         var id=e.target.dataset && e.target.dataset.key;
         if(!id)return;
         e.preventDefault();
-        if(e.repeat||['Shift','Control','Alt','Meta'].indexOf(e.key)>=0)return;
+        if(e.repeat||e.metaKey)return;
+        if(['Shift','Control','Alt','Meta'].indexOf(e.key)>=0){
+            if(taps[id])e.target.dataset.modKey=e.key;
+            return;
+        }
+        delete e.target.dataset.modKey;
         var code=e.code==='Slash'?'/':e.code.replace(/^(Key|Digit)/,'');
         var combo=(e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey?'Shift+':'')+code;
-        if(e.metaKey||!hot.binding(combo)){status('请使用 Ctrl 或 Alt 与字母、数字或 F1 至 F11，避开系统常用按键',true);return;}
-        var other=Object.keys(draft).find(function(a){return a!==id&&draft[a]===combo;});
-        if(other){status('该组合已用于「'+hot.actions[other]+'」',true);return;}
-        draft[id]=combo;e.target.blur();status('保存后生效。请避免与 Premiere 常用快捷键冲突');
+        assign(e.target,id,combo);
     },true);
+    document.addEventListener('keyup',function(e){
+        var el=e.target,id=el.dataset&&el.dataset.key;
+        if(!active||!id||!taps[id]||!el.dataset.modKey||el.dataset.modKey!==e.key)return;
+        e.preventDefault();e.stopImmediatePropagation();delete el.dataset.modKey;
+        assign(el,id,e.key==='Control'?'Ctrl':e.key);
+    },true);
+    function assign(el,id,combo){
+        if(!hot.binding(combo,taps[id])){status(taps[id]?'可用 Ctrl、Alt、Shift、空格、字母、数字、/ 或 F1 至 F11':'请使用 Ctrl 或 Alt 组合键，避开系统常用按键',true);return;}
+        var other=conflict(id,combo,taps[id]||1);
+        if(other){status('该组合已用于「'+hot.actions[other]+'」',true);return;}
+        draft[id]=combo;el.blur();status('保存后生效。请避免与 Premiere 常用快捷键冲突');
+    }
     function activate(name){
         if(name==='settings'){open();return;}
         if(active)return;

@@ -105,7 +105,7 @@
     function loadFavs() {
         try {
             if (fs.existsSync(favsFile)) {
-                var arr = JSON.parse(fs.readFileSync(favsFile, 'utf8'));
+                var arr = JSON.parse(fs.readFileSync(favsFile, 'utf8').replace(/^\uFEFF/,''));
                 if (Array.isArray(arr)) {
                     favSet = {};
                     arr.forEach(function (p) { favSet[p] = true; });
@@ -114,19 +114,22 @@
         } catch (e) { favSet = {}; }
     }
 
-    function saveFavs() {
-        try {
-            if (!fs.existsSync(collectDir)) fs.mkdirSync(collectDir, { recursive: true });
-            fs.writeFileSync(favsFile, JSON.stringify(Object.keys(favSet), null, 2), 'utf8');
-        } catch (e) {
-            setStatus('收藏保存失败: ' + e.message, 'err');
-        }
+    function refreshStars(){
+        loadFavs();
+        if(sfxViewMode==='fav'){applyView();return;}
+        Object.keys(renderedMap).forEach(function(p){
+            var star=renderedMap[p].querySelector('.star');
+            if(star){star.classList.toggle('on',isFav(p));star.textContent=isFav(p)?'★':'☆';}
+        });
     }
 
     function isFav(p) { return !!favSet[p]; }
     function toggleFav(p) {
-        if (favSet[p]) delete favSet[p]; else favSet[p] = true;
-        saveFavs();
+        try {
+            window.VHKeys.setFavorite(p);
+            loadFavs();
+            window.VHKeys.notify('libraryStars',{});
+        }catch(e){setStatus('收藏保存失败，请检查收藏文件或稍后重试','err');}
     }
 
     // ---------- 本地索引缓存 ----------
@@ -1202,6 +1205,7 @@
 
     // ---------- 初始化 ----------
     loadFavs();
+    if(window.VHKeys)window.VHKeys.listen('quickStars',refreshStars);
     startProgressTick();
     // 恢复播放记忆提示（放在 doScan 完成后，由扫描回调调用 tryRestoreAfterScan）
     window.__sfxRestorePlay = tryRestoreAfterScan;

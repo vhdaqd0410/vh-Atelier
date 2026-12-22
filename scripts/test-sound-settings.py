@@ -78,6 +78,23 @@ stage.onload=()=>{
    click('.vh-cut button+button');check(String(sent)==='2.35,8','使用微调后的范围');
    d.dispatchEvent(new w.Event('vh:panelchange'));check(!$('.vh-cut'),'切页清理');
    check(w.sent.includes('com.vh.atelier.keysSaved'),'通知后台');
+   click('#atPrefs');
+   function taps(id,n){
+     let m=$('[data-taps="'+id+'"]');m.value=n;m.dispatchEvent(new w.Event('change'));
+     let b=$('[data-key="'+id+'"]');b.focus();
+     for(const type of ['keydown','keyup'])b.dispatchEvent(new w.KeyboardEvent(type,{code:'ControlLeft',key:'Control',ctrlKey:type==='keydown',bubbles:true}));
+   }
+   taps('quick',2);taps('finder',3);
+   taps('script',2);
+   check($('.pref-msg').textContent.includes('已用于'),'相同连按冲突');
+   $('#pref-tapGap').value='450';$('#pref-tapGap').dispatchEvent(new w.Event('change'));
+   click('#vhPrefsSave');
+   const saved=w.VHKeys.load();
+   check(saved.keys.quick==='Ctrl'&&saved.keys.finder==='Ctrl'&&saved.taps.quick===2&&saved.taps.finder===3,'同键双击三击');
+   check(saved.tapGap===450&&saved.keys.musiclib==='Ctrl+F8'&&saved.sfx===2,'间隔与原配置共存');
+   click('#atPrefs');
+   check($('[data-taps="quick"]').value==='2'&&$('[data-taps="finder"]').value==='3','连按重开可见');
+   click('#vhSettings [data-exit]');
  }catch(e){r.fails.push(e.stack)}
  r.fails.push(...w.errors);
  document.querySelector('#report').textContent=JSON.stringify(r);

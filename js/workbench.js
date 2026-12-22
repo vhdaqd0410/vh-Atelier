@@ -70,7 +70,11 @@
     var currentTab='progress', finderKey='Alt+/';
     function readFinderKey(){
         if(window.VHKeys){
-            try{finderKey=window.VHKeys.load().keys.finder||'';}catch(e){}
+            try{
+                var cfg=window.VHKeys.load(), n=cfg.taps&&cfg.taps.finder;
+                finderKey=cfg.keys.finder||'';
+                if(finderKey&&n>1)finderKey=(n===2?'双击 ':'三击 ')+finderKey;
+            }catch(e){}
         }
         find.title=finderKey?'查找功能（'+finderKey+'）':'查找功能';
     }

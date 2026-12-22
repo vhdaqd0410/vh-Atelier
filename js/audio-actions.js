@@ -26,12 +26,39 @@
         fs.writeFileSync(temp,JSON.stringify(data,null,2),{encoding:'utf8',flag:'wx'});
         try { fs.renameSync(temp,f); } finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
     }
-    function binding(value) {
+    // 主面板和快搜都以磁盘最新内容为准。原文件异常时不写入。
+    function setFavorite(file, wanted){
+        var fs=require('fs'),path=require('path'),dir=path.dirname(filename());
+        var target=path.join(dir,'favs.json'),lock=target+'.lock',fd,tmp;
+        fs.mkdirSync(dir,{recursive:true});
+        try{
+            fd=fs.openSync(lock,'wx');
+            var list=fs.existsSync(target)?JSON.parse(fs.readFileSync(target,'utf8').replace(/^\uFEFF/,'')):[];
+            if(!Array.isArray(list)||!list.every(function(p){return typeof p==='string';}))throw Error('收藏文件异常，已保留原文件');
+            var present=list.indexOf(file)>=0;
+            if(wanted==null)wanted=!present;
+            if(present!==wanted){
+                if(wanted)list.push(file);else list=list.filter(function(p){return p!==file;});
+                tmp=target+'.'+process.pid+'.'+Date.now()+'.tmp';
+                fs.writeFileSync(tmp,JSON.stringify(list,null,2),{encoding:'utf8',flag:'wx'});
+                fs.renameSync(tmp,target);
+            }
+            return wanted;
+        }finally{
+            if(fd!=null){
+                fs.closeSync(fd);fs.unlinkSync(lock);
+                if(tmp&&fs.existsSync(tmp))fs.unlinkSync(tmp);
+            }
+        }
+    }
+    function binding(value,taps) {
         var parts=String(value).split('+'), key=parts.pop();
         var mods=parts.reduce(function(m,k){return m|({Alt:1,Ctrl:2,Shift:4}[k]||0);},0);
         var vk=key==='/'?191:/^F([1-9]|1[01])$/.test(key)?111+Number(key.slice(1)):/^[A-Z0-9]$/.test(key)?key.charCodeAt(0):0;
-        // 禁用无修饰键以及常用系统组合。F12 为系统保留。
-        if (!vk || !(mods&3) || /^(Alt\+F4|Ctrl\+F4|Ctrl\+[ACSVOXYZWF])$/.test(value)) return null;
+        var multi=taps===2||taps===3;
+        if(multi&&!parts.length)vk=vk||({Ctrl:17,Alt:18,Shift:16,Space:32})[key];
+        // 单击仍须带 Ctrl 或 Alt。连按的独立按键保留其在宿主内的原始行为。
+        if (!vk || (!(mods&3)&&(!multi||parts.length)) || /^(Alt\+F4|Ctrl\+F4|Ctrl\+[ACSVOXYZWF])$/.test(value)) return null;
         return {mods:mods,vk:vk};
     }
     var pending=false;
@@ -66,5 +93,5 @@
             if (data) fn(data);
         });
     }
-    window.VHKeys={actions:actions,defaults:defaults,load:load,save:save,binding:binding,insert:insert,notify:notify,listen:listen};
+    window.VHKeys={actions:actions,defaults:defaults,load:load,save:save,setFavorite:setFavorite,binding:binding,insert:insert,notify:notify,listen:listen};
 })();

@@ -37,8 +37,12 @@ function fixture(panel) {
     const names = ['A雨.wav', 'B风.wav', 'C雨.wav'];
     const root = 'Z:\\虚拟音频';
     const store = { sfxDir: root, mllibDir: root, mllibSort: 'name', mllibSortAsc: '1' };
+    const disk = new Map();
     const files = {
-        existsSync: p => p === root, mkdirSync() {}, writeFileSync() {}, appendFileSync() {},
+        existsSync: p => p === root || disk.has(p), mkdirSync() {}, appendFileSync() {},
+        writeFileSync(p,v){ disk.set(p,v); }, readFileSync(p){ return disk.get(p); },
+        openSync(p){ assert(!disk.has(p));disk.set(p,'');return 1; },closeSync(){},
+        unlinkSync(p){ disk.delete(p); }, renameSync(a,b){disk.set(b,disk.get(a));disk.delete(a);},
         statSync: p => ({ isDirectory: () => p === root }),
         readdirSync: (_, opts) => opts ? names.map(name => ({ name, isFile: () => true, isDirectory: () => false })) : names
     };
@@ -54,7 +58,12 @@ function fixture(panel) {
     const context = {
         document, localStorage: { getItem: k => store[k], setItem(k, v) { store[k] = v; } },
         require: name => ({ fs: files, path: path.win32, child_process: {} })[name],
-        CSInterface: class { getSystemPath() { return 'Z:\\虚拟插件'; } }, SystemPath: {},
+        CSInterface: class {
+            getSystemPath() { return 'Z:\\虚拟插件'; }
+            getExtensionID(){return 'test';}
+            addEventListener(k,fn){document.addEventListener(k,fn);}
+            dispatchEvent(ev){document.emit(ev.type,{data:ev.data});}
+        }, SystemPath: {}, CSEvent:class{constructor(type){this.type=type;}}, process:{pid:1},
         setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
         clearTimeout(fn) { timers.delete(fn); }, setInterval(fn) { intervals.add(fn); return fn; },
         clearInterval(fn) { intervals.delete(fn); },
@@ -74,6 +83,7 @@ function fixture(panel) {
         }
     };
     context.window = context;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','js','audio-actions.js'),'utf8'),context);
     const file = path.join(__dirname, '..', 'js', panel + '.js');
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
     flush();

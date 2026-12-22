@@ -18,6 +18,14 @@
 #vhSettings .pref-row span{flex:1;min-width:0}
 #vhSettings .pref-row small{color:#9db6ce;font-size:11px}
 #vhSettings .pref-key{min-width:98px;line-height:17px;padding:4px 6px;font-size:11.5px}
+#vhSettings .pref-taps{padding:4px 1px;width:58px}
+#vhSettings .pref-binding{gap:4px}
+#vhSettings .pref-binding .pref-key{min-width:78px;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:355px){
+ #vhSettings .pref-binding{display:grid;grid-template-columns:60px minmax(76px,1fr) 36px}
+ #vhSettings .pref-binding span{grid-column:1/-1}
+ #vhSettings .pref-binding .pref-key{max-width:100%}
+}
 #vhSettings .pref-clear{border:0;background:none;color:#acbad0;padding:4px}
 #vhSettings .pref-link{margin:8px 5px 0 0;color:#aed5ff}
 #vhSettings .pref-msg{color:#99c6ec;padding:8px 12px;background:#1c2027;overflow-wrap:anywhere}

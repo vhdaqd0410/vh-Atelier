@@ -17,9 +17,9 @@ class StudioSearch : Form {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("winmm.dll",CharSet=CharSet.Unicode)] static extern int mciSendString(string cmd,StringBuilder response,int len,IntPtr hwnd);
-    public class Binding { public string action; public uint mods; public uint vk; }
-    public class Row { public string title; public string detail; public string file; public int id; }
-    public class Packet { public string op; public Binding[] keys; public Row[] rows; public string text; public bool ok; public int rev; public int id; public int[] peaks; }
+    public class Binding { public string action; public uint mods; public uint vk; public int taps; }
+    public class Row { public string title; public string detail; public string file; public int id; public bool favorite; }
+    public class Packet { public string op; public int gap; public Binding[] keys; public Row[] rows; public string text; public bool ok; public int rev; public int id; public int[] peaks; }
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     readonly QueryBox query=new QueryBox();
     readonly ListBox list=new ListBox();
@@ -30,6 +30,19 @@ class StudioSearch : Form {
     bool active, busy, stay, test, finder, dragging, composing;
     readonly Label title=new Label(), help=new Label();
     readonly Panel wave=new Panel();
+    readonly ContextMenuStrip menu=new ContextMenuStrip();
+    class QuickMenuStyle : ToolStripProfessionalRenderer {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
+            e.Graphics.Clear(Hex("202A37"));
+        }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+            if(!e.Item.Selected)return;
+            using(var brush=new SolidBrush(Hex("344F70")))e.Graphics.FillRectangle(brush,2,0,e.Item.Width-4,e.Item.Height);
+        }
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+            ControlPaint.DrawBorder(e.Graphics,e.ToolStrip.ClientRectangle,Hex("455A72"),ButtonBorderStyle.Solid);
+        }
+    }
     int[] peaks;
     Point down;
     int pressed=-1;
@@ -49,6 +62,67 @@ class StudioSearch : Form {
     int revision, playing=-1;
     IntPtr previous;
     static Color Hex(string color){return ColorTranslator.FromHtml("#"+color);}
+    // 仅在 PR 前台读取已配置按键的按下状态。连按不注册成全局单击，不拦截宿主按键。
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [StructLayout(LayoutKind.Sequential)] struct InputTime { public uint size, tick; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref InputTime info);
+    static bool Held(int vk){return (GetAsyncKeyState(vk)&0x8000)!=0;}
+    readonly System.Windows.Forms.Timer tapClock=new System.Windows.Forms.Timer();
+    readonly Stopwatch elapsed=Stopwatch.StartNew();
+    readonly List<TapGroup> groups=new List<TapGroup>();
+    IntPtr focusedWindow;
+    int interval=320;
+    public class TapGroup {
+        public uint vk,mods;
+        public string twice,thrice;
+        bool down,armed;
+        int count;
+        long began,last;
+        uint lastInput;
+        public string Step(bool held,bool matching,long now,int gap,uint input){
+            string result=null;
+            if(!down&&count>0&&now-last>gap){
+                if(count==2)result=twice;
+                count=0;
+            }
+            if(held&&!down){
+                began=now;armed=matching;
+                if(!matching)count=0;
+            }else if(held){
+                // Ctrl+C 等组合会在修饰键仍按下时产生额外输入，不能算作单独轻点。
+                if(!matching||(vk>=16&&vk<=18&&lastInput!=input))armed=false;
+            }else if(down){
+                if(!armed||now-began>gap){count=0;}
+                else{
+                    last=now;count++;
+                    if(count==3){result=thrice;count=0;}
+                    else if(count==2&&thrice==null){result=twice;count=0;}
+                }
+            }else if(count>0&&mods==0&&lastInput!=input)count=0;
+            lastInput=input;down=held;
+            return result;
+        }
+        public void Prime(bool held){down=held;armed=false;count=0;}
+    }
+    void Trigger(string action){
+        if(action=="quick"||action=="finder")Open(action=="finder");
+        else Send(new{op="action",action=action});
+    }
+    void CheckTaps(){
+        if(!active||GetForegroundWindow()!=focusedWindow||DateTime.UtcNow<recordUntil){
+            Release();return;
+        }
+        uint mods=(uint)((Held(18)?1:0)|(Held(17)?2:0)|(Held(16)?4:0));
+        bool win=Held(91)||Held(92);
+        var info=new InputTime{size=8};GetLastInputInfo(ref info);
+        long now=elapsed.ElapsedMilliseconds;
+        for(int i=0;i<groups.Count;i++){
+            var g=groups[i];
+            uint own=g.vk==18?1u:g.vk==17?2u:g.vk==16?4u:0u;
+            string action=g.Step(Held((int)g.vk),!win&&(mods&~own)==g.mods,now,interval,info.tick);
+            if(action!=null&&Premiere()){Trigger(action);return;}
+        }
+    }
     bool Premiere(){
         int pid;
         GetWindowThreadProcessId(GetForegroundWindow(),out pid);
@@ -58,27 +132,36 @@ class StudioSearch : Form {
     void Send(object data){Console.WriteLine(json.Serialize(data));Console.Out.Flush();}
     void Release(){
         foreach(int id in registered)UnregisterHotKey(Handle,id);
-        registered.Clear(); active=false;
+        tapClock.Stop();groups.Clear();registered.Clear(); active=false;
     }
     void Sync(){
         if(test)return;
-        bool pr=keys.Length>0 && DateTime.UtcNow>=recordUntil && Premiere();
+        bool pr=!Visible&&keys.Length>0 && DateTime.UtcNow>=recordUntil && Premiere();
         if(pr==active)return;
         if(!pr){ Release();return; }
-        active=true;
+        active=true;focusedWindow=GetForegroundWindow();
         var bad=new List<string>();
         for(int i=0;i<keys.Length;i++){
+            var key=keys[i];
+            if(key.taps==2||key.taps==3){
+                var g=groups.Find(x=>x.vk==key.vk&&x.mods==key.mods);
+                if(g==null){
+                    g=new TapGroup{vk=key.vk,mods=key.mods};g.Prime(Held((int)key.vk));groups.Add(g);
+                }
+                if(key.taps==2)g.twice=key.action;else g.thrice=key.action;
+                continue;
+            }
             if(RegisterHotKey(Handle,i+1,keys[i].mods|0x4000,keys[i].vk))registered.Add(i+1);
             else bad.Add(keys[i].action);
         }
+        if(groups.Count>0)tapClock.Start();
         Send(new{op="status",bad=bad});
     }
     protected override void WndProc(ref Message msg) {
         if(msg.Msg==0x312){
             int id=msg.WParam.ToInt32();
             if(registered.Contains(id)&&Premiere()){
-                if(keys[id-1].action=="quick"||keys[id-1].action=="finder")Open(keys[id-1].action=="finder");
-                else Send(new{op="action",action=keys[id-1].action});
+                Trigger(keys[id-1].action);
             }
             return;
         }
@@ -121,7 +204,7 @@ class StudioSearch : Form {
             using(var brush=new SolidBrush(sel?Hex("314D70"):BackColor)) e.Graphics.FillRectangle(brush,e.Bounds);
             var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
             int w=e.Bounds.Width;
-            TextRenderer.DrawText(e.Graphics,(playing==row.id?"▶  ":"")+row.title,Font,new Rectangle(9,e.Bounds.Y,w*2/3-9,e.Bounds.Height),sel?Color.White:ForeColor,flags);
+            TextRenderer.DrawText(e.Graphics,(playing==row.id?"▶  ":"")+(row.favorite?"★  ":"")+row.title,Font,new Rectangle(9,e.Bounds.Y,w*2/3-9,e.Bounds.Height),sel?Color.White:ForeColor,flags);
             TextRenderer.DrawText(e.Graphics,row.detail,Font,new Rectangle(w*2/3,e.Bounds.Y,w/3-9,e.Bounds.Height),Hex("A6BDD6"),flags|TextFormatFlags.Right);
         };
         note.SetBounds(16,374,520,26);note.ForeColor=Hex("A9BAD0");note.AutoEllipsis=true;note.Font=help.Font;
@@ -132,9 +215,15 @@ class StudioSearch : Form {
             if(row!=null&&!finder&&!test)Send(new{op="wave",rev=revision,id=row.id});
         };
         query.TextChanged+=delegate{if(Visible)Search();};
+        menu.ShowImageMargin=false;menu.Font=Font;menu.Renderer=new QuickMenuStyle();
+        menu.Closed+=delegate{if(Visible)query.Focus();};
         list.MouseDown+=delegate(object o,MouseEventArgs e){
             down=e.Location;pressed=e.Button==MouseButtons.Left?list.IndexFromPoint(down):-1;
             if(pressed>=0)list.SelectedIndex=pressed;
+            if(e.Button==MouseButtons.Right&&!finder){
+                int index=list.IndexFromPoint(down);
+                if(index>=0){list.SelectedIndex=index;autoPreview.Stop();}
+            }
         };
         list.MouseMove+=delegate(object o,MouseEventArgs e){
             if(finder||dragging||pressed<0||e.Button!=MouseButtons.Left||list.SelectedIndex!=pressed)return;
@@ -148,16 +237,24 @@ class StudioSearch : Form {
             } finally {dragging=false;if(Visible)query.Focus();}
         };
         list.MouseUp+=delegate(object o,MouseEventArgs e){
+            if(e.Button==MouseButtons.Right&&!finder&&Visible){
+                int index=list.IndexFromPoint(e.Location);
+                if(index>=0&&index==list.SelectedIndex){BuildMenu((Row)list.SelectedItem);menu.Show(list,e.Location);}
+                return;
+            }
             if(pressed>=0&&pressed==list.IndexFromPoint(e.Location)&&Visible){
                 if(finder)Apply(false);else {Play();query.Focus();}
             }
             pressed=-1;
         };
-        list.DoubleClick+=delegate{pressed=-1;Apply(false);};
+        list.MouseDoubleClick+=delegate(object o,MouseEventArgs e){
+            if(e.Button==MouseButtons.Left&&list.IndexFromPoint(e.Location)>=0){pressed=-1;Apply(false);}
+        };
         KeyDown+=OnKeys;
-        Deactivate+=delegate{if(Visible&&!test&&!dragging)Dismiss(false);};
+        Deactivate+=delegate{if(Visible&&!test&&!dragging&&!menu.Visible)Dismiss(false);};
         autoPreview.Interval=130;
         autoPreview.Tick+=delegate{autoPreview.Stop();if(Visible&&!finder&&!busy)Play();};
+        tapClock.Interval=15;tapClock.Tick+=delegate{CheckTaps();};
         timer.Interval=150;
         timer.Tick+=delegate{
             Sync();
@@ -170,6 +267,18 @@ class StudioSearch : Form {
         };
         FormClosed+=delegate{Release();Stop();};
         if(!test)timer.Start();
+    }
+    void BuildMenu(Row row){
+        int rev=revision;
+        bool wanted=!row.favorite;
+        while(menu.Items.Count>0)menu.Items[0].Dispose();
+        menu.Items.Add(wanted?"☆  收藏音效":"★  取消收藏",null,delegate{
+            if(rev==revision)Send(new{op="favorite",rev=rev,id=row.id,ok=wanted});
+        });
+        menu.Items.Add("在资源管理器中打开",null,delegate{
+            if(rev==revision){Stop();Send(new{op="reveal",rev=rev,id=row.id});}
+        });
+        foreach(ToolStripItem item in menu.Items){item.ForeColor=Hex("E3EEFF");item.Padding=new Padding(8,6,8,6);}
     }
     void SetMode(bool tools){
         finder=tools;wave.Visible=!tools;list.Height=tools?288:252;
@@ -194,7 +303,7 @@ class StudioSearch : Form {
         Send(new{op="query",q=query.Text,rev=++revision,finder=finder});
     }
     void Dismiss(bool restore){
-        Stop();Hide();revision++;
+        menu.Close();Stop();Hide();revision++;
         if(restore && previous!=IntPtr.Zero)SetForegroundWindow(previous);
     }
     static void Cleanup(string file){
@@ -288,9 +397,13 @@ class StudioSearch : Form {
     void Receive(string line){
         try {
             Packet p=json.Deserialize<Packet>(line);
-            if(p.op=="configure"){Release();keys=p.keys;Sync();}
+            if(p.op=="configure"){Release();keys=p.keys;interval=p.gap>=200&&p.gap<=650?p.gap:320;Sync();}
             else if(p.op=="record"){recordUntil=p.ok?DateTime.UtcNow.AddMinutes(2):DateTime.MinValue;Sync();}
             else if(p.op=="open" && Premiere())Open(p.ok);
+            else if(p.op=="rowStatus"&&!finder&&p.rev==revision&&p.id>=0&&p.id<list.Items.Count){
+                var item=(Row)list.Items[p.id];
+                if(item.id==p.id){item.favorite=p.ok;list.Invalidate();note.Text=p.text;}
+            }
             else if(p.op=="peaks" && !finder && p.rev==revision && list.SelectedItem!=null && ((Row)list.SelectedItem).id==p.id){
                 peaks=p.peaks;wave.Invalidate();
             }
