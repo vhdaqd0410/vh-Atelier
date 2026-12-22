@@ -580,6 +580,7 @@
 
         // 拖拽到 PR 时间轴/项目：CEP 官方 DnD API
         item.addEventListener('dragstart', function (ev) {
+            if(item.__selection&&item.__selection.drag(ev))return;
             var t = ev.target;
             if (t.closest && (t.closest('.wave') || t.closest('.playbtn') || t.closest('.star'))) {
                 ev.preventDefault();
@@ -638,6 +639,7 @@
             if (window.__vhClipSel) {
                 item.__selection = window.__vhClipSel.attach({
                     waveEl: waveEl,
+                    row: item, source: f.fullPath,
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
                     },

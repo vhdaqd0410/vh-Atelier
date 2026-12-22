@@ -77,7 +77,7 @@ def build(resources, cpu, node, output):
                  '%APPDATA%\\Adobe\\CEP\\extensions\\。若已有同名目录，请先备份，避免覆盖已有安装。\n'
                  '未签名扩展需要本机允许 CEP 调试。快搜依赖 Windows .NET Framework 4.x。\n'
                  '声音 → 音效库 → 选择自己的目录并扫描。Alt + / 找功能，Ctrl + F2 快搜。按 Enter 插入并保留，Shift + Enter 插入后关闭。\n'
-                 '设置 → 引擎与模型，点下载获取需要的模型。语音克隆和换音色选择 audio.cpp 即可共用 CosyVoice3。\n'
+                 '声音 → 模型，点下载获取需要的模型。语音克隆和换音色选择 audio.cpp 即可共用 CosyVoice3。\n'
                  '内含 Node、音频处理与 CPU 推理组件。可另行指定已安装的 audio.cpp CUDA 引擎。'
                  '未提供 Python 和专用字幕运行环境、独立换音色包、旧版 CosyVoice、个人素材、登录或第三方账号。'
                  '部分功能还需额外环境、模型或账号。模型和第三方工具按各自许可使用。\n')

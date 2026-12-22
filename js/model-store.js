@@ -94,16 +94,20 @@
         finally{pending=null;update(key,messages[key]);}
     }
     function mount(parent){
-        parent.innerHTML='<b>按需下载</b><p>克隆和换音色共用一份模型。仅在点击下载后联网，可关闭设置继续下载。字幕还需要相应的识别运行环境。</p>';
+        parent.innerHTML='<b>模型管理中心</b><p data-model-summary></p><p>克隆和换音色共用一份模型。仅在点击下载后联网，可关闭设置继续下载。字幕还需要相应的识别运行环境。</p>';
         ['cosy','dbs','m5','sfx','music','breeze','funasr','fwsmall','fwmedium','fwlarge-v3'].forEach(function(key){
             var row=document.createElement('div');row.className='pref-row';
             row.innerHTML='<span></span><small></small><button></button>';
             row.firstChild.textContent=catalog[key].label;
+            row.title=target(key,catalog[key].files[0]);
             row.children[1].textContent=size(total(key));
             var btn=row.lastChild;
             btn.dataset.model=key;
             btn.onclick=function(){
-                if(!pending)start(key);
+                if(ready(key)){
+                    var file=target(key,catalog[key].files[0]);
+                    require('child_process').execFile('explorer.exe',['/select,',file],{windowsHide:true},function(){});
+                }else if(!pending)start(key);
                 else if(pending.key===key){
                     pending.paused=true;
                     if(pending.request)pending.request.destroy(Error('已暂停'));
@@ -115,14 +119,19 @@
         paint();
     }
     function paint(){
+        var count=0,installed=0,summary;
         document.querySelectorAll('#vhSettings [data-model]').forEach(function(btn){
+            if(!summary)summary=btn.parentNode.parentNode.querySelector('[data-model-summary]');
             var key=btn.dataset.model, busy=pending&&pending.key===key, present=ready(key);
-            btn.disabled=present||!!(pending&&!busy);
+            if(present){count++;installed+=total(key);}
+            btn.disabled=!!(pending&&!busy&&!present);
+            btn.title=present?'已安装 · 在资源管理器中定位':target(key,catalog[key].files[0]);
             var partial=catalog[key].files.some(function(f){return bytes(target(key,f)+'.vh-part')>0;});
-            btn.textContent=present?'已安装':busy?'暂停':partial?'继续':'下载';
+            btn.textContent=present?'已安装 ↗':busy?'暂停':partial?'继续':'下载';
             var state=document.querySelector('#vhSettings [data-progress="'+key+'"]');
             state.textContent=present?'':messages[key]||'';state.hidden=!state.textContent;
         });
+        if(summary)summary.textContent='已安装 '+count+' / '+Object.keys(catalog).length+' 组 · '+size(installed)+' · 点击已安装可定位文件';
     }
     function promptFor(key){
         if(ready(key))return true;

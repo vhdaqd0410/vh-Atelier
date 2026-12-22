@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.100.0",
-  "buildTime": "2026-12-22 12:53:10",
+  "version": "1.101.0",
+  "buildTime": "2026-12-22 13:34:02",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "按需下载模型、共享配音引擎、鼠标附近快搜与短剧识曲"
+  "notes": "短剧换源与播放恢复、快搜自动试听、选段拖放、模型管理入口和管理台登录帮助"
 }

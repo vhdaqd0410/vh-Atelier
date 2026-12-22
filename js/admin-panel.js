@@ -140,6 +140,15 @@
     // ---------- 按钮 ----------
     function bind() {
         pick();
+        var transport=document.getElementById('adConnection');
+        if(transport){
+            var httpsUsed=/^https:\/\//i.test(base());
+            transport.textContent=httpsUsed?'后台连接使用 HTTPS。':'当前地址使用 HTTP，登录信息会明文传输。建议先配置 HTTPS 或使用安全管理通道。';
+            if(!httpsUsed){
+                transport.style.color='#ffcc83';
+                document.querySelector('#adLoginHelp summary').textContent='登录帮助 · 当前连接为 HTTP，输入密码前请确认连接安全';
+            }
+        }
         if (!el.frame) return;               // 不在主插件面板
 
         if (el.reload) {

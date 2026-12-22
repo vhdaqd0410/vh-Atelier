@@ -34,6 +34,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="4"/></svg>
         </button>
         <div id="atMore" hidden>
+            <button type="button" id="atModels">模型管理中心</button>
             <button type="button" id="btnHistory">更新历史</button>
             <button type="button" id="btnFeedback">提交反馈</button>
             <button type="button" id="btnSite">打开官网 ↗</button>
@@ -180,6 +181,7 @@
             <button type="button" data-sound="voice" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/></svg>配音</button>
             <button type="button" data-sound="score" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 18V6l12-3v12M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/></svg>音乐</button>
             <button type="button" data-sound="fx" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-16v20m4-14v8m4-12v16m4-10v4"/></svg>音效</button>
+            <button id="soundModels" type="button" title="模型管理中心 · 下载与安装位置"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>模型</button>
         </div>
         <div class="sound-options" data-tools="split">
             <button class="tab" data-tab="separate" title="人声分离 · Spleeter">两轨 · 人声与伴奏</button>
@@ -1705,6 +1707,11 @@
                                     <div class="bgm-buf-fill" id="bgmBufFill"></div>
                                 </div>
                                 <div class="bgm-buf-sub" id="bgmBufSub"></div>
+                                <div id="dramaRecovery" hidden>
+                                    <button type="button" class="tbtn" id="dramaRetry">重新找源</button>
+                                    <button type="button" class="tbtn" id="dramaOfficial">官网播放 ↗</button>
+                                    <button type="button" class="tbtn" id="dramaUseLocal">打开本地视频</button>
+                                </div>
                                 <button class="bgm-buf-cancel" id="bgmBufCancel" style="display:none;">取消</button>
                             </div>
                         </div>
@@ -2406,6 +2413,12 @@
                 <span class="wb-nav-url" id="adNavHint" style="display:flex;align-items:center;color:var(--muted);font-size:11px;">加载中…</span>
                 <button class="wb-nav-btn" id="adNavReqs" title="待处理申请" style="color:#fcd34d;">📩 申请 <span id="adReqCount">0</span></button>
             </div>
+            <details id="adLoginHelp" style="font-size:12px;color:#bccddd;padding:6px;line-height:1.65">
+                <summary style="cursor:pointer">登录帮助 · 账号密码与应急口令</summary>
+                <div id="adConnection"></div>
+                账号登录默认填写 admin。请核对实际管理员用户名和输入法，密码区分大小写。旧版应急口令与账号密码分开验证。
+                已登录的可信设备可在管理台修改密码。若无法登录，请由服务管理员通过受信任的管理通道重置。重载面板不会重置密码。
+            </details>
             <iframe id="adFrame" style="flex:1;width:100%;border:1px solid #333;border-radius:6px;background:#0f1115;" src="about:blank"></iframe>
         </div>
     </div>

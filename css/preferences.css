@@ -36,6 +36,8 @@
 .vh-cut b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;font-size:11.5px;color:#b5d8ff}
 .vh-cut input{width:72px;flex:1;min-width:46px;background:#161d27;border:1px solid #475871;border-radius:4px;color:white;padding:4px;font-size:12px}
 .vh-cut span{font-size:11px;color:#b7cae0}
+.vh-cut .cut-grip{flex:1 0 100%;border-radius:4px;text-align:center;line-height:26px;color:#b7cae0;background:#182331}
+.vh-cut .cut-grip.is-ready{cursor:grab;color:#87e2cf;border:1px dashed #578f91;user-select:none;-webkit-user-drag:element}
 .vh-cut button{flex:auto;padding:6px 8px;font-size:12px}
 .vh-cut button.secondary{background:#304158;border-color:#455a75}
-body.vh-cut-active #panel-sfx,body.vh-cut-active #panel-musiclib{height:max(295px,calc(var(--at-panel-area, 70vh) - 109px))!important}
+body.vh-cut-active #panel-sfx,body.vh-cut-active #panel-musiclib{height:max(295px,calc(var(--at-panel-area, 70vh) - 147px))!important}

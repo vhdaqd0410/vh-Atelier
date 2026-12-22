@@ -108,7 +108,13 @@ stage.onload = () => {
         key('#atMoreBtn','Escape');
         check($('#atMore').hidden,'Esc 关闭菜单');
         key('body','/',{altKey:true,code:'Slash'});
-        check(doc.activeElement===$('#atQuery') && all('#atResults [role="option"]').length===28, '快捷键和全部入口');
+        const expectedTools=all('.ws-group').flatMap(group=>{
+            const tabs=all('.ws-subtabs[data-group="'+group.dataset.group+'"] .tab');
+            return tabs.length?tabs.map(btn=>btn.dataset.tab):[group.dataset.group];
+        }).concat('modelManager');
+        const actualTools=all('#atResults [role="option"]').map(el=>el.id.replace(/^atResult-/,''));
+        check(doc.activeElement===$('#atQuery') && expectedTools.length===29 &&
+              JSON.stringify(actualTools.sort())===JSON.stringify(expectedTools.sort()),'快捷键和全部入口');
         query('不存在的词');
         key('#atQuery','Enter');
         check(!$('#atFinder').hidden && !$('#atResults [role="option"]'),'无结果不误跳');

@@ -569,6 +569,7 @@
 
         // 拖拽到 PR
         item.addEventListener('dragstart', function (ev) {
+            if(item.__selection&&item.__selection.drag(ev))return;
             ev.dataTransfer.setData('com.adobe.cep.dnd.file.0', f.fullPath);
             ev.dataTransfer.setData('text/plain', f.fullPath);
             ev.dataTransfer.effectAllowed = 'copy';
@@ -623,6 +624,7 @@
             if (window.__vhClipSel) {
                 item.__selection = window.__vhClipSel.attach({
                     waveEl: waveEl,
+                    row: item, source: f.fullPath,
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
                     },

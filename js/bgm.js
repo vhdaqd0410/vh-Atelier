@@ -1,13 +1,13 @@
 // vh-Atelier 短剧扒歌
 // 输入短剧名/文件/目录 → 抽音轨 → 人声分离取伴奏轨 → 滑窗指纹 → 网易云识别 → 歌单
-// 服务：bgm/server.js（端口 17891，零依赖，走更新通道）
+// 服务：bgm/server.js（端口 17941，零依赖，走更新通道）
 (function () {
     var csInterface = new CSInterface();
     var fs = require('fs');
     var path = require('path');
     var childProcess = require('child_process');
 
-    var API = 'http://127.0.0.1:17891';
+    var API = 'http://127.0.0.1:17941';
     var extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
     var bgmDir = path.join(extRoot, 'bgm');
     var bgmIndex = path.join(bgmDir, 'server.js');
@@ -1453,6 +1453,7 @@
             return api('/series?series_id=' + encodeURIComponent(it.series_id), { timeout: 40000 });
         }).then(function (r) {
             if (!r || r.code !== 0 || !r.data) { flash((r && r.msg) || '打开失败'); return; }
+            if(curSeries&&curSeries.series_id!==r.data.series_id){closePlayer();localMap={};}
             curSeries = r.data;
             renderSeries({ noFocus: true });
             var wantEp = it.ep || 1;
@@ -1651,6 +1652,7 @@
             return api('/series?series_id=' + encodeURIComponent(it.series_id), { timeout: 40000 });
         }).then(function (r) {
             if (r.code !== 0) { flash(r.msg || '获取剧集失败'); return; }
+            if(curSeries&&curSeries.series_id!==r.data.series_id){closePlayer();localMap={};}
             curSeries = r.data;
             rememberSeriesMeta(r.data.name, r.data);   // 记封面/总集数
             renderSeries();
@@ -1664,6 +1666,14 @@
         renderSeries({ noFocus: true });
     }
 
+    function episodeCount(info) {
+        return info.total>info.count?'共 '+info.total+' 集 · 官网列出 '+info.count+' 集':'共 '+info.count+' 集';
+    }
+    function officialEpisode(info,vid){
+        if(!info||!/^\d+$/.test(info.series_id)){flash('暂无官网地址');return;}
+        var link='https://hongguoduanju.com/player/'+info.series_id+'/'+(vid&&/^[\w-]+$/.test(vid)?vid+'/':'');
+        try{csInterface.openURLInDefaultBrowser(link);}catch(e){openPreview(link,info.name||'官网播放');}
+    }
     function renderSeries(opt) {
         if (!curSeries) return;
         if(window.__vhDramaView&&!(opt&&opt.noFocus))window.__vhDramaView('series');
@@ -1671,7 +1681,7 @@
         $('bgmSearchWrap').style.display = 'none';
         $('bgmSeriesWrap').style.display = '';
         $('bgmSeriesName').textContent = curSeries.name || curSeries.series_id;
-        $('bgmSeriesCount').textContent = '共 ' + curSeries.count + ' 集';
+        $('bgmSeriesCount').textContent = episodeCount(curSeries);
         bindEpToolbar();
         var meta = $('bgmEpMeta');
         if (meta) meta.textContent = '正在读取本地已下载列表…';
@@ -1693,7 +1703,7 @@
         $('bgmSearchWrap').style.display = 'none';
         $('bgmSeriesWrap').style.display = '';
         $('bgmSeriesName').textContent = d.name || d.series_id;
-        $('bgmSeriesCount').textContent = '共 ' + d.count + ' 集';
+        $('bgmSeriesCount').textContent = episodeCount(d);
 
 
         // 剧集头：封面 + 标签 + 简介
@@ -1735,6 +1745,13 @@
             '<span class="bgm-item-act bgm-sel-dl">下载选中</span>' +
             '<span class="bgm-item-act bgm-sel-pr">导入PR</span>' +
             '<span id="bgmSelInfo" style="font-size:11px;color:var(--muted);"></span>';
+        if(!d.vid_list||!d.vid_list.length){
+            var notice=document.createElement('p');
+            notice.textContent='官网未列出可选集数。可在官网查看，或使用本地视频。';
+            var official=document.createElement('button');official.className='tbtn';
+            official.textContent='前往官网 ↗';official.onclick=function(){officialEpisode(d);};
+            box.appendChild(notice);box.appendChild(official);return;
+        }
         box.appendChild(tools);
         // 只渲染前 60 集，避免一次塞太多 DOM
         (d.vid_list || []).slice(0, 60).forEach(function (v, i) {
@@ -2094,7 +2111,7 @@
             var safe = String(curSeries.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
             localAll.forEach(function (f) {
                 // 文件名约定：<剧名>_<4位集号>.mp4
-                if (safe && f.name.indexOf(safe) !== 0) return;
+                if (safe && f.name.replace(/_\d{4}\.(mp4|mkv|mov|webm)$/i,'') !== safe) return;
                 var m = /_(\d{4})\.(mp4|mkv|mov|webm)$/i.exec(f.name);
                 if (!m) return;
                 var ep = parseInt(m[1], 10);
@@ -2139,7 +2156,7 @@
 
     function playEpisode(ep, vid) {
         if (!localMap[ep]) {
-            // 未下载：先试在线流（不落盘、不转码），拿不到再降级去下载。
+            // 未下载时优先在线播放。失败时由用户选择重试或本地视频。
             showPlayer();
             bufEp = ep;
             bufShow('正在获取在线片源…', { pct: null, sub: '第 ' + ep + ' 集' });
@@ -2151,40 +2168,62 @@
 
     // 纯在线播放：/play-url 拿到 m3u8 → hls.js 直接播，全程不落盘、不转码。
     // 拿不到片源时只报错，不自动转下载（下载由用户点「下载」按钮显式触发）。
+    var playRequest=0;
     function playOnlineOrDownload(ep, vid) {
+        if(cancelLocalWait)cancelLocalWait();
+        var ticket=++playRequest;
+        if(inlineAudio)inlineAudio.pause();
+        playEp=0;
         if (!window.vhBgmOnline) {
             bufShow('在线播放模块未加载', { error: true, pct: null, sub: '请关闭面板重开或重启 PR 后重试' });
             return;
         }
         var seriesName = (curSeries && curSeries.name) || '';
         var seriesId = (curSeries && curSeries.series_id) || '';
-        var started = false;
+        var requestedSeries=curSeries;
+        $('dramaOfficial').onclick=function(){officialEpisode(requestedSeries,vid);};
+        function failed(e){
+            if(ticket!==playRequest||e.cancelled)return;
+            var why=String(e.message||e).slice(0,80);
+            bufShow('第 '+ep+' 集暂时无法播放',{error:true,sub:why});
+            $('dramaRecovery').hidden=false;
+            $('dramaRetry').textContent='重新找源';
+            $('dramaRetry').onclick=function(){
+                if(ticket!==playRequest)return;
+                bufShow('重新查询片源…');
+                window.vhBgmOnline.refresh(seriesName,ep).catch(function(){}).then(function(){
+                    if(ticket===playRequest)playEpisode(ep,vid);
+                });
+            };
+        }
+        function started(d){
+            if(ticket!==playRequest)return;
+            if($('bgmV').paused===false&&document.querySelector('#panel-bgm .bgm-wrap').dataset.view!=='series'&&!miniMode)$('bgmV').pause();
+            bufHide();playEp=ep;lastPlayPos=0;
+            $('bgmPlayerTitle').textContent=seriesName+' 第 '+ep+' 集'+(d&&d.isMerged?'（合集中）':'');
+            var v=$('bgmV');if(v)bindOnlineBar(ep,v);
+            updateRipBtn(ep);
+            syncBar();saveUiState();
+        }
+        $('bgmPlayerTitle').textContent=seriesName+' 第 '+ep+' 集';
         window.vhBgmOnline.play({
+            restart:true,
+            ensure:function(){return ensureServer(0,true);},
+            onError:failed, onReady:started,
+            onBlocked:function(){
+                if(ticket!==playRequest)return;
+                bufShow('视频已加载，请点击播放');
+                $('dramaRecovery').hidden=false;
+                $('dramaRetry').textContent='点击播放';
+                $('dramaRetry').onclick=function(){if(ticket===playRequest)$('bgmV').play().catch(failed);};
+            },
             ep: ep,
             seriesName: seriesName,
             seriesId: seriesId,
             onStatus: function (msg) {
-                bufShow(msg, { pct: null, sub: '第 ' + ep + ' 集 · 在线播放' });
+                if(ticket===playRequest)bufShow(msg, { pct: null, sub: '第 ' + ep + ' 集 · 在线播放' });
             }
-        }).then(function (d) {
-            started = true;
-            bufHide();
-            playEp = ep;
-            lastPlayPos = 0;
-            var t = $('bgmPlayerTitle');
-            if (t) t.textContent = seriesName + ' 第 ' + ep + ' 集' + (d && d.isMerged ? '（合集中）' : '');
-            var v = $('bgmV');
-            if (v) bindOnlineBar(ep, v);
-        }).catch(function (e) {
-            if (started) return;
-            // 纯在线模式：不再偷偷转去下载，把原因说清楚让用户决定。
-            var why = (e && e.message) ? String(e.message).slice(0, 60) : '未知原因';
-            bufShow('第 ' + ep + ' 集在线片源不可用', {
-                error: true,
-                pct: null,
-                sub: why + ' · 可试其他集或点「下载」按钮'
-            });
-        });
+        }).catch(failed);
     }
 
     // 在线播放时进度条/时间显示跟着 video 走（本地播放原有 syncBar 只认 playLocal 流程）
@@ -2216,6 +2255,7 @@
         var el = $('bgmBuf');
         if (!el) return;
         el.style.display = '';
+        $('dramaRecovery').hidden=true;
         el.classList.toggle('is-error', !!opt.error);
         var m = $('bgmBufMsg');
         if (m) m.textContent = msg;
@@ -2252,7 +2292,10 @@
     // 等 video 真的可播（canplay）才算就绪；超时无响应给提示，避免无声黑屏。
     // 关键：以前是 v.load(); v.play().catch(function(){}) —— 错误被吞掉，
     // 文件损坏/解码失败全是静默黑屏，用户只看到卡住。
+    var cancelLocalWait=null;
     function waitCanPlay(v, ep, onReady) {
+        if(cancelLocalWait)cancelLocalWait();
+        cancelLocalWait=function(){done(null);};
         var settled = false;
         function done(ok, msg) {
             if (settled) return;
@@ -2260,6 +2303,8 @@
             v.removeEventListener('canplay', onCan);
             v.removeEventListener('error', onErr);
             if (bufTimer) { clearTimeout(bufTimer); bufTimer = null; }
+            cancelLocalWait=null;
+            if(ok===null)return;
             if (!ok) { bufShow(msg, { error: true }); }
             else { bufHide(); onReady && onReady(); }
         }
@@ -2285,8 +2330,11 @@
     // 请求转码（带全局守卫），完成后回调
     function requestTranscode(ep, loc, onDone) {
         if (!loc) return;
-        if (transcodePending[ep]) return;      // 已经在转，忽略重复请求
-        transcodePending[ep] = true;
+        if (transcodePending[ep]) {transcodePending[ep]=playRequest;return;}
+        if(curJobId||startingJob||Object.keys(transcodePending).length){
+            bufShow('正在处理其他任务',{error:true,sub:'请等待当前任务完成，再播放这一集。'});return;
+        }
+        transcodePending[ep] = playRequest;
         showProgress('转码');
         // 画面区遮罩：转码阶段有明确反馈（原先只有一闪而过的 flash）
         bufShow('正在转码（HEVC → H.264）', { pct: 0, sub: '第 ' + ep + ' 集 · 转码后自动播放' });
@@ -2310,8 +2358,10 @@
     // 期间在画面区显示遮罩（用户点播后立即有反馈，不再是黑屏）
     function startTranscodeFor(ep, loc, startAtPos, noAutoPlay) {
         if (!loc) return;
+        var codecTicket=playRequest;
         bufShow('正在检查视频格式…', { pct: null, sub: '第 ' + ep + ' 集' });
         api('/probe-codec?file=' + encodeURIComponent(loc.path), { timeout: 30000 }).then(function (r) {
+            if(codecTicket!==playRequest)return;
             var codec = ((r.data || {}).codec || '').toLowerCase();
             if (codec === 'h264' || codec === 'avc1') {
                 loc.hasH264 = true;
@@ -2320,6 +2370,7 @@
             }
             requestTranscode(ep, loc, function () { playLocal(ep, startAtPos, noAutoPlay); });
         }).catch(function () {
+            if(codecTicket!==playRequest)return;
             // 探测失败：保守起见直接转码
             requestTranscode(ep, loc, function () { playLocal(ep, startAtPos, noAutoPlay); });
         });
@@ -2338,6 +2389,8 @@
     function playLocal(ep, startAtPos, noAutoPlay) {
         var loc = localMap[ep];
         if (!loc) { flash('第 ' + ep + ' 集本地文件不存在'); return; }
+        if(cancelLocalWait)cancelLocalWait();
+        var localTicket=++playRequest;
         showPlayer();
         if (miniMode) applyMini(true);
         playEp = ep;
@@ -2370,6 +2423,7 @@
         // 先挂 canplay/error 监听，再 load；就绪后才真正 play。
         // 以前是 load+play 一把梭、错误被 catch 吞掉，损坏文件就是静默黑屏。
         waitCanPlay(v, ep, function () {
+            if(localTicket!==playRequest)return;
             // 恢复现场：先定位到上次位置，不自动播
             if (startAtPos && startAtPos > 1) {
                 try { v.currentTime = startAtPos; } catch (e) {}
@@ -2449,7 +2503,7 @@
             var tries = 0;
             var chk = function () {
                 tries++;
-                if (v.paused || !ep) return;
+                if (v.paused || !ep || v.dataset.online==='1' || v.dataset.ep!==ep) return;
                 if (v.videoWidth > 0) return;            // 有画面，正常
                 if (tries < 4) { setTimeout(chk, 700); return; }
                 // 确认黑屏：自动转码并接续播放（统一走守卫，防重复）
@@ -2461,7 +2515,7 @@
         // 播放报错：多为编码不支持（HEVC）。自动转码，转完接续播放
         v.addEventListener('error', function () {
             var ep = v.dataset.ep;
-            if (!ep) return;
+            if (!ep||v.dataset.online==='1') return;
             var loc = localMap[ep];
             if (!loc) return;
             requestTranscode(ep, loc, function () { playLocal(ep); });
@@ -2502,6 +2556,9 @@
     }
 
     function closePlayer() {
+        playRequest++;
+        if(cancelLocalWait)cancelLocalWait();
+        if(window.vhBgmOnline)window.vhBgmOnline.stop();
         var wrap = $('bgmPlayerWrap');
         if (wrap) wrap.style.display = 'none';
         bufHide();   // 遮罩一并收起
@@ -3296,7 +3353,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         startBgm('/single',{input:file,start:start,end:end,mode:'accomp'},start==null?'本地整集配乐':'选段配乐');
     };
     function startBgm(endpoint, body, label) {
-        if(startingJob||curJobId){flash('已有任务正在处理，请等它完成或点停止');return;}
+        if(startingJob||curJobId||Object.keys(transcodePending).length){flash('已有任务正在处理，请等它完成或点停止');return;}
         startingJob=true;
         // 纯下载 / 自动下载不需要网易云登录；只有扒歌（识别）才需要
         var needLogin = (endpoint === '/single' || endpoint === '/batch' || endpoint === '/episode')
@@ -3386,7 +3443,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
             if (r.code !== 0) { delete transcodePending[ep]; flash('转码任务丢失'); hideProgress(); return; }
             setProg(d.percent || 0, d.msg || '转码中', '转码为 H.264（播放器兼容格式）');
             // 同步推进画面区遮罩的进度
-            bufShow('正在转码（HEVC → H.264）', {
+            if(transcodePending[ep]===playRequest)bufShow('正在转码（HEVC → H.264）', {
                 pct: d.percent || 0,
                 sub: '第 ' + ep + ' 集' + (d.percent > 3
                     ? ' · 约剩 ' + Math.max(0, Math.round((d.elapsed || 0) * (100 - d.percent) / d.percent)) + 's'
@@ -3396,18 +3453,22 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
                 pollTimer = setTimeout(function () { pollTranscode(jobId, ep, onDone); }, 1200);
             } else {
                 hideProgress();
+                var doneTicket=transcodePending[ep];
                 delete transcodePending[ep];      // 复位守卫（无论成功失败）
                 if (d.state === 'done') {
                     // 关键：先刷新本地列表，让 localMap[ep].hasH264 变成 true，
                     // 再重播。否则 playLocal 会因 hasH264 仍为 false 再次转码 → 死循环。
                     refreshLocal().then(function () {
+                        if(doneTicket!==playRequest)return;
                         if (onDone) { onDone(); }
                         else if (localMap[ep]) { playLocal(ep); }
                     }).catch(function () {
+                        if(doneTicket!==playRequest)return;
                         if (onDone) onDone();
                         else if (localMap[ep]) { playLocal(ep); }
                     });
                 } else {
+                    if(doneTicket===playRequest)bufShow('转码失败',{error:true,sub:d.msg||'请检查原视频'});
                     flash(d.msg || '转码失败');
                 }
             }
@@ -4242,6 +4303,10 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
         var ob = $('btnBgmOnlineBatch');
         if (ob) ob.addEventListener('click', startOnlineBatch);
         // 「▶ 立即播放」：已下载播本地，未下载走在线流。不落盘、不转码。
+        $('dramaUseLocal').onclick=function(){
+            closePlayer();
+            window.__vhDramaView('local');$('dramaChoose').click();
+        };
         var pnw = $('btnBgmPlayNow');
         if (pnw) pnw.addEventListener('click', function () {
             if (!curSeries) { flash('先选一部剧'); return; }
@@ -4249,7 +4314,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
             var ep = parseInt((ip && ip.value) || '1', 10);
             var total = (curSeries.vid_list || []).length;
             if (!ep || ep < 1) ep = 1;
-            if (total && ep > total) { flash('超过总集数 ' + total); return; }
+            if (!total || ep > total) { flash('官网未列出这一集，可在官网查看');officialEpisode(curSeries);return; }
             var vid = (curSeries.vid_list || [])[ep - 1] || '';
             playEpisode(ep, vid);
         });

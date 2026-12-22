@@ -38,6 +38,12 @@ stage.onload=()=>{
  const r={passed:0,fails:[]},check=(ok,s)=>ok?r.passed++:r.fails.push(s);
  const key=(el,code)=>el.dispatchEvent(new w.KeyboardEvent('keydown',{ctrlKey:true,key:code,code,bubbles:true}));
  try{
+   for(const id of ['soundModels','atModels']){
+     click('#'+id);
+     check(!$('#vhSettings').hidden&&!$('.pref-page[data-id="models"]').hidden,id+' 可直达模型管理');
+     click('#vhSettings [data-exit]');
+   }
+   check(w.__vhFinder.items().some(t=>t.name==='modelManager'),'找功能含模型管理中心');
    click('#atPrefs');check(!$('#vhSettings').hidden&&$('#pref-sfxDir').value==='/sound','读取已有路径');
    check(!Object.keys(w.files).length,'打开不落盘');
    for(const width of [300,360,520]){

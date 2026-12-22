@@ -12,7 +12,7 @@
 //   事件挂点说明：
 //     mousedown 挂在 waveEl 的【捕获阶段】——waveEl 在事件传播路径上，
 //     且不会像覆盖层那样挡住下层 canvas 的点击。
-//     视觉层（.vcs-layer）设 pointer-events:none，纯展示，绝不拦截事件。
+//     拖选完成后允许从高亮区直接拖出，也可按 Shift 重新划选。
 //
 // 插入一律走 insertClip（插入语义）：后续片段往后推，不覆盖已有音频。
 (function () {
@@ -28,6 +28,69 @@
     }
 
     // 两个库共用一个编辑条，避免被列表行的 overflow 裁掉。
+    // CEP 的 dragstart 只能同步交付文件路径。拖选结束后预解码，真正拖动时才保留项目媒体。
+    function dragClip(opts, node) {
+        var fs=require('fs'), path=require('path'), cp=require('child_process'), crypto=require('crypto');
+        var cs=new CSInterface(), ff=path.join(cs.getSystemPath(SystemPath.EXTENSION),'bin','ffmpeg-win32-x64.exe');
+        var dest=localStorage.getItem('vh_clip_out_dir')||path.join(cs.getSystemPath(SystemPath.MY_DOCUMENTS),'vh-Atelier','音频选段');
+        var job, part='', ready='', final='', timer, serial=0;
+        function label(text,ok){
+            node.textContent=text;node.draggable=!!ok;node.classList.toggle('is-ready',!!ok);
+            node.title='仅拖出选中部分，引用的 WAV 保存在 '+dest+'，使用中的文件请勿删除';
+        }
+        function remove(file){if(file)try{fs.unlinkSync(file);}catch(e){}}
+        function cancel(){
+            serial++;clearTimeout(timer);
+            if(job){try{job.kill();}catch(e){}job=null;}
+            remove(part);part=ready=final='';
+        }
+        function prepare(a,b){
+            cancel();
+            if(a==null){label('请检查起止点');return;}
+            label('准备拖放…');
+            var seq=serial;
+            timer=setTimeout(function(){
+                try{
+                    var src=opts.source, stat=fs.statSync(src);
+                    if(!path.isAbsolute(dest))throw Error('无效选段目录');
+                    var sig=crypto.createHash('sha256').update(JSON.stringify([src,stat.size,stat.mtimeMs,a,b])).digest('hex').slice(0,18);
+                    var name=path.parse(src).name.slice(0,36).replace(/[. ]+$/,'');
+                    final=path.join(dest,name+'_'+a.toFixed(3)+'-'+b.toFixed(3)+'_'+sig+'.wav');
+                    if(fs.existsSync(final)&&fs.statSync(final).size>44){ready=final;label('拖动选段 ↗',true);return;}
+                    fs.mkdirSync(dest,{recursive:true});
+                    var tmp=part=path.join(dest,'.vh-'+crypto.randomBytes(10).toString('hex')+'.part.wav');
+                    job=cp.execFile(ff,['-nostdin','-v','error','-n','-ss',String(a),'-i',src,'-t',String(b-a),
+                        '-map','0:a:0','-vn','-ar','48000','-c:a','pcm_s24le',tmp],
+                        {windowsHide:true,timeout:120000},function(err){
+                            if(seq!==serial){remove(tmp);return;}
+                            job=null;
+                            try{
+                                if(err||fs.statSync(tmp).size<=44)throw Error();
+                                ready=tmp;label('拖动选段 ↗',true);
+                            }catch(e){remove(tmp);label('生成失败，可点插入选段');}
+                        });
+                }catch(e){label('请检查原文件和选段目录');}
+            },150);
+        }
+        function drag(ev){
+            ev.stopPropagation();
+            try{
+                if(!ready||!fs.existsSync(ready))throw Error();
+                if(ready!==final){
+                    if(fs.existsSync(final))throw Error();
+                    fs.renameSync(ready,final);part='';ready=final;
+                }
+                ev.dataTransfer.setData('com.adobe.cep.dnd.file.0',final);
+                ev.dataTransfer.setData('text/plain',final);
+                ev.dataTransfer.effectAllowed='copy';
+            }catch(e){
+                ev.preventDefault();
+                if(ready)label('拖放失败，请重新选段');
+            }
+        }
+        node.ondragstart=drag;
+        return {prepare:prepare,drag:drag,cancel:cancel};
+    }
     var editor;
     function edit(opts, rr, duration, change, clear) {
         if (editor && editor.clear !== clear) editor.clear(true);
@@ -42,6 +105,10 @@
             document.body.appendChild(node);
             document.body.classList.add('vh-cut-active');
             editor = {node:node, clear:clear};
+            if(opts.source){
+                var grip=document.createElement('span');grip.className='cut-grip';node.appendChild(grip);
+                editor.dragger=dragClip(opts,grip);
+            }
             document.addEventListener('vh:panelchange', closeEditor);
         }
         var el = editor.node, inputs = el.querySelectorAll('input'), buttons = el.querySelectorAll('button');
@@ -57,7 +124,11 @@
             if (ok) change(a, b, true);
             return ok ? [a,b] : null;
         }
-        inputs[0].oninput = inputs[1].oninput = validate;
+        function update(){
+            var range=validate();
+            if(editor.dragger)editor.dragger.prepare(range&&range[0],range&&range[1]);
+        }
+        inputs[0].oninput = inputs[1].oninput = update;
         buttons[0].onclick = function () { var range = validate(); if (range) opts.onPreview(range[0], range[1]); };
         buttons[1].onclick = function () { var range = validate(); if (range) opts.onSend(range[0], range[1]); };
         buttons[2].onclick = function () { clear(); };
@@ -67,7 +138,7 @@
             if (ev.key === 'Escape') { ev.preventDefault(); clear(); }
             if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); buttons[1].click(); }
         };
-        validate();
+        update();
     }
     function closeEditor() { if (editor) editor.clear(true); }
 
@@ -95,6 +166,13 @@
         bar.className = 'vcs-bar';
         bar.style.display = 'none';
         layer.appendChild(bar);
+        if(opts.source){
+            bar.draggable=true;
+            bar.title='拖到时间线仅使用选段 · 按住 Shift 重新选区';
+            bar.style.pointerEvents='auto';
+            bar.style.cursor='grab';
+            bar.ondragstart=function(ev){api.drag(ev);};
+        }
 
         var actBar = document.createElement('div');
         actBar.className = 'vcs-actions';
@@ -167,6 +245,7 @@
         }
         function clear(silent) {
             if (editor && editor.clear === clear) {
+                if(editor.dragger)editor.dragger.cancel();
                 editor.node.remove();
                 document.body.classList.remove('vh-cut-active');
                 document.removeEventListener('vh:panelchange', closeEditor);
@@ -184,7 +263,10 @@
             // 点在选区操作条上：交给按钮自己处理
             if (ev.target && ev.target.closest && ev.target.closest('.vcs-actions')) return;
             if (!dur()) return;
+            if(opts.source&&ev.target===bar&&!ev.shiftKey)return;
+            if(opts.source)bar.draggable=false;
             st.down = true;
+            if(opts.row)opts.row.draggable=false;
             st.moved = false;
             st.x0 = ev.clientX;
             st.y0 = ev.clientY;
@@ -207,6 +289,8 @@
         function onUp() {
             if (!st.down) return;
             st.down = false;
+            if(opts.row)opts.row.draggable=true;
+            if(opts.source)bar.draggable=true;
             if (st.moved) {
                 // 拖选完成：吃掉紧随的 click，避免触发「从该处播放」
                 st.justDragged = true;
@@ -264,6 +348,12 @@
             },
             setRange: setRange,
             clear: clear,
+            drag: function(ev){
+                if(!normRange()&&!st.down)return false;
+                if(st.down||!editor||editor.clear!==clear||!editor.dragger)ev.preventDefault();
+                else editor.dragger.drag(ev);
+                return true;
+            },
             getRange: normRange,
             paint: paint
         };
@@ -271,5 +361,6 @@
         return api;
     }
 
+    if(window.addEventListener)window.addEventListener('unload',closeEditor);
     window.__vhClipSel = { attach: attach, fmtSec: fmtSec };
 })();

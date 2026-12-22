@@ -4,10 +4,10 @@
     var hot=window.VHKeys, trigger=document.getElementById('atPrefs');
     if(!trigger||!hot)return;
     var box=document.createElement('div'), active=false, initial={}, config, previous, draft={}, lastId='';
-    var sections={keys:'快捷键',paths:'目录',models:'引擎与模型',tracks:'插入'};
+    var sections={keys:'快捷键',paths:'目录',models:'模型管理',tracks:'插入'};
     var fields=[
         ['paths','sfxDir','音效库'],['paths','mllibDir','音乐库'],['paths','mediaRoot','添加素材根目录'],
-        ['paths','audioOut','朗读与克隆输出'],['paths','vh_music_dl_dir','网易云下载'],
+        ['paths','vh_clip_out_dir','拖放选段保存目录'],['paths','audioOut','朗读与克隆输出'],['paths','vh_music_dl_dir','网易云下载'],
         ['paths','soundtrack_dl_dir','聚合搜歌下载'],
         ['models','vh_ac_pkg_v1','音频工坊 · audio.cpp','audiocpp_cli.exe'],
         ['models','vh_cosy_root','克隆 · CosyVoice','pretrained_models'],
@@ -71,7 +71,7 @@
             var label=add(p,'label',f[2]);label.htmlFor='pref-'+key;
             var row=add(p,'div','','pref-row'),input=add(row,'input');
             input.id=label.htmlFor;input.value=value;initial[key]=value;
-            input.placeholder=f[3]?'自动探测':key==='mediaRoot'?'添加目录，保留原有收藏':'使用原默认位置';
+            input.placeholder=key==='vh_clip_out_dir'?'文档 / vh-Atelier / 音频选段':f[3]?'自动探测':key==='mediaRoot'?'添加目录，保留原有收藏':'使用原默认位置';
             add(row,'button','浏览').onclick=function(){
                 window.__vhAudioOut.browse(input.value,function(dir){if(dir&&active)input.value=dir;});
             };
@@ -123,7 +123,7 @@
             for(var n=-1;n<32;n++){var o=add(s,'option',n<0?'最末音轨（原默认）':'A'+(n+1));o.value=String(n);}
             s.value=String(config[id]==null?-1:config[id]);
         });
-        add(p,'p','拖动波形选段，先试听，再插入。拖选后可改起止秒数，Esc 清除选区。');
+        add(p,'p','拖选波形后可微调入点和出点。拖动选段会生成独立 WAV，工程引用期间请保留该文件。点插入选段则引用原素材。');
     }
     function changes(){return fields.filter(function(f){return $('#pref-'+f[1]).value.trim()!==initial[f[1]];});}
     function modelChanged(){var s=$('#pref-subtitleModel');return s&&s.value!==initial.model;}
@@ -186,6 +186,14 @@
         var b=box.querySelector('[data-model="'+key+'"]');
         if(b){b.scrollIntoView({block:'center'});b.focus({preventScroll:true});}
     };
+    ['atModels','soundModels'].forEach(function(id){
+        var link=document.getElementById(id);
+        if(link)link.onclick=function(){
+            document.getElementById('atMore').hidden=true;
+            document.getElementById('atMoreBtn').setAttribute('aria-expanded','false');
+            window.__vhOpenModels('');
+        };
+    });
     trigger.onclick=open;$('#vhPrefsSave').onclick=save;
     box.querySelectorAll('[data-exit]').forEach(function(b){b.onclick=close;});
     document.addEventListener('keydown',function(e){

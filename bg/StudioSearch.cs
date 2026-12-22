@@ -41,6 +41,10 @@ class StudioSearch : Form {
         }
     }
     DateTime recordUntil;
+    readonly System.Windows.Forms.Timer autoPreview=new System.Windows.Forms.Timer();
+    string decoder, pcm;
+    Process converting;
+    int requestId, preparing=-1;
     int poll;
     int revision, playing=-1;
     IntPtr previous;
@@ -152,6 +156,8 @@ class StudioSearch : Form {
         list.DoubleClick+=delegate{pressed=-1;Apply(false);};
         KeyDown+=OnKeys;
         Deactivate+=delegate{if(Visible&&!test&&!dragging)Dismiss(false);};
+        autoPreview.Interval=130;
+        autoPreview.Tick+=delegate{autoPreview.Stop();if(Visible&&!finder&&!busy)Play();};
         timer.Interval=150;
         timer.Tick+=delegate{
             Sync();
@@ -169,7 +175,7 @@ class StudioSearch : Form {
         finder=tools;wave.Visible=!tools;list.Height=tools?288:252;
         query.AccessibleName=tools?"输入功能名称":"输入文件名或目录";
         title.Text=tools?"找功能":"音效快搜";
-        help.Text=tools?"↑ ↓ 选择     Enter 打开     Esc 关闭":"↑ ↓ 选择    空格 试听    Enter 插入    Shift + Enter 插入并关闭";
+        help.Text=tools?"↑ ↓ 选择     Enter 打开     Esc 关闭":"↑ ↓ 自动试听    空格 播放/停    Enter 插入    Shift + Enter 插入并关闭";
     }
     void Open(bool tools){
         SetMode(tools);
@@ -191,19 +197,56 @@ class StudioSearch : Form {
         Stop();Hide();revision++;
         if(restore && previous!=IntPtr.Zero)SetForegroundWindow(previous);
     }
+    static void Cleanup(string file){
+        if(file!=null)try{System.IO.File.Delete(file);}catch{}
+    }
     void Stop(){
+        autoPreview.Stop();requestId++;preparing=-1;
+        if(converting!=null){
+            try{if(!converting.HasExited)converting.Kill();}catch{}
+            converting=null;
+        }
         if(playing!=-1){mciSendString("close vhpreview",null,0,IntPtr.Zero);playing=-1;list.Invalidate();}
+        Cleanup(pcm);pcm=null;
     }
     void Play(){
         Row r=list.SelectedItem as Row;
         if(r==null||busy)return;
-        bool same=playing==r.id;
+        bool same=playing==r.id||preparing==r.id;
         Stop();
         if(same){note.Text="已停止试听";return;}
         if(r.file.Contains("\""))return;
-        int rc=mciSendString("open \""+r.file+"\" alias vhpreview",null,0,IntPtr.Zero);
+        if(!System.IO.File.Exists(r.file)){note.Text="文件已移动，请重新扫描音效库";return;}
+        if(!System.IO.File.Exists(decoder)){PlayFile(r,null);return;}
+        int token=requestId;
+        string output=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"vh-preview-"+Guid.NewGuid().ToString("N")+".wav");
+        var proc=new Process();
+        proc.StartInfo=new ProcessStartInfo(decoder,"-nostdin -v error -n -i \""+r.file+"\" -map 0:a:0 -vn -t 120 -ac 2 -ar 44100 -c:a pcm_s16le -bitexact \""+output+"\"");
+        proc.StartInfo.UseShellExecute=false;proc.StartInfo.CreateNoWindow=true;
+        try{proc.Start();}catch{proc.Dispose();PlayFile(r,null);return;}
+        preparing=r.id;converting=proc;note.Text="正在准备试听…";
+        ThreadPool.QueueUserWorkItem(delegate{
+            bool ok=false;
+            try{
+                if(!proc.WaitForExit(12000)){proc.Kill();proc.WaitForExit(1000);}
+                else ok=proc.ExitCode==0&&new System.IO.FileInfo(output).Length>44;
+            }catch{}
+            proc.Dispose();
+            try{
+                BeginInvoke((Action)(()=>{
+                    if(token!=requestId||list.SelectedItem!=r){Cleanup(output);return;}
+                    preparing=-1;converting=null;
+                    if(!ok)Cleanup(output);
+                    PlayFile(r,ok?output:null);
+                }));
+            }catch(InvalidOperationException){Cleanup(output);}
+        });
+    }
+    void PlayFile(Row r,string file){
+        pcm=file;
+        int rc=mciSendString("open \""+(file??r.file)+"\" "+(file==null?"":"type waveaudio ")+"alias vhpreview",null,0,IntPtr.Zero);
         if(rc==0){playing=r.id;rc=mciSendString("play vhpreview",null,0,IntPtr.Zero);}
-        if(rc!=0){Stop();note.Text="无法试听，请检查文件和系统解码器";return;}
+        if(rc!=0){Stop();note.Text="试听失败，请检查文件或音频输出设备（"+rc+"）";return;}
         note.Text="试听中    "+r.title;list.Invalidate();
     }
     void Apply(bool keep){
@@ -216,6 +259,7 @@ class StudioSearch : Form {
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
         if(!composing){
+            if((keyData&Keys.KeyCode)==Keys.Space&&!finder&&(keyData&Keys.Shift)==0&&(msg.LParam.ToInt64()&0x40000000L)!=0)return true;
             var e=new KeyEventArgs(keyData);
             OnKeys(this,e);
             if(e.Handled)return true;
@@ -235,6 +279,7 @@ class StudioSearch : Form {
                 if(row<list.TopIndex)list.TopIndex=row;
                 if(row>=list.TopIndex+visible)list.TopIndex=row-visible+1;
                 list.Invalidate();
+                if(!finder)autoPreview.Start();
             }
             query.Focus();
         }else return;
@@ -266,6 +311,7 @@ class StudioSearch : Form {
         Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
         bool test=args.Length==2&&args[0]=="--preview";
         using(var app=new StudioSearch(test)){
+            if(!test&&args.Length==1)app.decoder=args[0];
             IntPtr handle=app.Handle;
             if(test){
                 app.Location=new Point(-12000,-12000);app.Opacity=0;app.Show();

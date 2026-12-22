@@ -63,6 +63,9 @@
         else add(group);
     });
 
+    var models=document.getElementById('atModels');
+    if(models)entries.push({name:'modelManager',title:'插件设置',label:'模型管理中心',group:find,button:models,
+        index:'模型管理中心 模型下载 本地模型 引擎 安装 cosyvoice3 whisper funasr audio.cpp'});
     // CEP 的注册会覆盖原列表。切离音效库就把它的搜索键交还给 Premiere。
     var currentTab='progress', finderKey='Alt+/';
     function readFinderKey(){
@@ -164,6 +167,7 @@
         if (!entry) return;
         closeFinder();
         entry.button.click();
+        if(entry.button===models)return;
         var anchor = entry.group.offsetWidth ? entry.group : find;
         anchor.focus({ preventScroll: true });
     }

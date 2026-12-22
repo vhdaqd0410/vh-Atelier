@@ -1,5 +1,5 @@
 // vh-Atelier 短剧扒歌 · 本地服务
-// 端口 17891（ncm 用 17890，互不干扰）
+// 主插件使用独立端口 17941，避免复用旧版播放服务。
 //
 // 架构说明：
 //   - 本目录 bgm/ 走 GitHub 更新通道（不在 version.json 的 skipDirs 里）
@@ -15,8 +15,8 @@ const path = require('path')
 const os = require('os')
 const { spawn, spawnSync } = require('child_process')
 
-const VERSION = '1.0.0'
-const PORT = Number(process.env.VH_BGM_PORT) || 17891   // VH_BGM_PORT 仅供本地调试并行起实例，正常固定 17891
+const VERSION = '1.1.0'
+const PORT = Number(process.env.VH_BGM_PORT) || 17941   // VH_BGM_PORT 供隔离测试使用
 const EXT_ROOT = path.resolve(__dirname, '..')
 const NCM_DIR = path.join(EXT_ROOT, 'ncm')
 const COOKIE_FILE = path.join(NCM_DIR, '.ncm_cookie')
@@ -374,11 +374,29 @@ async function searchDramas(keyword) {
   return out
 }
 
+// 官网只公开一部分集号。保留其顺序和字符串精度，不用总集数补造播放地址。
+function seriesIndex(html) {
+  const match = /"vid_list"\s*:\s*(\[[^\]]*\])/.exec(html)
+  const count = /"episode_cnt"\s*:\s*(\d+)/.exec(html)
+  let vids = []
+  if (match) {
+    try {
+      const values = JSON.parse(match[1])
+      if (Array.isArray(values)) {
+        for (const id of values) {
+          if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) break
+          vids.push(id)
+        }
+      }
+    } catch (e) {}
+  }
+  return { vids, total: Math.max(vids.length, Number(count && count[1]) || 0) }
+}
+
 async function getSeries(seriesId) {
   const html = await fetchText(`https://hongguoduanju.com/player/${seriesId}/`)
   const nm = /"series_name":"([^"]*)"/.exec(html)
-  const mv = /"vid_list":\[([^\]]+)\]/.exec(html)
-  const vids = mv ? (mv[1].match(/"(\d+)"/g) || []).map(x => x.replace(/"/g, '')) : []
+  const { vids, total } = seriesIndex(html)
   let cover = ''
   const cm = /"series_cover":"([^"]*)"/.exec(html)
   if (cm) cover = cm[1].replace(/\\u002F/g, '/')
@@ -388,7 +406,7 @@ async function getSeries(seriesId) {
   const tags = []
   const tm = /"tags":\[([^\]]*)\]/.exec(html)
   if (tm) (tm[1].match(/"([^"]*)"/g) || []).forEach(x => tags.push(x.replace(/"/g, '')))
-  return { series_id: seriesId, name: nm ? nm[1] : seriesId, cover, intro, tags, vid_list: vids, count: vids.length }
+  return { series_id: seriesId, name: nm ? nm[1] : seriesId, cover, intro, tags, vid_list: vids, count: vids.length, total }
 }
 
 
@@ -612,7 +630,7 @@ async function searchAllSources(seriesName) {
   const key = normTitle(seriesName)
   const c = dramaSearchCache.get(key)
   // 缓存命中：完整结果直接用；partial 的只在没有单集源时复用（避免一直用残缺结果）
-  if (c && Date.now() - c.at < 30 * 60 * 1000) {
+  if (c && c.hits && c.hits.length && Date.now() - c.at < 30 * 60 * 1000) {
     const hasSingle = (c.hits || []).some(h => h.kind === 'single')
     if (!c.partial || hasSingle) return c.hits || []
   }
@@ -667,14 +685,27 @@ const EPISODE_CACHE_MS = 10 * 60 * 1000
 // 每部剧记住上次成功的源，下次优先试它，减少探测延迟
 const preferredSource = new Map()  // normTitle -> sourceId
 
-async function resolveEpisodePlayable(seriesName, epNo) {
+async function resolveEpisodePlayable(seriesName, epNo, excluded = []) {
   if (!seriesName) return { ok: false, msg: '缺少剧名' }
   const titleKey = normTitle(seriesName)
   const ck = titleKey + '|' + epNo
   const cached = episodeCache.get(ck)
-  if (cached && Date.now() - cached.at < EPISODE_CACHE_MS) return cached.result
+  if (cached && cached.result.ok && !excluded.includes(cached.result.sourceId) &&
+      Date.now() - cached.at < EPISODE_CACHE_MS) return cached.result
 
-  const hits = await searchAllSources(seriesName)
+  let hits = await searchAllSources(seriesName)
+  // 初次搜索可能只有最快的那条线路。重试时给其余线路一次返回的机会。
+  if (excluded.length) {
+    const until = Date.now() + 2400
+    while (Date.now() < until && !hits.some(h => !excluded.includes(h.sourceId))) {
+      const more = dramaSearchCache.get(titleKey)
+      if (!more || !more.partial) { if (more) hits = more.hits; break }
+      await new Promise(resolve => setTimeout(resolve, 200))
+      hits = (dramaSearchCache.get(titleKey) || more).hits
+    }
+    hits = hits.filter(h => !excluded.includes(h.sourceId))
+    if (!hits.length) return { ok:false, msg:'当前集的可用线路已尝试完毕' }
+  }
   if (!hits.length) {
     const r = { ok: false, msg: '采集源没有这部剧（红果自制剧常不在采集站片库）', tried: [] }
     episodeCache.set(ck, { at: Date.now(), result: r })
@@ -795,7 +826,7 @@ async function probeStreamFull(url, timeoutMs) {
     const first = await httpGetHead(target, timeoutMs || 5000)
     if (!first.ok) return { ok: false, msg: '主清单 ' + first.msg }
     let body = first.text
-    let base = target
+    let base = first.url || target
     if (!body.trimStart().startsWith('#EXTM3U')) return { ok: false, msg: '非 m3u8' }
     // master → 取子清单
     if (body.indexOf('#EXT-X-STREAM-INF') >= 0) {
@@ -806,7 +837,7 @@ async function probeStreamFull(url, timeoutMs) {
       if (!r2.ok) return { ok: false, msg: '子清单 ' + r2.msg }
       if (!r2.text.trimStart().startsWith('#EXTM3U')) return { ok: false, msg: '子清单非 m3u8' }
       body = r2.text
-      base = sub
+      base = r2.url || sub
     }
     // AES key
     const km = /#EXT-X-KEY:[^\n]*URI="([^"]+)"/.exec(body)
@@ -830,7 +861,8 @@ async function probeStreamFull(url, timeoutMs) {
 }
 
 // 轻量 HTTP GET（取前 2~4KB 即可判断），返回 {ok, status, text, buf, msg}
-function httpGetHead(url, timeoutMs, range) {
+function httpGetHead(url, timeoutMs, range, depth = 0) {
+  if (depth > 5) return Promise.resolve({ ok: false, msg: '重定向次数过多' })
   return new Promise((resolve) => {
     let u
     try { u = new URL(url) } catch (e) { return resolve({ ok: false, msg: '地址非法' }) }
@@ -851,7 +883,7 @@ function httpGetHead(url, timeoutMs, range) {
         res.resume()
         let loc = res.headers.location
         try { if (!/^https?:/i.test(loc)) loc = new URL(loc, url).toString() } catch (e) {}
-        return httpGetHead(loc, timeoutMs, range).then(finish, () => finish({ ok: false, msg: '重定向失败' }))
+        return httpGetHead(loc, timeoutMs, range, depth + 1).then(finish, () => finish({ ok: false, msg: '重定向失败' }))
       }
       if (res.statusCode !== 200 && res.statusCode !== 206) {
         res.resume()
@@ -869,7 +901,7 @@ function httpGetHead(url, timeoutMs, range) {
         if (text.indexOf('\ufffd') >= 0) {
           try { text = buf.toString('latin1') } catch (e) {}
         }
-        finish({ ok: true, status: res.statusCode, buf, text })
+        finish({ ok: true, status: res.statusCode, url, buf, text })
       }
       res.on('end', doneRead)
       res.on('close', doneRead)
@@ -1315,7 +1347,8 @@ function rewriteM3u8(text, baseUrl) {
 }
 
 // 抓远程资源并跟随重定向（返回 {status, headers, stream}）
-function fetchRemote(url, req, res, timeoutMs) {
+function fetchRemote(url, req, res, timeoutMs, depth = 0) {
+  if (depth > 5) return Promise.reject(new Error('重定向次数过多'))
   return new Promise((resolve, reject) => {
     let u
     try { u = new URL(url) } catch (e) { return reject(new Error('bad url')) }
@@ -1336,9 +1369,9 @@ function fetchRemote(url, req, res, timeoutMs) {
         up.resume()
         let loc = up.headers.location
         if (!/^https?:\/\//i.test(loc)) { try { loc = new URL(loc, url).toString() } catch (e) {} }
-        return fetchRemote(loc, req, res, timeoutMs).then(resolve, reject)
+        return fetchRemote(loc, req, res, timeoutMs, depth + 1).then(resolve, reject)
       }
-      resolve({ status: up.statusCode, headers: up.headers, stream: up })
+      resolve({ status: up.statusCode, headers: up.headers, stream: up, url })
     })
     r.on('error', reject)
     r.on('timeout', () => { try { r.destroy() } catch (e) {} reject(new Error('timeout')) })
@@ -1393,7 +1426,7 @@ async function handleStream(req, res, url) {
       if (txt.indexOf('\ufffd') >= 0) {
         try { txt = Buffer.concat(chunks).toString('latin1') } catch (e) {}
       }
-      const rewritten = rewriteM3u8(txt, target)
+      const rewritten = rewriteM3u8(txt, up.url || target)
       streamCachePrune()
       streamCache.set(target, { at: Date.now(), body: rewritten })
       res.writeHead(200, {
@@ -1477,9 +1510,12 @@ async function fetchRank(kind) {
   // 统一解析：按 /detail?series_id=ID 出现的位置切块（榜单与分类页 class 不同，
   // 但都以 detail 链接 + 相邻封面/剧名/标签 呈现）
   const marks = []
-  const re = /\/detail\?series_id=(\d+)/g
+  // 只切分真实卡片链接，避免把页面头部结构化数据里的剧号与网站标志错配。
+  const re = /\bhref=["'](?:https?:\/\/hongguoduanju\.com)?\/detail\?series_id=(\d+)/gi
   let m
-  while ((m = re.exec(html))) marks.push({ id: m[1], at: m.index })
+  while ((m = re.exec(html))) {
+    if (!marks.length || marks[marks.length - 1].id !== m[1]) marks.push({ id: m[1], at: m.index })
+  }
   for (let mi = 0; mi < marks.length; mi++) {
     if (out.length >= 40) break
     const { id, at } = marks[mi]
@@ -1487,7 +1523,7 @@ async function fetchRank(kind) {
     // 取本块：从当前链接到下一个链接（截断防止跨卡片误匹配）
     // 注意：热度/评分在剧名之后、下一个 detail 链接之前，所以区块要向后多取一段
     const nextAt = (mi + 1 < marks.length) ? marks[mi + 1].at : Math.min(html.length, at + 6000)
-    const seg = html.slice(Math.max(0, at - 1200), Math.min(html.length, nextAt + 1200))
+    const seg = html.slice(at, nextAt)
 
     // 剧名：alt 最稳（去“封面”后缀）；其次 title 属性
     let name = ''
@@ -2296,7 +2332,8 @@ const server = http.createServer(async (req, res) => {
       // 逐集探活：按源优先级依次试，命中即用。某集在某源失效会自动换下一个源。
       let r = null
       try {
-        r = await resolveEpisodePlayable(seriesName, epNo || 1)
+        const excluded = (u.searchParams.get('exclude') || '').split(',').filter(Boolean).slice(0, 3)
+        r = await resolveEpisodePlayable(seriesName, epNo || 1, excluded)
       } catch (e) {
         return send(res, 200, { code: -1, msg: '采集源查询失败：' + String(e.message || e).slice(0, 60) })
       }
@@ -2313,6 +2350,7 @@ const server = http.createServer(async (req, res) => {
         data: {
           url: '/stream?url=' + encodeURIComponent(r.url),
           rawUrl: r.url,
+          sourceId: r.sourceId,
           source: r.source,
           title: r.title,
           episode: r.ep,
@@ -2364,6 +2402,7 @@ const server = http.createServer(async (req, res) => {
       if (epNo) episodeCache.delete(key + '|' + epNo)
       // 偏好源也清掉，否则会一直优先试那个已经挂掉的源
       preferredSource.delete(key)
+      dramaSearchCache.delete(key)
       return send(res, 200, { code: 0, msg: '已清除该集缓存' })
     }
 

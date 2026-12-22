@@ -67,7 +67,7 @@
                 total++;
                 if(rows.length<150) rows.push({id:rows.length,file:item.file,title:(item.favorite?'★  ':'')+item.title,detail:item.detail});
             });
-            if(cache.length) text=total ? (total>150?'前 150 / ':'')+total+' 项    拖动到时间线    Shift + 空格 分词    波形最多显示前 120 秒' : '没有匹配的音效，可用文件名或目录名搜索';
+            if(cache.length) text=total ? (total>150?'前 150 / ':'')+total+' 项    ↑ ↓ 自动试听    Shift + 空格 分词    预览前 120 秒' : '没有匹配的音效，可用文件名或目录名搜索';
         } catch(e) { if(e.code!=='ENOENT')text='音效索引暂不可读，请稍后重试或重新扫描'; }
         revision=msg.rev; current=rows;
         send({op:'rows',rev:msg.rev,rows:rows,text:text});
@@ -107,6 +107,7 @@
             if(msg.finder&&!toolList.length){
                 toolList=Object.keys(hot.actions).filter(function(k){return k!=='quick'&&k!=='finder'&&k!=='settings';})
                     .map(function(k){return {name:k,title:hot.actions[k],text:hot.actions[k].toLowerCase(),detail:'常用'};});
+                toolList.unshift({name:'modelManager',title:'模型管理中心',text:'模型管理中心 模型下载 引擎',detail:'插件设置'});
                 hot.notify('needTools',{});
             }
             current=[]; clearTimeout(queryTimer);
@@ -122,7 +123,7 @@
     }
     function start(){
         if(closed)return;
-        child=cp.spawn(exe,[],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+        child=cp.spawn(exe,[path.join(root,'bin','ffmpeg-win32-x64.exe')],{windowsHide:true,stdio:['pipe','pipe','ignore']});
         child.stdin.on('error',function(){});
         child.on('error',function(){report('无法启动快捷键服务');});
         child.stdout.setEncoding('utf8');
