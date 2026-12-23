@@ -29,6 +29,9 @@ class StudioSearch : Form {
     readonly HashSet<int> registered=new HashSet<int>();
     bool active, busy, stay, test, finder, dragging, composing;
     readonly Label title=new Label(), help=new Label();
+    readonly Label opacityText=new Label(), closeQuick=new Label();
+    readonly TrackBar opacitySlider=new TrackBar();
+    string opacityFile;
     readonly Panel wave=new Panel();
     readonly ContextMenuStrip menu=new ContextMenuStrip();
     class QuickMenuStyle : ToolStripProfessionalRenderer {
@@ -136,7 +139,7 @@ class StudioSearch : Form {
     }
     void Sync(){
         if(test)return;
-        bool pr=!Visible&&keys.Length>0 && DateTime.UtcNow>=recordUntil && Premiere();
+        bool pr=(!Visible||(!finder&&!dragging))&&keys.Length>0 && DateTime.UtcNow>=recordUntil && Premiere();
         if(pr==active)return;
         if(!pr){ Release();return; }
         active=true;focusedWindow=GetForegroundWindow();
@@ -178,7 +181,21 @@ class StudioSearch : Form {
         help.TextAlign=ContentAlignment.MiddleRight;help.ForeColor=Hex("A3B6D0");
         help.SetBounds(114,9,422,24);help.Font=new Font(Font.FontFamily,9f);
         query.Composition=v=>composing=v;
-        SetMode(false);
+        closeQuick.Text="×";closeQuick.AccessibleName="关闭音效快搜";closeQuick.Cursor=Cursors.Hand;
+        closeQuick.SetBounds(511,5,29,29);closeQuick.TextAlign=ContentAlignment.MiddleCenter;
+        closeQuick.Font=new Font(Font.FontFamily,14f);closeQuick.ForeColor=Hex("BBCCDF");
+        closeQuick.MouseEnter+=delegate{closeQuick.BackColor=Hex("394656");};
+        closeQuick.MouseLeave+=delegate{closeQuick.BackColor=BackColor;};
+        closeQuick.Click+=delegate{Dismiss(true);};
+        opacityText.ForeColor=Hex("A9BAD0");opacityText.Font=help.Font;
+        opacityText.TextAlign=ContentAlignment.MiddleRight;
+        opacitySlider.AccessibleName="快搜不透明度";opacitySlider.TabStop=false;
+        opacitySlider.AutoSize=false;opacitySlider.TickStyle=TickStyle.None;
+        opacitySlider.Minimum=8;opacitySlider.Maximum=20;opacitySlider.Value=20;
+        opacitySlider.LargeChange=1;opacitySlider.BackColor=BackColor;
+        opacitySlider.ValueChanged+=delegate{UpdateOpacity();};
+        opacitySlider.MouseUp+=delegate{SaveOpacity();query.Focus();};
+        opacitySlider.MouseWheel+=delegate{BeginInvoke((Action)SaveOpacity);};
         query.SetBounds(16,39,520,30);query.BackColor=Hex("303D50");query.ForeColor=Color.White;
         query.BorderStyle=BorderStyle.FixedSingle; query.Font=new Font(Font.FontFamily,12f);
         query.AccessibleName="输入文件名或目录";query.MaxLength=120;
@@ -208,7 +225,8 @@ class StudioSearch : Form {
             TextRenderer.DrawText(e.Graphics,row.detail,Font,new Rectangle(w*2/3,e.Bounds.Y,w/3-9,e.Bounds.Height),Hex("A6BDD6"),flags|TextFormatFlags.Right);
         };
         note.SetBounds(16,374,520,26);note.ForeColor=Hex("A9BAD0");note.AutoEllipsis=true;note.Font=help.Font;
-        Controls.AddRange(new Control[]{title,help,query,list,note,wave});
+        Controls.AddRange(new Control[]{title,help,query,list,note,wave,opacityText,opacitySlider,closeQuick});
+        SetMode(false);
         list.SelectedIndexChanged+=delegate{
             Stop();list.Invalidate();peaks=null;wave.Invalidate();
             var row=list.SelectedItem as Row;
@@ -230,11 +248,11 @@ class StudioSearch : Form {
             if(Math.Abs(e.X-down.X)+Math.Abs(e.Y-down.Y)<7)return;
             var r=list.SelectedItem as Row;
             if(r==null||!System.IO.File.Exists(r.file))return;
-            pressed=-1;Stop();dragging=true;
+            pressed=-1;Stop();SetDragging(true);
             try {
                 var data=new DataObject(DataFormats.FileDrop,new string[]{r.file});
                 if(list.DoDragDrop(data,DragDropEffects.Copy|DragDropEffects.Link)!=DragDropEffects.None)Dismiss(false);
-            } finally {dragging=false;if(Visible)query.Focus();}
+            } finally {SetDragging(false);if(Visible)query.Focus();}
         };
         list.MouseUp+=delegate(object o,MouseEventArgs e){
             if(e.Button==MouseButtons.Right&&!finder&&Visible){
@@ -251,7 +269,7 @@ class StudioSearch : Form {
             if(e.Button==MouseButtons.Left&&list.IndexFromPoint(e.Location)>=0){pressed=-1;Apply(false);}
         };
         KeyDown+=OnKeys;
-        Deactivate+=delegate{if(Visible&&!test&&!dragging&&!menu.Visible)Dismiss(false);};
+        Deactivate+=delegate{if(Visible&&finder&&!test&&!dragging&&!menu.Visible)Dismiss(false);};
         autoPreview.Interval=130;
         autoPreview.Tick+=delegate{autoPreview.Stop();if(Visible&&!finder&&!busy)Play();};
         tapClock.Interval=15;tapClock.Tick+=delegate{CheckTaps();};
@@ -280,23 +298,85 @@ class StudioSearch : Form {
         });
         foreach(ToolStripItem item in menu.Items){item.ForeColor=Hex("E3EEFF");item.Padding=new Padding(8,6,8,6);}
     }
+    void ReadOpacity(string file){
+        opacityFile=file;
+        try {
+            int value;
+            if(System.IO.File.Exists(file)&&int.TryParse(System.IO.File.ReadAllText(file),out value)&&value>=40&&value<=100)
+                opacitySlider.Value=(value+2)/5;
+        }catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
+    }
+    void SaveOpacity(){
+        if(opacityFile==null)return;
+        try {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(opacityFile));
+            System.IO.File.WriteAllText(opacityFile,(opacitySlider.Value*5).ToString());
+        }catch(System.IO.IOException){note.Text="本次调整有效，未能保存不透明度";}
+        catch(UnauthorizedAccessException){note.Text="本次调整有效，设置目录不可写";}
+    }
+    void UpdateOpacity(){
+        opacityText.Text="不透明度 "+(opacitySlider.Value*5)+"%";
+        Opacity=dragging?0:finder?1:opacitySlider.Value/20.0;
+    }
+    void SetDragging(bool value){
+        // Keep the OLE source alive. A fully transparent layered window passes hit tests to the timeline.
+        dragging=value;UpdateOpacity();
+    }
+    static Rectangle PlaceQuick(Point p,Rectangle area){
+        const int width=552,height=410,margin=8,gap=32;
+        int left=area.Left+margin,right=area.Right-margin,top=area.Top+margin,bottom=area.Bottom-margin;
+        int x=Math.Max(left,Math.Min(p.X-width/2,right-width));
+        int above=p.Y-gap-top,below=bottom-p.Y-gap;
+        if(above>=height)return new Rectangle(x,p.Y-gap-height,width,height);
+        if(below>=height)return new Rectangle(x,p.Y+gap,width,height);
+        int sideY=Math.Max(top,Math.Min(p.Y-height/2,bottom-height));
+        if(bottom-top>=height){
+            if(right-p.X>=width+gap)return new Rectangle(p.X+gap,sideY,width,height);
+            if(p.X-left>=width+gap)return new Rectangle(p.X-gap-width,sideY,width,height);
+        }
+        // Keep complete list rows on smaller screens with the cursor near the centre.
+        int compact=Math.Max(194,158+36*((Math.Max(above,below)-158)/36));
+        int y=above>=below?p.Y-gap-compact:p.Y+gap;
+        return new Rectangle(x,Math.Max(top,Math.Min(y,bottom-compact)),width,compact);
+    }
+    void LayoutRows(int height){
+        ClientSize=new Size(552,height);
+        list.Height=height-(finder?122:158);
+        wave.Top=height-73;
+        note.SetBounds(16,height-36,finder?520:312,26);
+        opacityText.SetBounds(330,height-36,98,26);
+        opacitySlider.SetBounds(432,height-33,108,24);
+    }
     void SetMode(bool tools){
-        finder=tools;wave.Visible=!tools;list.Height=tools?288:252;
+        finder=tools;wave.Visible=!tools;
+        opacityText.Visible=opacitySlider.Visible=closeQuick.Visible=!tools;
+        help.Width=tools?422:392;TopMost=!tools;
+        UpdateOpacity();
+        LayoutRows(410);
         query.AccessibleName=tools?"输入功能名称":"输入文件名或目录";
         title.Text=tools?"找功能":"音效快搜";
-        help.Text=tools?"↑ ↓ 选择     Enter 打开     Esc 关闭":"↑ ↓ 自动试听    空格 播放/停    Enter 插入    Shift + Enter 插入并关闭";
+        help.Text=tools?"↑ ↓ 选择     Enter 打开     Esc 关闭":"↑ ↓ 试听    空格 播放/停    Enter 插入    Shift + Enter 插入并关闭";
     }
     void Open(bool tools){
-        SetMode(tools);
-        if(Visible){query.Focus();query.SelectAll();Search();return;}
-        previous=GetForegroundWindow();
+        if(dragging)return;
+        bool reopen=Visible;
+        if(!reopen)previous=GetForegroundWindow();
         Release();
         Point mouse=Cursor.Position;
         var area=Screen.FromPoint(mouse).WorkingArea;
-        Location=new Point(Math.Max(area.Left,Math.Min(mouse.X-Width/2,area.Right-Width)),
-                           Math.Max(area.Top,Math.Min(mouse.Y-52,area.Bottom-Height)));
-        composing=false;query.Clear();list.Items.Clear();Show();Activate();SetForegroundWindow(Handle);query.Focus();Search();
-        BeginInvoke((Action)(()=>{if(Visible){Activate();query.Focus();}}));
+        SetMode(tools);
+        if(tools){
+            Location=new Point(Math.Max(area.Left,Math.Min(mouse.X-Width/2,area.Right-Width)),
+                               Math.Max(area.Top,Math.Min(mouse.Y-52,area.Bottom-Height)));
+        }else{
+            Rectangle target=PlaceQuick(mouse,area);
+            LayoutRows(target.Height);Location=target.Location;
+        }
+        if(!reopen){composing=false;query.Clear();list.Items.Clear();Show();}
+        BringToFront();Activate();SetForegroundWindow(Handle);query.Focus();
+        if(reopen)query.SelectAll();
+        Search();
+        BeginInvoke((Action)(()=>{if(Visible&&!dragging){BringToFront();Activate();query.Focus();}}));
     }
     void Search(){
         Stop();list.Items.Clear();peaks=null;wave.Invalidate();note.Text=finder?"正在查找功能…":"正在读取音效索引…";
@@ -424,7 +504,12 @@ class StudioSearch : Form {
         Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
         bool test=args.Length==2&&args[0]=="--preview";
         using(var app=new StudioSearch(test)){
-            if(!test&&args.Length==1)app.decoder=args[0];
+            if(!test&&args.Length==1){
+                app.decoder=args[0];
+                var bin=System.IO.Path.GetDirectoryName(args[0]);
+                if(!String.IsNullOrEmpty(bin)&&System.IO.Path.IsPathRooted(bin))
+                    app.ReadOpacity(System.IO.Path.Combine(bin,"..","collect","quick-opacity.txt"));
+            }
             IntPtr handle=app.Handle;
             if(test){
                 app.Location=new Point(-12000,-12000);app.Opacity=0;app.Show();

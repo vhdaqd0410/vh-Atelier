@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.106.1",
-  "buildTime": "2026-12-23 10:46:30",
+  "version": "1.107.0",
+  "buildTime": "2026-12-23 11:46:48",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "音效库整条拖放与源文件选段"
+  "notes": "音效快搜置顶并避开时间线落点，支持调节不透明度和拖动时自动隐去"
 }

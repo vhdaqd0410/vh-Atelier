@@ -33,6 +33,7 @@ JOBS = [
     # (脚本名, 运行器, gate, 说明, 需要的额外参数)
     ("test-regression.js", "node", True,  "回归测试：锁历史坑（changelog/版本号/共享模块/落盘）", None),
     ("test-quick-gestures.py", "python", True, "快搜原生菜单、双击、三击和取消", None),
+    ("test-quick-window.py", "python", True, "快搜置顶、落点避让、不透明度和拖放穿透", None),
     ("test-quick-actions.js", "node", True, "收藏验证、文件定位和快捷键配置", None),
     ("test-listen-core.js", "node", True, "识曲分段、声道处理与下载文件保护", None),
     ("test-listen.py", "python", True, "听歌识曲、停止、去重、试听与入库", None),
