@@ -573,25 +573,60 @@
   }
 
   var TPL_KEY = 'pr_me_templates_v1';
-  function loadTemplates() {
-    try {
-      var raw = localStorage.getItem(TPL_KEY);
-      if (raw) {
-        var d = JSON.parse(raw);
-        if (d && Array.isArray(d.list)) {
-          templates = d.list;
-          activeTplId = d.activeId || '';
-          return;
-        }
-      }
-    } catch (_) {}
-    templates = [];
-    activeTplId = '';
+  // CEP 可能只提供临时存储。将模板另存到更新器保留的本机用户目录。
+  function templateFile() {
+    var root = csInterface.getSystemPath('extension');
+    if (!root) throw new Error('未找到插件目录');
+    return path.join(root, 'collect', 'delivery-templates.v1.json');
   }
-  function saveTemplates() {
+  function parseTemplateStore(raw) {
+    if (!raw) return null;
+    var data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.list) || !data.list.every(function (item) {
+      return item && typeof item.id === 'string' && typeof item.name === 'string' &&
+        item.snapshot && Array.isArray(item.snapshot.versions);
+    })) throw new Error('模板格式异常');
+    return data;
+  }
+  function loadTemplates() {
+    var cache = null, disk = null;
+    try { cache = parseTemplateStore(localStorage.getItem(TPL_KEY)); }
+    catch (_) { setLog('交付模板缓存读取失败，尝试读取本机备份', 'warn'); }
     try {
-      localStorage.setItem(TPL_KEY, JSON.stringify({ list: templates, activeId: activeTplId }));
-    } catch (_) {}
+      var file = templateFile();
+      if (fs.existsSync(file)) disk = parseTemplateStore(fs.readFileSync(file, 'utf8'));
+    } catch (_) { setLog('本机交付模板备份读取失败，尝试使用面板缓存', 'warn'); }
+
+    // 只有明确标记的一次性恢复才补齐缺项。正常的删除（包括清空）以最新记录为准。
+    var recovering = disk && disk.recoverMissing === true;
+    var data = cache;
+    if (!cache || (!recovering && disk && (disk.savedAt || 0) > (cache.savedAt || 0))) data = disk;
+    if (!data) return;
+    templates = data.list;
+    activeTplId = data.activeId || '';
+    if (recovering && cache) {
+      disk.list.forEach(function (item) {
+        if (!findTemplate(item.id)) templates.push(item);
+      });
+    }
+    if (recovering || !disk || !cache || disk.savedAt !== cache.savedAt) {
+      saveTemplates(data.savedAt || 0);
+      if (recovering || data === disk) setLog('已从本机恢复交付模板，共 ' + templates.length + ' 套', 'success');
+    }
+  }
+  function saveTemplates(savedAt) {
+    var raw = JSON.stringify({ list: templates, activeId: activeTplId, savedAt: savedAt || Date.now() });
+    var cached = false;
+    try { localStorage.setItem(TPL_KEY, raw); cached = true; } catch (_) {}
+    try {
+      var file = templateFile();
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      var temp = file + '.' + Date.now() + '.tmp';
+      fs.writeFileSync(temp, raw, 'utf8');
+      fs.renameSync(temp, file);
+    } catch (_) {
+      setLog(cached ? '交付模板仅写入面板缓存，本机备份失败' : '交付模板未能保存，请检查磁盘和目录权限', cached ? 'warn' : 'error');
+    }
   }
   function findTemplate(id) {
     for (var i = 0; i < templates.length; i++) if (templates[i].id === id) return templates[i];

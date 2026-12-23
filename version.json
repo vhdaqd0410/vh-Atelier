@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.108.0",
-  "buildTime": "2026-12-23 15:21:28",
+  "version": "1.108.1",
+  "buildTime": "2026-12-23 17:34:37",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "客户管理显示备注，新增客户公告和本机离线翻译"
+  "notes": "交付模板独立备份，面板缓存异常时自动恢复"
 }

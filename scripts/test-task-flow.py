@@ -21,12 +21,15 @@ const mock = window.mock = {
 window.addEventListener('error', e=>mock.errors.push(e.message));
 window.addEventListener('unhandledrejection', e=>mock.errors.push(String(e.reason)));
 const mem = new Map([
+  ['suite/collect/delivery-templates.v1.json',JSON.stringify({activeId:'',list:[
+    {id:'sample',name:'本地模板',snapshot:{versions:[]}}
+  ]})],
   ['suite/collect/replace_dict.json',JSON.stringify([{from:'word',to:'TERM'}])],
   ['03.srt','1\n00:00:00,000 --> 00:00:01,000\nword 本地\n']
 ]);
 window.require = mod=>({
   fs:{existsSync:name=>mem.has(name)||name.endsWith('subtitle_check.py'), readdirSync:()=>[],
-      readFileSync:name=>mem.get(name), writeFileSync:(k,v)=>mem.set(k,v), mkdirSync:()=>{}},
+      readFileSync:name=>mem.get(name), renameSync:(a,b)=>{mem.set(b,mem.get(a));mem.delete(a);}, writeFileSync:(k,v)=>mem.set(k,v), mkdirSync:()=>{}},
   os:{tmpdir:()=>'fake',homedir:()=>'fake'},
   path:{join:(...parts)=>parts.join('/'), basename:f=>f.split('/').pop(), dirname:()=>'', extname:()=>'.srt'},
   child_process:{spawnSync:()=>({status:0}),execFile:(_py,args,opts,done)=>{
@@ -90,6 +93,8 @@ stage.onload=async()=>{
         await flush();
         for(const width of [320,400,720]) for(const tab of ['export','check','upscale']) show(tab,width);
         show('export',320);
+        check($('#tpl-select').options.length===2 && $('#tpl-select').options[1].textContent==='本地模板','缓存缺失时从独立文件加载模板');
+        check(JSON.parse(w.localStorage.getItem('pr_me_templates_v1')||'{}').list?.length===1,'恢复后回填面板缓存');
         const chosen=()=>all('#seq-list input:checked').map(x=>x.value).join(',');
         check(chosen()==='01,02,03','首次保留数字序列默认勾选');
         $('#expSeqSearch').value='02';change('#expSeqSearch','input');
