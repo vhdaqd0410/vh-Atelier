@@ -360,7 +360,7 @@
     var groupBar = document.querySelector('.ws-groups');
     function syncPanelArea() {
         var panel = panels[activeName];
-        if (!panel || !/^(sfx|music|musiclib|soundtrack|script|media)$/.test(activeName)) return;
+        if (!panel || !/^(sfx|music|musiclib|soundtrack|script|media|admin)$/.test(activeName)) return;
         var top = Math.ceil(panel.getBoundingClientRect().top + window.pageYOffset);
         panel.style.setProperty('--at-panel-area', 'max(330px, calc(100vh - ' + (top + 10) + 'px))');
     }

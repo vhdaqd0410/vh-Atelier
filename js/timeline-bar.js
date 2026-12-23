@@ -153,35 +153,27 @@
         });
     }
 
-    // ===== 多语言翻译弹窗（AI 优先，MyMemory 保底）=====
-    var LANG_CODE = {
-        '简体中文': 'zh-CN', '繁体中文': 'zh-TW', '英文': 'en', '日文': 'ja', '韩文': 'ko',
-        '西班牙语': 'es', '法语': 'fr', '德语': 'de', '俄语': 'ru', '阿拉伯语': 'ar',
-        '葡萄牙语': 'pt', '意大利语': 'it', '泰语': 'th', '越南语': 'vi'
-    };
 
-    function mmTranslate(text, targetName, cb) {
-        var tgt = LANG_CODE[targetName] || 'zh-CN';
-        var src = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en';
-        if (src === tgt) src = (tgt === 'en' ? 'zh-CN' : 'en');
-        var url = 'https://api.mymemory.translated.net/get?q=' +
-            encodeURIComponent(String(text).slice(0, 480)) + '&langpair=' + src + '|' + tgt;
-        var xhr = new XMLHttpRequest();
-        xhr.open('GET', url, true);
-        xhr.timeout = 15000;
-        xhr.onload = function () {
-            try {
-                var j = JSON.parse(xhr.responseText);
-                var out = j && j.responseData && j.responseData.translatedText;
-                if (out) cb(null, out); else cb(new Error('免费接口无译文'));
-            } catch (e) { cb(e); }
-        };
-        xhr.onerror = function () { cb(new Error('免费接口网络错误')); };
-        xhr.ontimeout = function () { cb(new Error('免费接口超时')); };
-        xhr.send();
+
+    function deskTranslate(payload) {
+        var pathMod = require('path'), fileSystem = require('fs');
+        var baseDir = new CSInterface().getSystemPath(SystemPath.EXTENSION);
+        var pyCandidates = [pathMod.join(baseDir,'runtime','python','python.exe'),
+            pathMod.join(baseDir,'runtime','python.exe'),
+            pathMod.join(require('os').homedir(),'AppData','Local','Programs','Python','Python310','python.exe')];
+        var interpreter = pyCandidates.find(function (p) { return fileSystem.existsSync(p); }) || 'python';
+        return new Promise(function (resolve,reject) {
+            var child = require('child_process').execFile(interpreter,['-B','-I','-X','utf8',pathMod.join(baseDir,'py','desk_translate.py')],
+                {encoding:'utf8',windowsHide:true,timeout:payload.install?1200000:180000,maxBuffer:2097152},function (err,stdout) {
+                    if (err) return reject(Error('本地翻译未启动，请确认 Python 运行环境已安装，或缩短文本后重试。'));
+                    try { resolve(JSON.parse(stdout)); } catch (e) { reject(Error('翻译组件未返回有效结果')); }
+                });
+            child.stdin.on('error',function(){reject(Error('无法连接本地翻译组件'));});
+            child.stdin.end(JSON.stringify(payload),'utf8');
+        });
     }
-
     function openTranslator() {
+        var languages = {zh:'简体中文',en:'英文',zt:'繁体中文',ja:'日文',ko:'韩文',es:'西班牙语',fr:'法语',de:'德语',ru:'俄语',ar:'阿拉伯语',pt:'葡萄牙语',it:'意大利语',th:'泰语',vi:'越南语'};
         var ov = document.createElement('div');
         ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:12050;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh;';
 
@@ -191,30 +183,27 @@
         var hd = document.createElement('div');
         hd.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:10px;';
         var ti = document.createElement('div');
-        ti.textContent = '🌐 多语言翻译';
+        ti.textContent = '离线翻译';
+        hd.style.flexWrap = 'wrap';
         ti.style.cssText = 'font-size:13px;color:#fff;flex:1;';
         hd.appendChild(ti);
 
         var sel = document.createElement('select');
         sel.style.cssText = 'width:120px;';
-        Object.keys(LANG_CODE).forEach(function (n) {
+        Object.keys(languages).forEach(function (n) {
             var o = document.createElement('option');
             o.value = n;
-            o.textContent = n;
+            o.textContent = languages[n];
             sel.appendChild(o);
         });
-        sel.value = '简体中文';
+        var source = sel.cloneNode(true);
+        source.insertBefore(new Option('自动识别','auto'),source.firstChild);
+        source.value='auto';source.title='原文语言';sel.title='目标语言';
+        sel.insertBefore(new Option('中英互译','auto'),sel.firstChild);
+        sel.value='auto';source.style.width=sel.style.width='94px';
+        hd.appendChild(source);hd.appendChild(document.createTextNode('→'));
         hd.appendChild(sel);
 
-        var engSel = document.createElement('select');
-        engSel.style.cssText = 'width:104px;';
-        ['本地快速', 'AI 精细'].forEach(function (n) {
-            var o = document.createElement('option');
-            o.value = n;
-            o.textContent = n;
-            engSel.appendChild(o);
-        });
-        hd.appendChild(engSel);
         box.appendChild(hd);
 
         var ta = document.createElement('textarea');
@@ -247,7 +236,11 @@
 
         var tip = document.createElement('div');
         tip.style.cssText = 'margin-top:6px;color:#7a7a7a;font-size:11px;';
-        tip.textContent = 'AI 不可用时自动改用 MyMemory 免费接口（单次限 480 字符，质量较弱）';
+        tip.textContent = '原文仅在本机处理。首次使用其他语种需下载语言包，非中英互译经英文中转。';
+        tip.style.color='#afbdce';ta.maxLength=6000;
+        var installBtn=document.createElement('button');
+        installBtn.textContent='下载所需语言包'; installBtn.hidden=true;
+        box.appendChild(installBtn);
         box.appendChild(tip);
 
         function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
@@ -257,45 +250,31 @@
             try { window.__copyText && window.__copyText(out.textContent || ''); } catch (e) {}
         });
 
-        go.addEventListener('click', function () {
+        var needed=null;
+        function resetPackage(){needed=null;installBtn.hidden=true;}
+        ta.oninput=sel.onchange=source.onchange=resetPackage;
+        async function runLocal(installing){
             var text = String(ta.value || '').trim();
             if (!text) { out.textContent = '先输入或选中要翻译的内容'; return; }
-            var target = sel.value;
-            out.textContent = '翻译中…';
-            go.disabled = true;
-            var ai = window.__vhAiName;
-            var t0 = Date.now();
-            function tick() {
-                if (go.disabled) {
-                    out.textContent = '翻译中…（' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
-                    setTimeout(tick, 500);
-                }
-            }
-            function fallback(note) {
-                out.textContent = 'AI 不通（' + note + '），改用免费接口…';
-                mmTranslate(text, target, function (err2, out2) {
-                    go.disabled = false;
-                    if (err2) { out.textContent = '翻译失败：AI 不可用（' + note + '），免费接口也失败（' + err2.message + '）'; return; }
-                    out.textContent = out2 + '\n\n［保底：MyMemory 免费接口］';
-                });
-            }
-            tick();
-            var forceAI = (engSel.value === 'AI 精细');
-            if (forceAI && !(ai && ai.configured && ai.configured())) {
-                out.textContent = 'AI 未配置，只能用本地快速翻译';
-                forceAI = false;
-            }
-            if (ai && typeof ai.freeTranslateFast === 'function' && ai.configured && ai.configured()) {
-                ai.freeTranslateFast(text, target, function (partial) {
-                    out.textContent = partial;   // 边出边显示
-                }, forceAI).then(function (r) {
-                    go.disabled = false;
-                    out.textContent = r;
-                }).catch(function (e) { fallback((e && e.message) || '未知错误'); });
-            } else {
-                fallback('AI 未配置');
-            }
-        });
+            var payload=installing?needed:{text:text,from:source.value,to:sel.value};
+            if(!payload)return;
+            resetPackage();
+            ta.disabled=source.disabled=sel.disabled=go.disabled=cp.disabled=true;
+            out.textContent=installing?'正在下载语言包，请稍候…':'正在本机翻译…';
+            try {
+                var result=await deskTranslate(payload);
+                if(result.error) throw Error(result.error);
+                if(result.missing){
+                    var pairs=result.missing.map(function(p){return p.split('-').map(function(k){return languages[k];}).join(' → ');});
+                    needed={install:true,from:result.missing[0].split('-')[0],to:result.missing[result.missing.length-1].split('-')[1]};
+                    out.textContent='需下载 '+pairs.join('、')+' 语言包。来源 Argos Translate，下载后可以离线使用。';
+                    installBtn.hidden=false;
+                }else out.textContent=result.installed?'语言包已安装，点击翻译即可使用。':result.out;
+            }catch(e){out.textContent=e.message||'本地翻译失败，请重试';}
+            finally{ta.disabled=source.disabled=sel.disabled=go.disabled=cp.disabled=false;}
+        }
+        go.onclick=function(){runLocal(false);};
+        installBtn.onclick=function(){runLocal(true);};
 
         ov.appendChild(box);
         document.body.appendChild(ov);
@@ -549,7 +528,7 @@
             function () { run('tlInOutFromSelection()', '已按片段设 I/O'); });
 
         // 诊断：只读探测，排查用
-        btn('tlTranslate', '翻译', '多语言互译：调用 AI，AI 不通时用免费接口保底', openTranslator);
+        btn('tlTranslate', '翻译', '本机离线翻译，按需安装语言包，不上传文本', openTranslator);
 
         btn('tlDiag', '诊断', '只读探测：打印序列/QE/组件/关键帧的真实结构，用于排查',
             function () {

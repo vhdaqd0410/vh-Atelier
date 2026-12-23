@@ -1,6 +1,7 @@
 #adLegacy[hidden],#cmRoot[hidden]{display:none!important}
 #cmSwitch{align-self:flex-end;background:transparent;border:0;color:#9ebbd6;font-size:12px;cursor:pointer;padding:5px}
-#cmRoot{max-width:800px;overflow:auto;box-sizing:border-box;width:100%;margin:auto;padding:4px 8px 16px;color:#e1eaf3;font:12px/1.65 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere;flex:1}
+#panel-admin .cm-layout{display:flex;flex-direction:column;height:var(--at-panel-area,calc(100vh - 190px));min-height:0;overflow:hidden}
+#cmRoot{max-width:990px;overflow:auto;box-sizing:border-box;width:100%;margin:0 auto;padding:4px 8px 16px;color:#e1eaf3;font:12px/1.65 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere;flex:1}
 #cmRoot .cm-line{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap}
 #cmRoot .cm-line>b,#cmRoot .cm-line>label,#cmRoot .cm-line>input{flex:1;min-width:65px}
 #cmRoot>div:first-child>b{font-size:16px}
@@ -19,4 +20,18 @@
 #cmRoot .cm-notice{position:sticky;bottom:0;background:#17202b;color:#9bdccc;padding:7px;border-radius:6px}
 #cmRoot .cm-notice:empty{display:none}
 #cmRoot .cm-error,#cmRoot .cm-warn{color:#ffbd9c}
+#cmRoot>div:first-child{position:sticky;top:-4px;background:#1c222b;z-index:2;padding-block:6px;margin-top:0}
+#cmRoot .cm-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:9px;align-items:stretch}
+#cmRoot .cm-results>small{grid-column:1/-1;margin-bottom:0}
+#cmRoot .cm-user{margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5;height:auto;max-height:none;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
+#cmRoot .cm-user .cm-line{margin-top:0}
+#cmRoot .cm-user b{overflow-wrap:anywhere}
+#cmRoot .cm-user em{white-space:nowrap}
+#cmRoot .cm-box label{display:block;min-width:0}
+#cmRoot .cm-box label.cm-check{display:flex}
+#cmRoot .cm-box input{min-width:0;max-width:100%}
+#cmRoot .cm-search input{margin:0;width:auto;flex:1}
+#cmRoot .cm-note,#cmRoot .cm-preview{padding:6px 9px;background:#172431;border-radius:5px;color:#abd2fa;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
+#cmRoot .cm-box select{background:#182331;color:#ebf3fc;border:1px solid #48576a;padding:6px}
+#cmRoot button:disabled{cursor:default;opacity:.5}
 #cmRoot [inert]{pointer-events:none;opacity:.7}

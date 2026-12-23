@@ -61,19 +61,22 @@ function state(u){return u.status==='disabled'?'账号停用':states[u.license?.
 const pending=u=>u.tickets.filter(t=>!t.reply).length;
 function list(){
     const tools=make(body,'div','','cm-line');
-    const search=make(tools,'input');search.placeholder='搜索邮箱或昵称';search.value=query;
-    const rows=make(body,'div');
+    tools.classList.add('cm-search');
+    const search=make(tools,'input');search.placeholder='搜索邮箱、昵称或备注';search.value=query;
+    const rows=make(body,'div','','cm-results');
     const n=data.users.reduce((v,u)=>v+pending(u),0);
     button(tools,filter?'查看全部':'待回复 '+n,()=>{filter=filter?'':'todo';listView();},filter?'cm-primary':'');
     function draw(){
         rows.textContent='';
-        const users=data.users.filter(u=>(!filter||pending(u))&&(u.email+' '+u.nickname).toLowerCase().includes(query.trim().toLowerCase()));
+        const users=data.users.filter(u=>(!filter||pending(u))&&[u.email,u.nickname,u.license?.note].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
         make(rows,'small','共 '+users.length+' 位客户');
         for(const u of users){
             const b=button(rows,'',()=>{selected=u.id;view();},'cm-box cm-user');
             const line=make(b,'span','','cm-line');
-            make(line,'b',u.email);make(line,'em',state(u),state(u)==='正常'?'':'cm-warn');
+            make(line,'b',u.nickname||u.email);make(line,'em',state(u),state(u)==='正常'?'':'cm-warn');
+            if(u.nickname)make(b,'small',u.email);
             const l=u.license;
+            if(l?.note)make(b,'span',l.note,'cm-note');
             make(b,'small',l?(l.plan||'未命名')+' · '+dt(l.expiresAt)+' · 设备 '+u.devices.filter(x=>!x.revoked).length+'/'+l.maxDevices:'尚未开通');
             if(pending(u))make(b,'em',pending(u)+' 条反馈待回复');
         }
@@ -92,9 +95,13 @@ function edit(u){
     const l=u.license||{plan:'Pro',plugins:[],maxDevices:1,expiresAt:0};
     const head=make(body,'div','','cm-line');
     button(head,'‹ 客户',()=>{selected='';view();});
-    make(head,'b',u.email);make(head,'em',state(u));
+    make(head,'b',u.nickname?u.nickname+' · '+u.email:u.email);make(head,'em',state(u));
     const box=make(body,'div','','cm-box');
     make(box,'h3','产品与授权');
+    const note=input(box,'授权备注 · 仅管理员可见','text',l.note||'');
+    note.maxLength=200;note.placeholder='填写客户来源、沟通记录等';
+    note.readOnly=!data.canEditNote;
+    if(note.readOnly)make(box,'small','当前网关支持查看备注，编辑请用旧版后台。');
     const products=new Map(data.products.map(p=>[p.id,p.label]));
     l.plugins.forEach(id=>{if(!products.has(id))products.set(id,id);});
     function check(parent,name,on){
@@ -126,8 +133,8 @@ function edit(u){
         const expiresAt=forever.checked?0:expiry.value&&expiry.value===initial?l.expiresAt:Date.parse(expiry.value);
         if(!plugins.length||!Number.isFinite(expiresAt)||!plan.value.trim()||!count.checkValidity()||!count.value)
             return say('请检查产品、套餐、设备数和到期时间。',true);
-        change(u,'license',{plugins,expiresAt,maxDevices:Number(count.value),trial:trial.checked,plan:plan.value},
-            '授权产品　'+plugins.map(id=>products.get(id)).join('、')+'\n套餐　'+plan.value+(trial.checked?' · 试用':' · 正式')+'\n到期　'+dt(expiresAt)+'\n设备上限　'+count.value+'\n该账号各产品共用到期时间和设备上限。');
+        change(u,'license',{plugins,expiresAt,maxDevices:Number(count.value),trial:trial.checked,plan:plan.value,...(note.value!==(l.note||'')?{note:note.value}:{})},
+            '授权产品　'+plugins.map(id=>products.get(id)).join('、')+'\n套餐　'+plan.value+(trial.checked?' · 试用':' · 正式')+'\n到期　'+dt(expiresAt)+'\n设备上限　'+count.value+(note.value!==(l.note||'')?'\n备注　'+(note.value||'清空'):'')+'\n该账号各产品共用到期时间和设备上限。');
     },'cm-primary');
     const status=make(box,'div','','cm-line');
     const paused=l.state==='paused',disabled=u.status==='disabled';
@@ -154,9 +161,40 @@ function edit(u){
         },'cm-primary');
     }
 }
+function editAnnouncement(){
+    body.textContent='';
+    const saved=data.announcement||{};
+    const box=make(body,'div','','cm-box');
+    make(box,'h3','客户版公告');
+    make(box,'small','发布后显示在所有已登录客户的顶栏，可随时撤下。');
+    const kind=make(box,'select');
+    for(const k of ['新功能','优惠','通知'])make(kind,'option',k).value=k;
+    kind.value=saved.kind||'通知';
+    const message=make(box,'textarea');message.rows=3;message.maxLength=180;
+    message.value=saved.text||'';message.placeholder='输入公告正文，最多 180 字';
+    const preview=make(box,'p','','cm-preview');
+    function showPreview(){preview.textContent=kind.value+'  ·  '+(message.value.trim()||'公告预览');}
+    kind.onchange=message.oninput=showPreview;showPreview();
+    const row=make(box,'div','','cm-line');
+    function submit(remove){
+        const text=remove?'':message.value.trim();
+        if(!remove&&!text)return say('请填写正文。',true);
+        if(!confirm(remove?'确定撤下当前公告？':'确定向全部客户发布此公告？\n\n'+preview.textContent))return;
+        task(async()=>{await request('announcement',{kind:kind.value,text,revision:saved.revision||''});await refresh(remove?'已撤下公告':'已发布公告');});
+    }
+    button(row,'返回',view);
+    if(saved.text)button(row,'撤下',()=>submit(true),'cm-warn');
+    button(row,'发布公告',()=>submit(false),'cm-primary');
+    if(!data.canPublish){
+        row.querySelector('.cm-primary').disabled=true;
+        make(box,'small','官网公告接口尚未启用，可在此预览。');
+    }
+    root.scrollTop=0;
+}
 function view(){
     nav.textContent='';body.textContent='';
     make(nav,'b','客户管理');if(!token)return login();
+    button(nav,'公告',editAnnouncement);
     button(nav,'刷新',()=>task(()=>refresh()));
     button(nav,'退出',()=>{request('logout').catch(()=>{});clear();say('已退出管理台');});
     const user=data.users.find(u=>u.id===selected);
