@@ -27,7 +27,7 @@ PLUGIN_ROOT = os.path.dirname(HERE)
 CT2_DIR = os.path.join(PLUGIN_ROOT, "runtime", "python", "Lib", "site-packages", "ctranslate2")
 
 DEFAULT_URLS = [
-    "http://47.122.108.231:8888/downloads/vh-fw-gpu-1.0.0.zip",
+    "https://vh-atelier.xyz/downloads/vh-fw-gpu-1.0.0.zip",
 ]
 
 # 判定 GPU 包是否已装的标志文件

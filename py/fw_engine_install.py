@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
 
 DEFAULT_URLS = [
-    "http://47.122.108.231:8888/downloads/vh-fw-engine-cpu-1.0.2.zip",
+    "https://vh-atelier.xyz/downloads/vh-fw-engine-cpu-1.0.2.zip",
 ]
 
 # 安装后要检查的关键文件（相对插件根）
