@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.108.1",
-  "buildTime": "2026-12-23 17:34:37",
+  "version": "1.108.2",
+  "buildTime": "2026-12-23 17:49:33",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "交付模板独立备份，面板缓存异常时自动恢复"
+  "notes": "修复客户管理页顶部大面积空白，收紧操作栏"
 }

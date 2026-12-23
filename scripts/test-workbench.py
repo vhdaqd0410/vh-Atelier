@@ -69,6 +69,10 @@ stage.onload = () => {
         check(win.mockCalls.some(c=>c.includes('episodes_status_batch')), '列表就绪后自动扫描');
         for(const width of [300,320,375,400,540,820,1080]) {
             stage.width=width;
+            win.__atSwitchTab('admin');
+            const switchHeight=$('#cmSwitch').offsetHeight;
+            check(switchHeight>0 && switchHeight<=40, width+' 管理入口仅占一行');
+            check($('#cmRoot').offsetHeight >= $('.cm-layout').clientHeight-42, width+' 客户管理填满剩余高度');
             click('.ws-group[data-group="progress"]');
             check(doc.documentElement.scrollWidth <= win.innerWidth, width+' 进度页不横溢');
             check(!$('.ws-subtabs[data-group="progress"]').offsetHeight, '隐藏重复的单功能栏');
@@ -144,6 +148,12 @@ stage.onload = () => {
         check(!!$('.prg-empty') && $('#prgActiveCount').textContent.includes('0 / 2'), '筛选为空');
         click('#prgReset');
         check(all('.prg-item').length===2 && $('#prgReset').hidden && !$('#prgSearch').value, '清空筛选');
+        stage.width=1132;
+        stage.height=1101;
+        win.__atSwitchTab('admin');
+        win.dispatchEvent(new win.Event('resize'));
+        check($('#cmRoot').getBoundingClientRect().top-$('.cm-layout').getBoundingClientRect().top<=40, '高面板客户管理紧邻顶部');
+        check($('#cmRoot').offsetHeight>=800, '高面板完整利用可用空间');
         for (const tab of all('.ws-subtabs .tab').map(el=>el.dataset.tab).concat('admin','shenpian')) {
             win.__atSwitchTab(tab);
             const panel=$('#panel-'+(tab==='separate'?'sep':tab.startsWith('ac-')?'audiocpp':tab));

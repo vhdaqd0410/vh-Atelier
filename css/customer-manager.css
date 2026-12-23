@@ -1,10 +1,13 @@
 #adLegacy[hidden],#cmRoot[hidden]{display:none!important}
-#cmSwitch{align-self:flex-end;background:transparent;border:0;color:#9ebbd6;font-size:12px;cursor:pointer;padding:5px}
-#panel-admin .cm-layout{display:flex;flex-direction:column;height:var(--at-panel-area,calc(100vh - 190px));min-height:0;overflow:hidden}
+/* 公共 button 会平分纵向空间，入口只占自身的一行。 */
+#cmSwitch{flex:none;align-self:flex-end;line-height:18px;margin-right:max(4px,calc((100% - 990px) / 2 + 4px));background:transparent;border:0;color:#9ebbd6;font-size:12px;cursor:pointer;padding:5px}
+#panel-admin .cm-layout{display:flex;flex-direction:column;height:calc(var(--at-panel-area,100vh - 190px) - 4px);min-height:0;overflow:hidden}
 #cmRoot{max-width:990px;overflow:auto;box-sizing:border-box;width:100%;margin:0 auto;padding:4px 8px 16px;color:#e1eaf3;font:12px/1.65 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere;flex:1}
 #cmRoot .cm-line{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap}
 #cmRoot .cm-line>b,#cmRoot .cm-line>label,#cmRoot .cm-line>input{flex:1;min-width:65px}
+#cmSwitch:hover{background:#273444;color:#d8ecff}
 #cmRoot>div:first-child>b{font-size:16px}
+#cmRoot>div:first-child>button,#cmRoot .cm-search>button{flex:0 0 auto;min-width:clamp(44px,10vw,84px);white-space:nowrap}
 #cmRoot button,#cmRoot input,#cmRoot textarea{color:#d8e6f1;background:#151c24;box-sizing:border-box;border:1px solid #3a4857;border-radius:6px;font:inherit;padding:6px 9px;margin:0}
 #cmRoot input:not([type=checkbox]),#cmRoot textarea{width:100%;display:block;margin:4px 0 8px;user-select:text}
 #cmRoot .cm-check{display:flex;align-items:center;gap:6px;cursor:pointer}
