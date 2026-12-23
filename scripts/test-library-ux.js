@@ -20,6 +20,7 @@ function element(tag = 'div') {
         removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentNode = null; },
         querySelector(selector) { return this.children.find(c => c.className.split(' ').includes(selector.slice(1))); },
         querySelectorAll() { return []; },
+        getAttribute(key) { return Object.hasOwn(this,key) ? this[key] : null; },
         setAttribute(key, value) { this[key] = String(value); },
         getBoundingClientRect() { return { left: 0, width: 100 }; },
         focus() { this.focused = true; }, select() {}

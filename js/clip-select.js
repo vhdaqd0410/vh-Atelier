@@ -91,6 +91,67 @@
         node.ondragstart=drag;
         return {prepare:prepare,drag:drag,cancel:cancel};
     }
+    // 音效只把区间交给 Premiere。面板内拖放不交付文件路径，以免宿主导入整条。
+    function sourceRange(opts,node){
+        node.classList.add('sfx-cut');
+        const zone=document.createElement('div');
+        zone.className='sfx-drops';
+        node.appendChild(zone);
+        const hint=document.createElement('span');
+        hint.className='sfx-cut-tip';
+        node.appendChild(hint);
+        const tip='拖高亮至音轨 · 自由落位请用源监视器';
+        hint.textContent=tip;
+        const monitor=document.createElement('button');
+        monitor.textContent='源监视器 ↗';monitor.className='secondary';
+        monitor.title='在 PR 源监视器打开选段，再拖到时间线任意位置。只引用原音频。';
+        node.insertBefore(monitor,zone);
+        let range=null,dragging=false;
+        const mime='application/x-vh-sfx-range';
+        function send(target){
+            if(range)opts.onSend(range[0],range[1],target);
+        }
+        monitor.onclick=()=>send({monitor:true});
+        function prepare(a,b){
+            range=a==null?null:[a,b];monitor.disabled=!range;
+            zone.querySelectorAll('button').forEach(n=>n.disabled=!range||n.dataset.locked==='true');
+        }
+        opts.tracks(function(result){
+            if(!node.isConnected||!result||!result.tracks||!result.tracks.length)return;
+            const caption=document.createElement('span');caption.textContent='播放头';zone.appendChild(caption);
+            result.tracks.forEach((t,i)=>{
+                const btn=document.createElement('button');
+                const target={track:i,sequenceID:result.sequenceID};
+                btn.textContent='A'+(i+1)+(t.locked?' 锁':'');
+                btn.title=(t.name||btn.textContent)+(t.locked?' · 已锁定':' · 点击或拖入选段');
+                btn.dataset.locked=String(t.locked);btn.disabled=!range||t.locked;
+                btn.onclick=()=>send(target);
+                btn.ondragover=e=>{
+                    if(!dragging||btn.disabled)return;
+                    e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy';
+                    btn.classList.add('over');
+                };
+                btn.ondragleave=()=>btn.classList.remove('over');
+                btn.ondrop=e=>{
+                    if(!dragging||btn.disabled||e.dataTransfer.getData(mime)!=='range')return;
+                    e.stopPropagation();e.preventDefault();dragging=false;
+                    btn.classList.remove('over');send(target);
+                };
+                zone.appendChild(btn);
+            });
+        });
+        function end(){
+            if(dragging)hint.textContent='自由落位请点「源监视器」，再从 PR 拖出选段';
+            dragging=false;zone.querySelectorAll('.over').forEach(n=>n.classList.remove('over'));
+        }
+        function drag(e){
+            e.stopPropagation();
+            if(!range){e.preventDefault();return;}
+            e.dataTransfer.setData(mime,'range');e.dataTransfer.effectAllowed='copy';
+            dragging=true;hint.textContent='拖到 A1、A2 等音轨，在播放头处插入';
+        }
+        return {prepare:prepare,drag:drag,end:end,cancel:end};
+    }
     var editor;
     function edit(opts, rr, duration, change, clear) {
         if (editor && editor.clear !== clear) editor.clear(true);
@@ -105,7 +166,8 @@
             document.body.appendChild(node);
             document.body.classList.add('vh-cut-active');
             editor = {node:node, clear:clear};
-            if(opts.source){
+            if(opts.sourceRange)editor.dragger=sourceRange(opts,node);
+            else if(opts.source){
                 var grip=document.createElement('span');grip.className='cut-grip';node.appendChild(grip);
                 editor.dragger=dragClip(opts,grip);
             }
@@ -168,10 +230,13 @@
         layer.appendChild(bar);
         if(opts.source){
             bar.draggable=true;
-            bar.title='拖到时间线仅使用选段 · 按住 Shift 重新选区';
+            bar.title=opts.sourceRange?'拖到下方音轨 · Shift 横拖重选 · 双击清除':'拖到时间线仅使用选段 · 按住 Shift 重新选区';
             bar.style.pointerEvents='auto';
             bar.style.cursor='grab';
             bar.ondragstart=function(ev){api.drag(ev);};
+            if(opts.sourceRange)bar.ondragend=function(){
+                if(editor&&editor.clear===clear)editor.dragger.end();
+            };
         }
 
         var actBar = document.createElement('div');
@@ -263,7 +328,12 @@
             // 点在选区操作条上：交给按钮自己处理
             if (ev.target && ev.target.closest && ev.target.closest('.vcs-actions')) return;
             if (!dur()) return;
-            if(opts.source&&ev.target===bar&&!ev.shiftKey)return;
+            if(opts.sourceRange){
+                if(!ev.shiftKey&&!opts.armed())return;
+                ev.preventDefault();
+                waveEl.draggable=false;
+                st.previous=normRange();
+            }else if(opts.source&&ev.target===bar&&!ev.shiftKey)return;
             if(opts.source)bar.draggable=false;
             st.down = true;
             if(opts.row)opts.row.draggable=false;
@@ -277,7 +347,10 @@
         function onMove(ev) {
             if (!st.down) return;
             var dx = ev.clientX - st.x0, dy = ev.clientY - st.y0;
-            if (!st.moved && Math.sqrt(dx * dx + dy * dy) < DRAG_PX) return;
+            if(opts.sourceRange){
+                if(ev.buttons===0){abort();return;}
+                if(!st.moved&&(Math.abs(dx)<10||Math.abs(dx)<Math.abs(dy)*1.4))return;
+            }else if (!st.moved && Math.sqrt(dx * dx + dy * dy) < DRAG_PX) return;
             if (!st.moved && editor && editor.clear !== clear) editor.clear(true);
             st.moved = true;
             var d = dur();
@@ -286,18 +359,40 @@
             setRange(st.r0 * d, r * d);
         }
 
-        function onUp() {
-            if (!st.down) return;
-            st.down = false;
+        function release(){
+            st.down=false;
+            if(opts.sourceRange)waveEl.draggable=true;
             if(opts.row)opts.row.draggable=true;
             if(opts.source)bar.draggable=true;
+        }
+        function abort(){
+            if(!st.down)return;
+            release();
+            if(st.previous)setRange(st.previous.a,st.previous.b,true);
+            else clear(true);
+        }
+        function onUp() {
+            if (!st.down) return;
+            release();
+            if(opts.sourceRange){
+                if(!st.moved)return;
+                const rr=normRange();
+                if(!rr||rr.b-rr.a<0.0499999){
+                    if(st.previous)setRange(st.previous.a,st.previous.b,true);
+                    else clear(true);
+                    st.justDragged=true;
+                    setTimeout(()=>{st.justDragged=false;},0);return;
+                }
+                opts.disarm();
+            }
             if (st.moved) {
                 // 拖选完成：吃掉紧随的 click，避免触发「从该处播放」
                 st.justDragged = true;
                 if (opts.onPreview && normRange()) edit(opts, normRange(), dur(), setRange, clear);
-                setTimeout(function () { st.justDragged = false; }, 280);
+                setTimeout(function () { st.justDragged = false; }, opts.sourceRange?0:280);
             }
         }
+        if(opts.sourceRange)window.addEventListener('blur',abort);
         document.addEventListener('mousemove', onMove);
         document.addEventListener('mouseup', onUp);
 
@@ -334,6 +429,7 @@
         function onEscape(ev) {
             if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
             if (ev.target && (ev.target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName))) return;
+            if(st.down&&opts.sourceRange){abort();return;}
             if (normRange() && waveEl.offsetParent !== null) clear();
         }
         document.addEventListener('keydown', onEscape);
@@ -342,6 +438,7 @@
             // 虚拟列表滚动、换目录或搜索时，移除 document 对已卸载行的引用。
             dispose: function () {
                 if (editor && editor.clear === clear) clear(true);
+                if(opts.sourceRange)window.removeEventListener('blur',abort);
                 document.removeEventListener('mousemove', onMove);
                 document.removeEventListener('mouseup', onUp);
                 document.removeEventListener('keydown', onEscape);
@@ -349,6 +446,7 @@
             setRange: setRange,
             clear: clear,
             drag: function(ev){
+                if(opts.sourceRange&&ev.target!==bar)return false;
                 if(!normRange()&&!st.down)return false;
                 if(st.down||!editor||editor.clear!==clear||!editor.dragger)ev.preventDefault();
                 else editor.dragger.drag(ev);

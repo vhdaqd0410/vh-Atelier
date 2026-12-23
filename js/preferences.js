@@ -7,7 +7,7 @@
     var sections={keys:'快捷键',paths:'目录',models:'模型管理',tracks:'工具栏与插入'};
     var fields=[
         ['paths','sfxDir','音效库'],['paths','mllibDir','音乐库'],['paths','mediaRoot','添加素材根目录'],
-        ['paths','vh_clip_out_dir','拖放选段保存目录'],['paths','audioOut','朗读与克隆输出'],['paths','vh_music_dl_dir','网易云下载'],
+        ['paths','vh_clip_out_dir','音乐库拖放选段保存目录'],['paths','audioOut','朗读与克隆输出'],['paths','vh_music_dl_dir','网易云下载'],
         ['paths','soundtrack_dl_dir','聚合搜歌下载'],
         ['models','vh_ac_pkg_v1','音频工坊 · audio.cpp','audiocpp_cli.exe'],
         ['models','vh_cosy_root','克隆 · CosyVoice','pretrained_models'],
@@ -181,7 +181,7 @@
             for(var n=-1;n<32;n++){var o=add(s,'option',n<0?'最末音轨（原默认）':'A'+(n+1));o.value=String(n);}
             s.value=String(config[id]==null?-1:config[id]);
         });
-        add(p,'p','拖选波形后可微调入点和出点。拖动选段会生成独立 WAV，工程引用期间请保留该文件。点插入选段则引用原素材。');
+        add(p,'p','音效库拖名称或普通波形使用整条，Shift + 横拖选段。选段引用源文件，可插入播放头或从源监视器拖出。音乐库拖放选段仍生成 WAV。');
     }
     function changes(){return fields.filter(function(f){return $('#pref-'+f[1]).value.trim()!==initial[f[1]];});}
     function modelChanged(){var s=$('#pref-subtitleModel');return s&&s.value!==initial.model;}

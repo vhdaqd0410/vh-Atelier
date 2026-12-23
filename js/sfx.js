@@ -32,6 +32,18 @@
     var composing = false;
     var playingPath = null;
     var busy = false;
+    var rangeButton=document.getElementById('btnSfxRange');
+    function armed(){return rangeButton.getAttribute('aria-pressed')==='true';}
+    function arm(value){
+        rangeButton.setAttribute('aria-pressed',String(value));
+        rangeButton.classList.toggle('on',value);
+        document.getElementById('sfxList').classList.toggle('selecting',value);
+        if(value)setStatus('在波形上横向划选一次 · Esc 取消 · 拖名称始终使用整条','');
+        else setStatus('拖动整条 · Shift + 拖动波形选段','');
+    }
+    rangeButton.onclick=function(){arm(!armed());};
+    document.addEventListener('vh:panelchange',function(){if(armed())arm(false);});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.isComposing&&armed())arm(false);});
     var SFX_MEM_KEY = 'vh_sfx_lastplay';   // {path,name,dir,sec,dirOf}
     var _memTimer = 0;
     var _memSec = 0;
@@ -524,7 +536,8 @@
         var item = document.createElement('div');
         item.className = 'sfx-item';
         item.dataset.path = f.fullPath;
-        item.draggable = true;
+        // 明确指定拖动源，避免浏览器把波形、按钮和文件名归到同一拖动行。
+        item.draggable = false;
 
         var playBtn = document.createElement('button');
         playBtn.className = 'playbtn';
@@ -548,7 +561,10 @@
         var nm = document.createElement('button');
         nm.className = 'nm';
         nm.textContent = f.name;
-        nm.title = f.name + ' · 点击导入项目面板「音效库」素材箱';
+        nm.title = f.name + ' · 拖动整条音效 · 点击导入项目面板';
+        nm.draggable = true;
+        waveEl.draggable = true;
+        waveEl.title = '点击定位试听 · 拖动整条 · Shift + 横向拖动选段';
         nm.addEventListener('click', function (ev) {
             ev.stopPropagation();
             importToPR(f);
@@ -574,6 +590,7 @@
             if (sfxViewMode === 'fav' && !isFav(f.fullPath)) applyView();
         });
 
+        dur.draggable = ext.draggable = true;
         item.appendChild(nm);
         item.appendChild(playBtn);
         item.appendChild(waveEl);
@@ -583,12 +600,9 @@
 
         // 拖拽到 PR 时间轴/项目：CEP 官方 DnD API
         item.addEventListener('dragstart', function (ev) {
-            if(item.__selection&&item.__selection.drag(ev))return;
             var t = ev.target;
-            if (t.closest && (t.closest('.wave') || t.closest('.playbtn') || t.closest('.star'))) {
-                ev.preventDefault();
-                return;
-            }
+            if (t!==nm && t!==waveEl && t!==dur && t!==ext) {ev.preventDefault();return;}
+            if(t===waveEl && (armed()||ev.shiftKey)){ev.preventDefault();return;}
             ev.dataTransfer.setData('com.adobe.cep.dnd.file.0', f.fullPath);
             ev.dataTransfer.setData('text/plain', f.fullPath);
             ev.dataTransfer.effectAllowed = 'copy';
@@ -642,13 +656,19 @@
             if (window.__vhClipSel) {
                 item.__selection = window.__vhClipSel.attach({
                     waveEl: waveEl,
-                    row: item, source: f.fullPath,
+                    source: f.fullPath, sourceRange: true, armed:armed,
+                    disarm:function(){if(armed())arm(false);setStatus('已选段 · 拖动名称仍使用完整音效','ok');},
+                    tracks:function(done){
+                        csInterface.evalScript('sfxRangeTracksStr()',function(raw){
+                            try{done(JSON.parse(raw));}catch(e){done(null);}
+                        });
+                    },
                     getDuration: function () {
                         try { return item.__wsReady ? (item.__ws.getDuration() || 0) : 0; } catch (e) { return 0; }
                     },
                     title: f.name,
                     onPreview: function (a, b) { playFrom(f, a, null, b); },
-                    onSend: function (a, b) { insertToTimeline(f, a, b); },
+                    onSend: function (a, b, target) { insertToTimeline(f, a, b, target); },
                     onChange: function (a, b) {
                         setStatus('已选区 ' + formatDur(a) + ' → ' + formatDur(b) +
                             '（' + (b - a).toFixed(2) + 's），可在下方试听和微调', '');
@@ -1029,16 +1049,17 @@
     }
 
     // 插入到时间线（播放头处，插入语义不覆盖）
-    function insertToTimeline(f, inSec, outSec) {
+    function insertToTimeline(f, inSec, outSec, target) {
         if (busy) return;
         busy = true;
         setStatus('正在插入 ' + f.name + '…', '');
         window.VHKeys.insert(csInterface, 'sfx', f.fullPath, inSec, outSec, function (data) {
             busy = false;
             if (!data.ok) { setStatus(data.error || '插入失败', 'err'); return; }
+            if(data.opened){setStatus('选段已在源监视器打开，可从那里拖到时间线','ok');return;}
             setStatus('已插入 A' + (data.trackIndex + 1) + ' · ' + formatDur(data.positionSec) +
                 (data.ranged ? ' · 选段 ' + data.durationSec.toFixed(2) + ' 秒' : '') + ' · ' + f.name, 'ok');
-        });
+        }, target);
     }
 
     // ---------- 浏览目录（CEP 原生对话框）----------

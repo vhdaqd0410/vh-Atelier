@@ -44,3 +44,35 @@ let done;
 h.insert({evalScript:(_,cb)=>done=cb},'musiclib',file,null,null,()=>{});
 assert(insert().error);done('EvalScript error.');assert(insert().ok);
 console.log('[OK] 23 个动作、快捷键过滤、定位与锁轨、子剪辑、原件复用、兼容调用及连续提交');
+
+// 音效库新交互。源监视器不要求打开序列，音轨拖放需锁定序列身份。
+let opened;
+host.app.sourceMonitor={openProjectItem(x){opened=x;return 0;}};
+src.createSubClip=(...args)=>{calls.push(args);return sub;};
+function route(target){
+    let result;
+    h.insert(cs,'sfx',file,0.4,1.2,v=>result=v,target);
+    return result;
+}
+project.activeSequence=null;
+assert(route({monitor:true}).opened);assert.strictEqual(opened,sub);
+project.activeSequence=seq;seq.sequenceID='first';
+const count=calls.length;
+assert(route({track:0,sequenceID:'previous'}).error);assert.strictEqual(calls.length,count);
+assert(route({track:0,sequenceID:'first'}).ok);
+assert.deepStrictEqual(calls[calls.length-1],[sub,'0',-1,0]);
+assert.strictEqual(imported,1);
+console.log('[OK] 选段打开源监视器、跨序列防误插、指定播放头音轨');
+
+let nCut=0,matched=[src],outMark='4';
+src.nodeId='asset';project.documentID='project-a';
+project.rootItem.findItemsMatchingMediaPath=(_,ignore)=>ignore?[src]:matched;
+src.createSubClip=name=>{
+    const item={name,nodeId:'new'+(++nCut),getInPoint:()=>({ticks:'1'}),getOutPoint:()=>({ticks:outMark})};
+    matched.push(item);return item;
+};
+assert(route({monitor:true}).ok);assert(route({track:1,sequenceID:'first'}).ok);
+assert.equal(nCut,1);
+outMark='changed';assert(route({monitor:true}).ok);assert.equal(nCut,2);
+project.documentID='project-b';assert(route({monitor:true}).ok);assert.equal(nCut,3);
+console.log('[OK] 连续使用同一区间复用，入出点变化或跨工程重建');

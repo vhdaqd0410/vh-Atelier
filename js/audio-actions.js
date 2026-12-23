@@ -62,7 +62,7 @@
         return {mods:mods,vk:vk};
     }
     var pending=false;
-    function insert(cs,kind,file,a,b,done) {
+    function insert(cs,kind,file,a,b,done,target) {
         if (pending) { done({error:'正在插入音频，请稍候'}); return; }
         var payload={path:file};
         try {
@@ -71,6 +71,13 @@
             if (a!=null || b!=null) {
                 if (!Number.isFinite(a)||!Number.isFinite(b)||a<0||b-a<0.0499999) throw Error('选段至少需要 0.05 秒');
                 payload.inSec=a; payload.outSec=b;
+                if(kind==='sfx')payload.sourceSelection=true;
+                if(kind==='sfx' && target){
+                    if(target.monitor)payload.monitor=true;
+                    else if(Number.isInteger(target.track)&&target.track>=0){
+                        payload.trackIndex=target.track;payload.sequenceID=target.sequenceID;
+                    }
+                }
             }
             pending=true;
             cs.evalScript('sfxInsertToTimelineStr('+JSON.stringify(payload)+')',function(raw) {

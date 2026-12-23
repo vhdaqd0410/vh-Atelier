@@ -22,7 +22,7 @@ async function drag(){
         else fs.writeFileSync(src,'do not change');
         const original=fs.readFileSync(src);
         const code=read('js/clip-select.js');
-        const make=vm.runInNewContext('('+code.slice(code.indexOf('function dragClip('),code.indexOf('    var editor;'))+')',ctx);
+        const make=vm.runInNewContext('('+code.slice(code.indexOf('function dragClip('),code.indexOf('    function sourceRange('))+')',ctx);
         const grip={classList:{toggle(){}}},h=make({source:src},grip);
         const send=()=>{let data={};h.drag({stopPropagation(){},preventDefault(){data.blocked=true;},dataTransfer:{setData:(k,x)=>data[k]=x}});return data;};
         h.prepare(.2,.7);h.prepare(1.25,2);
@@ -37,11 +37,17 @@ async function drag(){
         }
         h.prepare(null,null);assert(send().blocked);
         h.cancel();assert(fs.existsSync(file)&&original.equals(fs.readFileSync(src)));
-        for(const lib of ['sfx','musiclib']){
+        for(const lib of ['musiclib']){
             const source=read('js/'+lib+'.js');
             assert(source.indexOf('item.__selection.drag(ev)')>0&&source.indexOf('item.__selection.drag(ev)')<source.indexOf("setData('com.adobe.cep.dnd.file.0'"));
         }
-        console.log('[OK] 两个库优先选段、生成中禁止拖原件、起止点、撤选保留项目媒体',ff?'实际音频 0.75 秒':'模拟解码');
+        const sfx=read('js/sfx.js');
+        assert(!sfx.includes('item.__selection.drag(ev)'));
+        assert(sfx.includes('nm.draggable = true')&&sfx.includes('sourceRange: true'));
+        assert(code.includes('if(opts.sourceRange)editor.dragger=sourceRange(opts,node)'));
+        const route=code.slice(code.indexOf('function sourceRange('),code.indexOf('    var editor;'));
+        assert(!/execFile|ffmpeg|dnd.file|\.wav/.test(route)&&route.includes('opts.onSend'));
+        console.log('[OK] 音效库使用源区间，音乐库保持 WAV 拖放，撤选保留项目媒体',ff?'实际音频 0.75 秒':'模拟解码');
     }finally{fs.rmSync(root,{recursive:true,force:true});}
 }
 function generationTasks(){

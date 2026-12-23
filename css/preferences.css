@@ -49,3 +49,24 @@
 .vh-cut button{flex:auto;padding:6px 8px;font-size:12px}
 .vh-cut button.secondary{background:#304158;border-color:#455a75}
 body.vh-cut-active #panel-sfx,body.vh-cut-active #panel-musiclib{height:max(295px,calc(var(--at-panel-area, 70vh) - 147px))!important}
+
+/* 音效库 · 整条和选段各有独立拖动源 */
+#sfxList .sfx-item .nm,#sfxList .sfx-item .wave{cursor:grab;user-select:none}
+#sfxList.selecting .sfx-item .wave,#sfxList.selecting .sfx-item .vcs-bar{cursor:crosshair!important}
+#sfxList .vcs-bar{background:rgba(61,216,184,.32);border-color:#79ead4}
+#btnSfxRange[aria-pressed=true]{color:#a3efdc;background:#244940;border-color:#569b91}
+#panel-sfx .sfx-toolbar #sfxCount{max-width:20%}
+@media(max-width:390px){#panel-sfx .sfx-toolbar .tbtn{padding:4px 6px}#panel-sfx .sfx-toolbar .tr{gap:4px}#panel-sfx #sfxCount{max-width:14%}}
+.vh-cut.sfx-cut{gap:5px;max-height:52vh;overflow:auto}
+.vh-cut.sfx-cut button:nth-of-type(2){background:#76ddc5;border-color:#76ddc5;color:#15332d}
+.vh-cut.sfx-cut button:nth-of-type(2):disabled{opacity:.5}
+@media(max-width:340px){#panel-sfx .sfx-toolbar #sfxCount{display:none}.vh-cut.sfx-cut button{padding:4px!important}}
+.vh-cut.sfx-cut button{font-size:11px;padding:5px 6px}
+.vh-cut.sfx-cut b{color:#9de6d3}
+.sfx-cut .sfx-drops{display:flex;align-items:center;gap:5px;overflow:auto;flex:1 1 100%;min-width:0}
+.sfx-cut .sfx-drops>*{white-space:nowrap;flex:0 0 auto}
+.sfx-cut .sfx-drops button{min-width:36px;color:#a1e5d6;background:#193936;border:1px dashed #508c82}
+.sfx-cut .sfx-drops button.over,.sfx-cut .sfx-drops button:not(:disabled):hover{background:#90e2ce;color:#19342e}
+.sfx-cut .sfx-drops button:disabled{opacity:.45}
+.sfx-cut .sfx-cut-tip{font-size:11px;color:#acc1d5}
+body.vh-cut-active #panel-sfx{height:max(210px,calc(var(--at-panel-area,70vh) - 174px))!important}

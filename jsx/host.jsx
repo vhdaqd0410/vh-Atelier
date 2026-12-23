@@ -906,19 +906,39 @@ function meInsertMediaToTimeline() {
     } catch (e) { return JSON.stringify({ error: '插入时间线失败: ' + e }); }
 }
 
+function sfxRangeTracksStr() {
+    try {
+        var seq=app.project.activeSequence;
+        if (!seq) return '{}';
+        var tracks=[];
+        for(var i=0;i<seq.audioTracks.numTracks;i++){
+            var t=seq.audioTracks[i];
+            tracks.push({locked:!!(t.isLocked&&t.isLocked()),name:t.name||''});
+        }
+        return JSON.stringify({sequenceID:String(seq.sequenceID),tracks:tracks});
+    }catch(e){return '{}';}
+}
+
 function sfxInsertToTimelineStr(request) {
     try {
         var payload = request || sfxInsertPayload;
         if (!payload || !payload.path) return JSON.stringify({ error: '无插入数据' });
-        var seq = app.project.activeSequence;
-        if (!seq) return JSON.stringify({ error: '没有激活的序列' });
-        var positionSec = request ? seq.getPlayerPosition().seconds : payload.positionSec;
-        if (typeof positionSec !== 'number' || !isFinite(positionSec) || positionSec < 0)
-            return JSON.stringify({ error: '无法读取播放头位置，请重新选择时间线' });
-        var aTrackIndex = payload.trackIndex == null ? seq.audioTracks.numTracks - 1 : payload.trackIndex;
-        var track = seq.audioTracks[aTrackIndex];
-        if (!track) return JSON.stringify({ error: '目标音轨不存在，请检查插入设置' });
-        if (track.isLocked && track.isLocked()) return JSON.stringify({ error: '目标音轨已锁定' });
+        var monitor=!!payload.monitor;
+        if (monitor && (!app.sourceMonitor || !app.sourceMonitor.openProjectItem))
+            return JSON.stringify({error:'此版 PR 不支持源监视器打开选段，请用插入选段'});
+        if(!monitor){
+            var seq = app.project.activeSequence;
+            if (!seq) return JSON.stringify({ error: '没有激活的序列' });
+            var positionSec = request ? seq.getPlayerPosition().seconds : payload.positionSec;
+            if (typeof positionSec !== 'number' || !isFinite(positionSec) || positionSec < 0)
+                return JSON.stringify({ error: '无法读取播放头位置，请重新选择时间线' });
+            var aTrackIndex = payload.trackIndex == null ? seq.audioTracks.numTracks - 1 : payload.trackIndex;
+            var track = seq.audioTracks[aTrackIndex];
+            if (!track) return JSON.stringify({ error: '目标音轨不存在，请检查插入设置' });
+            if (track.isLocked && track.isLocked()) return JSON.stringify({ error: '目标音轨已锁定' });
+            if(payload.sequenceID!=null && String(seq.sequenceID)!==String(payload.sequenceID))
+                return JSON.stringify({error:'当前序列已切换，请重新选择音轨'});
+        }
         var inSec = payload.inSec, outSec = payload.outSec;
         var hasRange = inSec != null || outSec != null;
         if (hasRange && (typeof inSec !== 'number' || typeof outSec !== 'number' ||
@@ -943,10 +963,40 @@ function sfxInsertToTimelineStr(request) {
         var TICKS = 254016000000;
         if (hasRange) {
             var cutName = projectItem.name + ' [' + inSec.toFixed(3) + '-' + outSec.toFixed(3) + 's]';
-            var cut = projectItem.createSubClip(cutName, String(Math.round(inSec * TICKS)),
-                String(Math.round(outSec * TICKS)), 1, 0, 1);
+            var tickIn=String(Math.round(inSec*TICKS)), tickOut=String(Math.round(outSec*TICKS));
+            // 只复用上次由本面板创建、仍在本工程且入出点未变的音效子剪辑。
+            var cache=sfxInsertToTimelineStr.lastRange, cut=null;
+            if(payload.sourceSelection && cache && cache.project===app.project.documentID &&
+               cache.source===projectItem.nodeId && cache.start===tickIn && cache.end===tickOut){
+                try{
+                    var matches=root.findItemsMatchingMediaPath(f.fsName,0);
+                    for(var i=0;matches && i<matches.length;i++){
+                        var candidate=matches[i];
+                        if(candidate.nodeId===cache.id && candidate.name===cutName &&
+                           candidate.getInPoint(2).ticks===cache.markIn && candidate.getOutPoint(2).ticks===cache.markOut){
+                            cut=candidate;break;
+                        }
+                    }
+                }catch(ignoreCache){}
+            }
+            if(!cut){
+                cut=projectItem.createSubClip(cutName,tickIn,tickOut,1,0,1);
+                if(payload.sourceSelection && cut && cut.nodeId && projectItem.nodeId && app.project.documentID){
+                    try{
+                        sfxInsertToTimelineStr.lastRange={project:app.project.documentID,source:projectItem.nodeId,id:cut.nodeId,
+                            start:tickIn,end:tickOut,markIn:cut.getInPoint(2).ticks,markOut:cut.getOutPoint(2).ticks};
+                    }catch(ignoreMarkers){}
+                }
+            }
             if (!cut || !cut.name) return JSON.stringify({ error: '无法创建音频子剪辑，已取消插入' });
             projectItem = cut;
+        }
+        if (monitor) {
+            if (!hasRange) return JSON.stringify({error:'请先选择音效范围'});
+            var result=app.sourceMonitor.openProjectItem(projectItem);
+            if(result===false || (typeof result==='number' && result!==0))
+                return JSON.stringify({error:'源监视器未打开，请在项目面板中检查选段'});
+            return JSON.stringify({ok:true,opened:true,ranged:true,durationSec:outSec-inSec});
         }
         var ticks = String(Math.round(positionSec * TICKS));
         if (track.insertClip(projectItem, ticks, -1, aTrackIndex) === false)
