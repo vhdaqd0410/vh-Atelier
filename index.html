@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="css/voice-flow.css">
     <link rel="stylesheet" href="css/task-flow.css">
     <link rel="stylesheet" href="css/listen.css">
+    <link rel="stylesheet" href="css/customer-manager.css">
 </head>
 <body>
     <div class="top-head">
@@ -2107,6 +2108,9 @@
 
 <div class="tab-panel" id="panel-admin" style="display:none;">
         <div style="display:flex;flex-direction:column;height:calc(100vh - 130px);">
+            <button id="cmSwitch" type="button">旧版后台与申请 ›</button>
+            <section id="cmRoot"></section>
+        <div id="adLegacy" hidden style="display:flex;flex-direction:column;min-height:0;flex:1;">
             <div class="wb-nav">
                 <button class="wb-nav-btn" id="adNavReload" title="刷新页面">↻</button>
                 <button class="wb-nav-btn" id="adNavHome" title="回到管理台首页">🏠</button>
@@ -2121,6 +2125,7 @@
                 已登录的可信设备可在管理台修改密码。若无法登录，请由服务管理员通过受信任的管理通道重置。重载面板不会重置密码。
             </details>
             <iframe id="adFrame" style="flex:1;width:100%;border:1px solid #333;border-radius:6px;background:#0f1115;" src="about:blank"></iframe>
+            </div>
         </div>
     </div>
 
@@ -2803,6 +2808,7 @@
     <script src="js/feedback-ui.js"></script>
     <script src="js/feedback-panel.js"></script>
     <script src="js/admin-panel.js"></script>
+    <script src="js/customer-manager.js"></script>
     <script src="js/pr-convert.js"></script>
     <script src="js/pr-convert-ui.js"></script>
     <script src="js/flatten-xml.js"></script>

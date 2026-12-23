@@ -3,6 +3,7 @@
  "_字段": "versions[].items 支持 feat(新增) / fix(修复) / impr 或 impro(改进) / note(说明) / chore(维护)",
  "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
  "versions": [
+  {"version":"1.106.0","date":"2026-12-23","title":"客户管理与私密工单","items":[{"kind":"feat","text":"在管理页按客户设置产品权限、到期时间、设备名额、解绑和停用，并处理反馈回复。保留旧后台入口。"}]},
   {
    "version": "1.105.0",
    "date": "2026-12-22",

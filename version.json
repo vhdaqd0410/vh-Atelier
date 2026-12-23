@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.105.0",
-  "buildTime": "2026-12-22 17:48:53",
+  "version": "1.106.0",
+  "buildTime": "2026-12-23 09:59:22",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "独立听歌识曲、分段比对与下载拖入时间线"
+  "notes": "客户授权、设备与工单回复管理"
 }

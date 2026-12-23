@@ -73,7 +73,7 @@
     function setHint(t) { if (el.hint) el.hint.textContent = t || ''; }
 
     function load(force) {
-        if (!el.frame) return;
+        if (!el.frame || document.getElementById('adLegacy').hidden) return;
         var b = base();
         if (loaded && !force) return;
         setHint('正在加载 ' + b + '/admin …');

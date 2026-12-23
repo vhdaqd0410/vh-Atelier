@@ -1,0 +1,22 @@
+#adLegacy[hidden],#cmRoot[hidden]{display:none!important}
+#cmSwitch{align-self:flex-end;background:transparent;border:0;color:#9ebbd6;font-size:12px;cursor:pointer;padding:5px}
+#cmRoot{max-width:800px;overflow:auto;box-sizing:border-box;width:100%;margin:auto;padding:4px 8px 16px;color:#e1eaf3;font:12px/1.65 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere;flex:1}
+#cmRoot .cm-line{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap}
+#cmRoot .cm-line>b,#cmRoot .cm-line>label,#cmRoot .cm-line>input{flex:1;min-width:65px}
+#cmRoot>div:first-child>b{font-size:16px}
+#cmRoot button,#cmRoot input,#cmRoot textarea{color:#d8e6f1;background:#151c24;box-sizing:border-box;border:1px solid #3a4857;border-radius:6px;font:inherit;padding:6px 9px;margin:0}
+#cmRoot input:not([type=checkbox]),#cmRoot textarea{width:100%;display:block;margin:4px 0 8px;user-select:text}
+#cmRoot .cm-check{display:flex;align-items:center;gap:6px;cursor:pointer}
+#cmRoot input[type=checkbox]{width:15px;height:15px;accent-color:#7adbc3}
+#cmRoot button{cursor:pointer;background:#2b384a}
+#cmRoot button:hover{background:#364a62}
+#cmRoot button.cm-primary{font-weight:bold;background:#78dfc3;color:#16332d}
+#cmRoot .cm-box{display:block;border:1px solid #36475b;background:#202a36;border-radius:9px;margin:9px 0;padding:12px}
+#cmRoot .cm-user{width:100%;text-align:left}
+#cmRoot small,#cmRoot p{display:block;margin:3px 0 7px;color:#acc0d4;font-size:11.5px;white-space:pre-wrap;user-select:text}
+#cmRoot h3{font-size:14px;margin:0 0 9px;color:#edf7ff}
+#cmRoot em{font-style:normal;color:#86e5c8}
+#cmRoot .cm-notice{position:sticky;bottom:0;background:#17202b;color:#9bdccc;padding:7px;border-radius:6px}
+#cmRoot .cm-notice:empty{display:none}
+#cmRoot .cm-error,#cmRoot .cm-warn{color:#ffbd9c}
+#cmRoot [inert]{pointer-events:none;opacity:.7}
