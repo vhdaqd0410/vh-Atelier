@@ -469,24 +469,39 @@
 
         // 对改变素材或序列的操作给出就地确认，离开按钮自动取消。
         function confirmButton(id, label, title, confirmText, action) {
-            var timer = null;
+            var timer = null, notice = null, pending = '';
             function reset() {
                 clearTimeout(timer);
                 timer = null;
+                if (notice) { notice.remove(); notice = null; }
+                pending = '';
+                control.removeAttribute('aria-describedby');
                 control.classList.remove('tl-armed');
                 control.textContent = id==='tlSeqFmt'?caption(defaults()):label;
             }
             var control = btn(id, label, title + '（点击两次确认）', function () {
-                if (timer) {
+                if (timer && (id !== 'tlSeqFmt' || pending === caption(defaults()))) {
                     reset();
                     action();
                     return;
+                }
+                if (timer) reset();
+                if (id === 'tlSeqFmt') {
+                    pending = caption(defaults());
+                    notice = document.createElement('div');
+                    notice.id = 'tlFormatNotice';
+                    notice.setAttribute('role', 'alert');
+                    notice.textContent = '将当前序列改为 ' + pending + ' fps · 5 秒内再次点击确认，Esc 取消';
+                    host.appendChild(notice);
+                    control.setAttribute('aria-describedby', notice.id);
                 }
                 control.textContent = confirmText;
                 control.classList.add('tl-armed');
                 timer = setTimeout(reset, 5000);
             });
             control.addEventListener('blur', reset);
+            control.addEventListener('contextmenu', reset);
+            window.addEventListener('blur', reset);
             control.addEventListener('keydown', function (ev) {
                 if (ev.key === 'Escape') reset();
                 if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault();
@@ -516,7 +531,7 @@
 
         // 序列格式支持自定义，保留二次确认。
         confirmButton('tlSeqFmt', '1080×1920·25', '把当前序列改成 1080×1920 / 25fps',
-            '确认改格式', applySeqFormat);
+            '再次点击确认', applySeqFormat);
 
         // 入点 / 出点：按播放头设置
         btn('tlIn', '入点', '把当前播放头位置设为序列入点',

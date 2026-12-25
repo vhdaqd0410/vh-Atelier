@@ -3198,3 +3198,13 @@ button.danger{ background: var(--btn-danger-bg); color: #ffd9d9; border-color: t
 #dlBox .dl-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 11px; margin-right: 6px; }
 #dlBox .dl-badge.ok { background: #1b2a1e; color: #7fd68b; border: 1px solid #2f4a34; }
 #dlBox .dl-badge.err { background: #2a1b1b; color: #ff8a8a; border: 1px solid #4a2f2f; }
+
+#tlBar #tlSeqFmt.tl-armed, #tlBar #tlSeqFmt.tl-armed:hover {
+    color:#251906;background:#ffc165;border-color:#ffdc96;font-weight:700;
+    box-shadow:0 0 0 2px #ad733c;min-width:0;padding:0 1px;white-space:normal;line-height:1.15;
+}
+#tlFormatNotice {
+    background:#49341e;color:#ffe2ae;border:1px solid #a27138;border-left:4px solid #ffc165;
+    margin:6px 0 2px;padding:7px 10px;line-height:1.55;font-size:12px;font-weight:600;
+    border-radius:6px;overflow-wrap:anywhere;flex:1 0 100%;box-sizing:border-box;
+}
