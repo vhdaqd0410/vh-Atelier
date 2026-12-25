@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.108.4",
-  "buildTime": "2026-12-25 11:00:10",
+  "version": "1.108.5",
+  "buildTime": "2026-12-25 14:37:27",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "音效快搜逐条显示波形、时长和收藏状态，支持选择目标音轨和查看序列时间码。"
+  "notes": "主面板独立备份常用路径和剧本阅读设置，缓存为空时补回缺失项"
 }
