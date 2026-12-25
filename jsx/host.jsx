@@ -919,6 +919,53 @@ function sfxRangeTracksStr() {
     }catch(e){return '{}';}
 }
 
+// 快搜仅在打开或主动刷新时读取。播放头所在片段采用左闭右开区间。
+function sfxQuickTracksStr() {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq || seq.sequenceID == null) return JSON.stringify({error:'请先打开一个序列'});
+        var audio = seq.audioTracks;
+        if (!audio || !audio.numTracks) return JSON.stringify({error:'当前序列没有音轨'});
+        var pos = seq.getPlayerPosition();
+        if (!pos || typeof pos.seconds !== 'number' || !isFinite(pos.seconds) || pos.seconds < 0)
+            return JSON.stringify({error:'无法读取当前播放头位置'});
+        var seconds = pos.seconds, tc = '';
+        try {
+            var settings = seq.getSettings(), display = pos;
+            // 片段位置相对序列起点，时间码显示另需计入序列起始时间码。
+            if (Number(seq.zeroPoint)) {
+                display = new Time();
+                display.ticks = String(Math.round(Number(pos.ticks) + Number(seq.zeroPoint)));
+            }
+            var fmt = seq.videoDisplayFormat == null ? settings.videoDisplayFormat : seq.videoDisplayFormat;
+            tc = display.getFormatted(settings.videoFrameRate, fmt) || '';
+        } catch (formatError) {}
+        if (!tc) {
+            try {
+                app.enableQE();
+                tc = qe.project.getActiveSequence().CTI.timecode || '';
+            } catch (qeError) {}
+        }
+        var tracks = [];
+        for (var i = 0; i < audio.numTracks; i++) {
+            var track = audio[i], clips = track.clips, busy = false;
+            // Track.clips 按时间排序，避免长序列逐项跨宿主读取。
+            var lo = 0, hi = clips ? clips.numItems - 1 : -1;
+            while (lo <= hi) {
+                var mid = Math.floor((lo + hi) / 2), clip = clips[mid];
+                if (seconds < clip.start.seconds) hi = mid - 1;
+                else if (seconds >= clip.end.seconds) lo = mid + 1;
+                else { busy = true; break; }
+            }
+            tracks.push({name:String(track.name || ''), locked:!!(track.isLocked && track.isLocked()), busy:busy});
+        }
+        return JSON.stringify({sequenceID:String(seq.sequenceID), sequenceName:String(seq.name || ''),
+            timecode:String(tc || (seconds.toFixed(3) + ' 秒')), tracks:tracks});
+    } catch (e) {
+        return JSON.stringify({error:'无法读取当前音轨，请刷新后重试'});
+    }
+}
+
 function sfxInsertToTimelineStr(request) {
     try {
         var payload = request || sfxInsertPayload;
@@ -929,15 +976,18 @@ function sfxInsertToTimelineStr(request) {
         if(!monitor){
             var seq = app.project.activeSequence;
             if (!seq) return JSON.stringify({ error: '没有激活的序列' });
+            if (payload.sequenceID != null && String(seq.sequenceID) !== String(payload.sequenceID))
+                return JSON.stringify({error:'当前序列已切换，请重新选择音轨'});
             var positionSec = request ? seq.getPlayerPosition().seconds : payload.positionSec;
             if (typeof positionSec !== 'number' || !isFinite(positionSec) || positionSec < 0)
                 return JSON.stringify({ error: '无法读取播放头位置，请重新选择时间线' });
             var aTrackIndex = payload.trackIndex == null ? seq.audioTracks.numTracks - 1 : payload.trackIndex;
+            if (typeof aTrackIndex !== 'number' || aTrackIndex !== Math.floor(aTrackIndex) ||
+                    aTrackIndex < 0 || aTrackIndex >= seq.audioTracks.numTracks)
+                return JSON.stringify({error:'目标音轨不存在，请重新选择音轨'});
             var track = seq.audioTracks[aTrackIndex];
             if (!track) return JSON.stringify({ error: '目标音轨不存在，请检查插入设置' });
             if (track.isLocked && track.isLocked()) return JSON.stringify({ error: '目标音轨已锁定' });
-            if(payload.sequenceID!=null && String(seq.sequenceID)!==String(payload.sequenceID))
-                return JSON.stringify({error:'当前序列已切换，请重新选择音轨'});
         }
         var inSec = payload.inSec, outSec = payload.outSec;
         var hasRange = inSec != null || outSec != null;
@@ -997,6 +1047,15 @@ function sfxInsertToTimelineStr(request) {
             if(result===false || (typeof result==='number' && result!==0))
                 return JSON.stringify({error:'源监视器未打开，请在项目面板中检查选段'});
             return JSON.stringify({ok:true,opened:true,ranged:true,durationSec:outSec-inSec});
+        }
+        if (payload.sequenceID != null) {
+            // 导入首次使用的素材可能耗时，提交前再次确认目标仍然有效。
+            var active = app.project.activeSequence;
+            if (!active || String(active.sequenceID) !== String(payload.sequenceID))
+                return JSON.stringify({error:'当前序列已切换，请重新选择音轨'});
+            track = aTrackIndex < active.audioTracks.numTracks ? active.audioTracks[aTrackIndex] : null;
+            if (!track) return JSON.stringify({error:'目标音轨不存在，请重新选择音轨'});
+            if (track.isLocked && track.isLocked()) return JSON.stringify({error:'目标音轨已锁定'});
         }
         var ticks = String(Math.round(positionSec * TICKS));
         if (track.insertClip(projectItem, ticks, -1, aTrackIndex) === false)

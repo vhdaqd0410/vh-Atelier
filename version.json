@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.108.3",
-  "buildTime": "2026-12-24 15:34:11",
+  "version": "1.108.4",
+  "buildTime": "2026-12-25 11:00:10",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "序列格式修改增加醒目的二次确认与目标参数提示"
+  "notes": "音效快搜逐条显示波形、时长和收藏状态，支持选择目标音轨和查看序列时间码。"
 }

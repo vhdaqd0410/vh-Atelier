@@ -25,28 +25,89 @@
         cache.sort(function(a,b){return Number(b.favorite)-Number(a.favorite);});
         stamp=sig;
     }
-    var toolList=[], waveTimer, waveProc;
-    function waveform(msg){
-        clearTimeout(waveTimer);
-        if(waveProc){waveProc.kill();waveProc=null;}
-        var row=msg.rev===revision&&current[msg.id];
-        if(!row||!row.file)return;
-        waveTimer=setTimeout(function(){
+    var toolList=[], waveTimer=null, waveQueue=[], waveJobs=new Set(), waveSent=new Set(), waveCache=new Map();
+    function decodePeaks(pcm,stderr){
+        var bins=new Array(173),max=1,view=new DataView(pcm.buffer,pcm.byteOffset,pcm.length);
+        var samples=Math.floor(pcm.length/2),i=0;
+        for(var n=0;n<bins.length;n++){
+            var end=Math.ceil(samples*(n+1)/bins.length),peak=0;
+            while(i<end){
+                var amp=view.getInt16(2*i++,true);
+                if(amp<0)amp=-amp;
+                if(amp>peak)peak=amp;
+            }
+            bins[n]=peak;if(peak>max)max=peak;
+        }
+        // The preview is capped. Only the input header can establish a longer duration.
+        var match=/^  Duration:\s*(\d+):(\d\d):(\d\d(?:\.\d+)?),/m.exec(String(stderr));
+        var duration=match?Number(match[1])*3600+Number(match[2])*60+Number(match[3]):0;
+        if(!duration&&pcm.length<120*16000)duration=pcm.length/16000;
+        return {duration:duration,peaks:bins.map(function(p){return Math.round(16*Math.sqrt(p/max));})};
+    }
+    function loadWave(id){
+        var task={row:current[id],rev:revision,id:id,proc:null,cancelled:false};
+        waveJobs.add(task);
+        function active(){return !task.cancelled&&!closed&&ready&&task.rev===revision&&task.row===current[id];}
+        function finish(data){
+            waveJobs.delete(task);
+            if(data&&active()){
+                waveSent.add(id);
+                send({op:'peaks',rev:task.rev,id:id,peaks:data.peaks,duration:data.duration});
+            }
+            pumpWaves();
+        }
+        fs.stat(task.row.file,function(err,stat){
+            if(!active()||err||!stat.isFile())return finish();
+            var key=JSON.stringify([task.row.file,stat.size,stat.mtimeMs]);
+            var cached=waveCache.get(key);
+            if(cached){
+                waveCache.delete(key);waveCache.set(key,cached);
+                return finish(cached);
+            }
             var ff=path.join(root,'bin','ffmpeg-win32-x64.exe');
-            if(!fs.existsSync(ff)||!fs.existsSync(row.file)||row!==current[msg.id])return;
-            var task=waveProc=cp.execFile(ff,['-nostdin','-v','error','-i',row.file,'-t','120','-vn','-ac','1','-ar','8000','-f','s16le','pipe:1'],
-                {windowsHide:true,encoding:'buffer',timeout:9000,maxBuffer:2000000},function(err,pcm){
-                    if(task!==waveProc)return;
-                    waveProc=null;
-                    if(err||row!==current[msg.id]||!pcm.length)return;
-                    var bins=new Array(173).fill(0),max=1;
-                    for(var i=0;i+1<pcm.length;i+=2){
-                        var n=Math.floor(i*bins.length/pcm.length),amp=Math.abs(pcm.readInt16LE(i));
-                        bins[n]=Math.max(bins[n],amp);max=Math.max(max,amp);
-                    }
-                    send({op:'peaks',rev:msg.rev,id:msg.id,peaks:bins.map(function(p){return Math.round(16*Math.sqrt(p/max));})});
-                });
-        },105);
+            try{
+                task.proc=cp.execFile(ff,['-nostdin','-hide_banner','-nostats','-loglevel','info','-i',task.row.file,'-map','0:a:0','-t','120','-vn','-ac','1','-ar','8000','-f','s16le','pipe:1'],
+                    {windowsHide:true,encoding:'buffer',timeout:9000,maxBuffer:2000000},function(error,pcm,stderr){
+                        if(!active()||error||!pcm||pcm.length<2)return finish();
+                        var data=decodePeaks(pcm,stderr);
+                        waveCache.set(key,data);
+                        if(waveCache.size>256)waveCache.delete(waveCache.keys().next().value);
+                        finish(data);
+                    });
+            }catch(e){finish();}
+        });
+    }
+    function pumpWaves(){
+        if(waveTimer!==null||closed||!ready)return;
+        while(waveQueue.length&&waveJobs.size<2)loadWave(waveQueue.shift());
+    }
+    function visibleWaves(ids){
+        var wanted=new Set();
+        ids.forEach(function(id){
+            if(Number.isInteger(id)&&current[id]&&current[id].file)wanted.add(id);
+        });
+        waveSent.forEach(function(id){
+            if(wanted.has(id))wanted.delete(id);
+            else waveSent.delete(id);
+        });
+        waveJobs.forEach(function(task){
+            if(task.cancelled)return;
+            if(wanted.delete(task.id))return;
+            task.cancelled=true;
+            // Hold the slot until execFile completes, even while a cancelled process exits.
+            if(task.proc)try{task.proc.kill();}catch(e){}
+        });
+        var next=Array.from(wanted);
+        if(next.length===waveQueue.length&&next.every(function(id,i){return id===waveQueue[i];}))return;
+        clearTimeout(waveTimer);waveTimer=null;waveQueue=next;
+        if(next.length)waveTimer=setTimeout(function(){waveTimer=null;pumpWaves();},80);
+    }
+    function waveform(msg){
+        if(msg.rev!==revision||closed||!ready)return;
+        if(msg.op==='wave'){
+            waveSent.delete(msg.id);
+            visibleWaves([msg.id]);
+        }else if(Array.isArray(msg.ids))visibleWaves(msg.ids);
     }
     function search(msg){
         if(msg.finder){
@@ -54,14 +115,13 @@
             current=toolList.filter(function(t){return terms.every(function(s){return t.text.indexOf(s)>=0;});})
                 .map(function(t,i){return {id:i,title:t.title,detail:t.detail,name:t.name};});
             revision=msg.rev;
-            send({op:'rows',rev:revision,rows:current,text:current.length+' 项功能'});
+            send({op:'rows',rev:revision,rows:current,total:current.length,text:current.length+' 项功能'});
             return;
         }
-        var rows=[], text='先在音效库选择目录并扫描';
+        var rows=[], total=0, text='先在音效库选择目录并扫描';
         try {
             readIndex();
             var words=msg.q.toLowerCase().trim().split(/\s+/);
-            var total=0;
             cache.forEach(function(item){
                 if(!words.every(function(word){return item.text.indexOf(word)!==-1;}))return;
                 total++;
@@ -70,7 +130,7 @@
             if(cache.length) text=total ? (total>150?'前 150 / ':'')+total+' 项    右键收藏或定位    Shift + 空格 分词    预览前 120 秒' : '没有匹配的音效，可用文件名或目录名搜索';
         } catch(e) { if(e.code!=='ENOENT')text='音效索引暂不可读，请稍后重试或重新扫描'; }
         revision=msg.rev; current=rows;
-        send({op:'rows',rev:msg.rev,rows:rows,text:text});
+        send({op:'rows',rev:msg.rev,rows:rows,total:total,text:text});
     }
     function send(msg) {
         if(ready && child && child.stdin.writable)child.stdin.write(JSON.stringify(msg)+'\n');
@@ -120,12 +180,38 @@
                 .on('error',function(){feedback('无法打开资源管理器');});
         }catch(e){feedback('无法打开资源管理器');}
     }
+    // 轨道刷新有自己的请求号，不能改变搜索结果的 revision 或当前行。
+    function readTracks(msg){
+        var reply={op:'tracks',rev:msg.rev,ok:false,text:'',sequenceID:'',sequenceName:'',timecode:'',track:-1,tracks:[]};
+        function fail(text){reply.text=text;send(reply);}
+        try{
+            cs.evalScript('sfxQuickTracksStr()',function(raw){
+                var data;
+                try{data=JSON.parse(raw);}catch(e){}
+                if(!data||!data.sequenceID||!Array.isArray(data.tracks)||!data.tracks.length){
+                    fail((data&&data.error)||'音轨读取失败，请刷新或重新打开 Premiere');return;
+                }
+                var preferred;
+                try{preferred=hot.load().sfx;}catch(e){fail('无法读取插入设置，请检查设置文件');return;}
+                reply.sequenceID=data.sequenceID;
+                reply.sequenceName=data.sequenceName;
+                reply.timecode=data.timecode;
+                reply.tracks=data.tracks;
+                var index=Number.isInteger(preferred)&&preferred>=0?preferred:data.tracks.length-1;
+                if(index<data.tracks.length)reply.track=index;
+                else reply.text='默认音轨不存在，请重新选择音轨';
+                reply.ok=true;
+                send(reply);
+            });
+        }catch(e){fail('无法连接 Premiere，请重新打开快搜');}
+    }
     function receive(msg) {
+        if(msg.op==='tracks'){readTracks(msg);return;}
         if(msg.op==='favorite'||msg.op==='reveal'){rowAction(msg);return;}
         if(msg.op==='ready'){ready=true;configure();}
         if(msg.op==='status')report(msg.bad.length?'快捷键被占用，请更换 · '+msg.bad.map(function(k){return hot.actions[k];}).join('、'):'快捷键服务已就绪');
         if(msg.op==='action')openPanel(msg.action);
-        if(msg.op==='wave')waveform(msg);
+        if(msg.op==='wave'||msg.op==='waves')waveform(msg);
         if(msg.op==='tool'&&msg.rev===revision&&current[msg.id]&&current[msg.id].name)openPanel('finderItem',current[msg.id].name);
         if(msg.op==='query'){
             if(msg.finder&&!toolList.length){
@@ -134,15 +220,22 @@
                 toolList.unshift({name:'modelManager',title:'模型管理中心',text:'模型管理中心 模型下载 引擎',detail:'插件设置'});
                 hot.notify('needTools',{});
             }
-            current=[]; clearTimeout(queryTimer);
+            visibleWaves([]);current=[];clearTimeout(queryTimer);
             queryTimer=setTimeout(function(){search(msg);},55);
         }
         if(msg.op==='insert'){
             var row=msg.rev===revision && current[msg.id];
             if(!row||!row.file){send({op:'result',rev:msg.rev,text:'搜索结果已变化，请重新选择'});return;}
+            var target=null;
+            if(msg.track!=null&&msg.track!==-1){
+                if(!Number.isInteger(msg.track)||msg.track<0||typeof msg.sequenceID!=='string'||!msg.sequenceID.trim()){
+                    send({op:'result',rev:msg.rev,ok:false,text:'音轨选择已失效，请刷新后重选'});return;
+                }
+                target={track:msg.track,sequenceID:msg.sequenceID};
+            }
             hot.insert(cs,'sfx',row.file,null,null,function(res){
                 send({op:'result',rev:msg.rev,ok:!!res.ok,text:res.ok?'已插入 A'+(res.trackIndex+1)+' · '+row.title:res.error});
-            });
+            },target);
         }
     }
     function start(){
@@ -158,7 +251,7 @@
             lines.forEach(function(line){try{receive(JSON.parse(line));}catch(e){report('处理快捷键失败 · '+e.message);}});
         });
         child.on('close',function(){
-            ready=false; child=null;
+            ready=false; child=null;visibleWaves([]);current=[];clearTimeout(queryTimer);
             if(!closed && retry++<2){restart=setTimeout(start,1200);return;}
             if(!closed)report('快捷键服务已停止，重开 Premiere 后重试');
             clean();
@@ -178,7 +271,7 @@
         if(ready)send({op:'open'});else report(last || '正在准备快捷键服务');
     });
     window.addEventListener('unload',function(){
-        closed=true;clearTimeout(waveTimer);if(waveProc)waveProc.kill();clearTimeout(restart);clearTimeout(queryTimer);
+        closed=true;visibleWaves([]);waveCache.clear();clearTimeout(restart);clearTimeout(queryTimer);
         if(child){send({op:'exit'});child.stdin.end();}else clean();
     });
     try {

@@ -70,7 +70,7 @@ class QuickWindowTest {
                     for(int i=0;i<=20;i++)for(int j=0;j<=20;j++){
                         var p=new Point(a.Left+i*(a.Width-1)/20,a.Top+j*(a.Height-1)/20);
                         var r=(Rectangle)place.Invoke(null,new object[]{p,a});
-                        Check(a.Contains(r)&&!r.Contains(p)&&r.Height>=194&&r.Width==552,"placement "+a+" "+p+" "+r);
+                        Check(a.Contains(r)&&!r.Contains(p)&&r.Width==480&&r.Height>=200&&r.Height<=360,"placement "+a+" "+p+" "+r);
                         if(p.Y-a.Top>=450)Check(r.Bottom<=p.Y-32,"should open above");
                         n++;
                     }
