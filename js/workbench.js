@@ -63,6 +63,9 @@
         else add(group);
     });
 
+    var episode=document.getElementById('epOpen');
+    if (episode) entries.push({name:'episode',title:'时间线',label:'本集',group:find,button:episode,
+        index:'本集 时间线 查找台词 台词定位 剧本 对白 审片 批注 待改 时间码 字幕 srt'});
     var models=document.getElementById('atModels');
     if(models)entries.push({name:'modelManager',title:'插件设置',label:'模型管理中心',group:find,button:models,
         index:'模型管理中心 模型下载 本地模型 引擎 安装 cosyvoice3 whisper funasr audio.cpp'});
@@ -171,7 +174,7 @@
         if (!entry) return;
         closeFinder();
         entry.button.click();
-        if(entry.button===models)return;
+        if(entry.button===models||entry.button===episode)return;
         var anchor = entry.group.offsetWidth ? entry.group : find;
         anchor.focus({ preventScroll: true });
     }

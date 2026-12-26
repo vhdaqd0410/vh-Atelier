@@ -26,7 +26,7 @@ const ameBody = ex.slice(iAme, iElse);
 ok('AME 分支体内不含 meExport', ameBody.indexOf('meExport(') < 0,
    ameBody.indexOf('meExport(') >= 0 ? '请检查 AME 分支是否误用 PR 直渲' : '');
 ok('AME 分支记录任务到 ameJobs', ameBody.indexOf('ameJobs.push') >= 0);
-ok('AME 分支入队后立即恢复轨道', ameBody.indexOf('await unmute()') >= 0);
+ok('AME 分支入队后立即恢复轨道', ameBody.includes('+ guard') && /finally\s*\{[\s\S]{0,300}setMute\(previous\[slot\]\)/.test(host) && !ex.includes('meUnmuteAll()'));
 ok('AME 分支体量合理（说明真的做了入队）', ameBody.length > 400, ameBody.length);
 
 // ---- 入队前后置条件 ----

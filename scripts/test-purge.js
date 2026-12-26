@@ -41,7 +41,7 @@ function testPurge() {
 
   // 其他命名空间或类型不符的同前缀条目都要保持原样。
   const keep = ['someone_else/keep.txt', 'vh_cx_file.txt', 'vh_link_dir/keep.txt', 'vh_link_1.srt',
-    'ws_subtitle_backup/keep.txt', 'vc_clone_backup/keep.txt'];
+    'ws_subtitle_backup/keep.txt', 'vc_clone_backup/keep.txt', 'vc_clone/clone_1.wav'];
   for (const name of keep) {
     const p = path.join(sandbox, name);
     fs.mkdirSync(path.dirname(p), { recursive: true });

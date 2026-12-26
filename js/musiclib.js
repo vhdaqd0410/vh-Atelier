@@ -46,6 +46,7 @@
     var rootDir = '';
     var treeRoot = null;
     var favFilter = false;
+    var searchWholeLibrary = false;
     var searchTimer = null;
     var composing = false;
     var sortKey = 'ctime';     // ctime/name/mtime/size/type
@@ -127,7 +128,7 @@
 
     // ================= 扫描构建目录树 =================
     var scanVersion = 0;
-    function* buildTree(root) {
+    function* buildTree(root, refreshing) {
         var rootNode = { abs: root, name: path.basename(root) || root, depth: 0, children: [], parent: null, dirs: 0, files: 0 };
         var stack = [rootNode];
         while (stack.length) {
@@ -135,7 +136,7 @@
             yield;
             var items;
             try { items = fs.readdirSync(node.abs, { withFileTypes: true }); }
-            catch (e) { if (node === rootNode) throw e; continue; }
+            catch (e) { if (node === rootNode || refreshing) throw e; continue; }
             var music = [];
             for (var i = 0; i < items.length; i++) {
                 if (i % 64 === 63) yield;
@@ -172,9 +173,9 @@
         return rootNode;
     }
 
-    function scanAndCache(dirPath) {
+    function scanAndCache(dirPath, refreshing) {
         if (dirPath !== rootDir) return;
-        var ticket = ++scanVersion, walk = buildTree(dirPath), t0 = Date.now();
+        var ticket = ++scanVersion, walk = buildTree(dirPath, refreshing), t0 = Date.now();
         setStatus('正在扫描 ' + dirPath + ' ...', '');
         setTimeout(function advance() {
             if (ticket !== scanVersion || dirPath !== rootDir) return;
@@ -202,14 +203,13 @@
                 });
                 try {
                     if (!fs.existsSync(collectDir)) fs.mkdirSync(collectDir, { recursive: true });
-                    fs.writeFileSync(treeCacheFile, JSON.stringify(slim), 'utf8');
+                    if (window.VHLibraryRefresh) window.VHLibraryRefresh.save(treeCacheFile,slim);
+                    else fs.writeFileSync(treeCacheFile, JSON.stringify(slim), 'utf8');
                 } catch (e) {}
                 log('scan done ' + dirPath + ' dirs=' + allDirs.length + ' music=' + slim.music.length + ' in ' + (Date.now() - t0) + 'ms');
                 renderTree();
-                // 默认选中根目录
-                selectDir(dirPath);
-                // 后台刷新完成后：把上次浏览的子目录找回来（缓存加载时可能因树未完整失败）
-                restoreMlCurDir();
+                // selectDir 会写入偏好，先选根目录会覆盖原子目录。
+                if (!restoreMlCurDir()) selectDir(dirPath);
                 setStatus('扫描完成：' + allDirs.length + ' 个文件夹，' + slim.music.length + ' 首音乐', 'ok');
             } catch (e) {
                 setStatus('扫描出错: ' + e.message, 'err');
@@ -269,8 +269,10 @@
     function flattenTree(root) {
         allDirs = [];
         dirChildren = {};
+        fileByPath = Object.create(null);
         (function walk(n) {
             allDirs.push(n);
+            (n.music || []).forEach(function (file) { fileByPath[file.fullPath] = file; });
             if (!dirChildren[n.abs]) dirChildren[n.abs] = [];
             n.children.forEach(function (c) { dirChildren[n.abs].push(c); walk(c); });
         })(root);
@@ -354,15 +356,36 @@
         if (probe.toLowerCase() === normRoot) return;
         var node = null;
         while (probe && probe.length >= path.normalize(rootDir).length) {
-            var n = findNode(probe);
+            var n = findNode(probe) || allDirs.find(function (entry) {
+                return path.normalize(entry.abs).toLowerCase() === probe.toLowerCase();
+            });
             if (n) { node = n; break; }
             var parentDir = path.dirname(probe);
             if (parentDir === probe) break;
             probe = parentDir;
         }
-        if (node) {
+        if (node && !node.__excluded) {
             selectDir(node.abs);
+            return true;
         }
+    }
+    // 分类目录本身没放音频时，直接浏览其子目录；有直属曲目时保留原有单层浏览。
+    var includesChildren = false;
+    function filesForNode(node) {
+        includesChildren=false;
+        if (!node || node.__excluded) return [];
+        var list=(node.music || []).slice();
+        if (!list.length) {
+            (function walkChildren(parent) {
+                (parent.children || []).forEach(function (child) {
+                    if (child.__excluded) return;
+                    (child.music || []).forEach(function (file) {list.push(file);});
+                    walkChildren(child);
+                });
+            })(node);
+            includesChildren=!!list.length;
+        }
+        return list;
     }
     function selectDir(abs) {
         if (!abs) return;
@@ -372,10 +395,10 @@
         var n = findNode(abs);
         if (n) { var p = n.parent; while (p) { p.__open = true; p = p.parent; } }
         collapseRender();
-        // 载入该目录音乐（直接层），并确保 fileByPath 有当前层数据供 ensureWave 查
+        // 载入选中目录的音乐，保留真实路径供波形、拖动和插入使用。
         var files = [];
         if (n) {
-            files = (n.music || []).slice();
+            files = filesForNode(n);
             files.forEach(function (m) { fileByPath[m.fullPath] = m; });
         }
         visibleDirFiles = files;
@@ -415,11 +438,25 @@
 
     function currentFiltered(files) {
         var kw = el.search.value.trim().toLowerCase();
+        if (searchWholeLibrary) {
+            files = [];
+            allDirs.forEach(function (dir) {
+                if (!dir.__excluded && dir.music) dir.music.forEach(function (file) { files.push(file); });
+            });
+        }
         if (favFilter) files = files.filter(function (f) { return isFav(f.fullPath); });
-        if (kw) files = files.filter(function (f) {
-            var base = path.basename(f.name, path.extname(f.name)).toLowerCase();
-            return base.indexOf(kw) >= 0;
-        });
+        if (searchWholeLibrary && path.isAbsolute(kw)) {
+            var exact = path.normalize(kw);
+            return files.filter(function(f){return path.normalize(f.fullPath).toLowerCase()===exact;});
+        }
+        if (kw) {
+            var parts = kw.replace(/[\\/]/g,path.sep).split(/\s+/);
+            files = files.filter(function (f) {
+                var text = (searchWholeLibrary || includesChildren ? f.dir + path.sep : '') + path.basename(f.name, path.extname(f.name));
+                var lower = text.toLowerCase();
+                return parts.every(function (word) { return lower.indexOf(word) >= 0; });
+            });
+        }
         return sortFiles(files);
     }
 
@@ -441,12 +478,31 @@
         unmountAll();
         el.spacer.style.height = (visibleFiles.length * ITEM_H) + 'px';
         el.empty.style.display = visibleFiles.length === 0 ? '' : 'none';
-        el.empty.textContent = el.search.value.trim() ? '当前目录没有匹配的音乐' : '该目录下没有音乐';
-        el.count.textContent = (visibleFiles.length ? '显示 ' + visibleFiles.length + ' 首' : '');
+        var scope = searchWholeLibrary ? '全库' : includesChildren ? '含子目录' : '当前目录';
+        el.search.placeholder = searchWholeLibrary ? '全库搜索音乐' : includesChildren ? '搜索当前目录及子目录' : '搜索当前目录';
+        el.empty.textContent = !treeRoot ? '选取音乐文件夹并扫描，建立音乐库' :
+            scope + (favFilter ? '的收藏' : '') + (el.search.value.trim() ? '没有匹配的音乐' : '中暂无音乐');
+        el.count.textContent = scope + (favFilter ? '收藏' : '') + ' · ' + visibleFiles.length + ' 首';
         el.list.scrollTop = 0;
         renderWindow();
     }
     function renderWindow() {
+        // 根据真正的列表宽度切换单行 / 双行。保留滚动锚点和已加载的播放器。
+        var width = el.list.clientWidth;
+        if (width) {
+            var compact = width<490;
+            var rowHeight = compact ? 70 : 56;
+            if (ITEM_H!==rowHeight) {
+                var firstRow=el.list.scrollTop/ITEM_H;
+                ITEM_H=rowHeight;
+                el.list.classList.toggle('vh-stacked',compact);
+                el.spacer.style.height=(visibleFiles.length*ITEM_H)+'px';
+                Object.keys(renderedMap).forEach(function (file) {
+                    renderedMap[file].style.top=(visibleIdx[file]*ITEM_H)+'px';
+                });
+                el.list.scrollTop=firstRow*ITEM_H;
+            }
+        }
         var st = el.list.scrollTop;
         var viewH = el.list.clientHeight || 300;
         var start = Math.max(0, Math.floor(st / ITEM_H) - WINDOW_PAD);
@@ -952,16 +1008,23 @@
     }
 
     // ================= 插入时间线 =================
-    function insertToTimeline(f, inSec, outSec) {
+    function insertToTimeline(f, inSec, outSec, target) {
         if (busy) return;
         busy = true;
+        if (window.VHTrackChoice) window.VHTrackChoice();
         setStatus('正在插入 ' + f.name + '…', '');
         window.VHKeys.insert(csInterface, 'musiclib', f.fullPath, inSec, outSec, function (data) {
             busy = false;
-            if (!data.ok) { setStatus(data.error || '插入失败', 'err'); return; }
+            if (!data.ok) {
+                setStatus(data.error || '插入失败', 'err');
+                if (window.VHTrackChoice) window.VHTrackChoice(el.status,f.name,data,function (chosen) {
+                    insertToTimeline(f,inSec,outSec,chosen);
+                });
+                return;
+            }
             setStatus('已插入 A' + (data.trackIndex + 1) + ' · ' + formatDur(data.positionSec) +
                 (data.ranged ? ' · 选段 ' + data.durationSec.toFixed(2) + ' 秒' : '') + ' · ' + f.name, 'ok');
-        });
+        }, target);
     }
 
     // ================= 右键菜单 =================
@@ -1043,7 +1106,6 @@
         var chosen = (result.data && result.data.length) ? result.data[0] : null;
         if (!chosen) { setStatus('', ''); return; }
         el.dir.value = chosen;
-        try { localStorage.setItem('mllibDir', chosen); } catch (e) {}
         setStatus('已选择目录: ' + chosen, 'ok');
         doLoad(chosen, true);
     }
@@ -1051,18 +1113,30 @@
     // ================= 加载入口（缓存优先） =================
     function doLoad(dirPath, forceScan) {
         if (!dirPath || busy) return;
+        try {
+            if (!fs.statSync(dirPath).isDirectory()) throw Error();
+        } catch (err) { setStatus('目录不可访问，已保留原音乐库。请检查 ' + dirPath, 'err'); return; }
         rootDir = dirPath;
         try { localStorage.setItem('mllibDir', dirPath); } catch (e) {}
         el.dir.value = dirPath;
-        if (!fs.existsSync(dirPath)) { setStatus('目录不存在: ' + dirPath, 'err'); return; }
 
         // 尝试缓存
         if (!forceScan && loadTreeCache(dirPath)) {
             renderTree();
-            selectDir(dirPath);
-            restoreMlCurDir();
+            if (!restoreMlCurDir()) selectDir(dirPath);
             setStatus('已加载缓存，后台刷新中...', 'ok');
-            setTimeout(function () { scanAndCache(dirPath); }, 100);
+            var checkVersion = ++scanVersion;
+            var current = function () { return checkVersion === scanVersion && dirPath === rootDir; };
+            setTimeout(function () {
+                if (!current()) return;
+                if (!window.VHLibraryRefresh) return scanAndCache(dirPath);
+                window.VHLibraryRefresh.verify(dirPath,null,allDirs,AUDIO_EXTS,excl,current).then(function (state) {
+                    if (!current()) return;
+                    if (state === 'changed') scanAndCache(dirPath, true);
+                    else if (state === 'offline') setStatus('目录暂时不可读，已保留上次索引', 'warn');
+                    else if (state === 'same') setStatus('已核对 ' + treeRoot.files + ' 首音乐 · 同名替换后可重新扫描', 'ok');
+                });
+            }, 150);
             return;
         }
         scanAndCache(dirPath);
@@ -1079,6 +1153,27 @@
         function applySearch() {
             setVisibleFiles(currentFiltered(visibleDirFiles));
         }
+        var scopeButton = document.getElementById('btnMllibScope');
+        var starButton = document.getElementById('btnMllibFav');
+        el.search.addEventListener('vh:libraryFind', function (event) {
+            searchWholeLibrary = true; favFilter = false;
+            scopeButton.setAttribute('aria-pressed','true');
+            starButton.setAttribute('aria-pressed','false');
+            el.search.placeholder = '全库搜索音乐';
+            el.search.value = event.detail;
+            applySearch(); el.search.select();
+        });
+        scopeButton.addEventListener('click', function () {
+            searchWholeLibrary = !searchWholeLibrary;
+            scopeButton.setAttribute('aria-pressed', String(searchWholeLibrary));
+            el.search.placeholder = searchWholeLibrary ? '全库搜索音乐' : '搜索当前目录';
+            applySearch();
+        });
+        starButton.addEventListener('click', function () {
+            favFilter = !favFilter;
+            starButton.setAttribute('aria-pressed', String(favFilter));
+            applySearch();
+        });
         function queueSearch(ev) {
             clearTimeout(searchTimer);
             if (composing || ev.isComposing) return;
@@ -1089,6 +1184,9 @@
         el.search.addEventListener('compositionend', function (ev) { composing = false; queueSearch(ev); });
         el.search.addEventListener('input', queueSearch);
         el.list.addEventListener('scroll', renderWindow);
+        if (window.ResizeObserver) new ResizeObserver(function () {
+            if (el.list.clientHeight) renderWindow();
+        }).observe(el.list);
 
         // 排序控件
         if (el.sort) el.sort.addEventListener('change', function () {
@@ -1257,7 +1355,7 @@
             // 若正在浏览受影响的目录，刷新列表（新歌按当前排序可见）
             var curNode = curDir ? findNode(curDir) : null;
             if (curNode) {
-                var cf = (curNode.music || []).slice();
+                var cf = filesForNode(curNode);
                 cf.forEach(function (mm) { fileByPath[mm.fullPath] = mm; });
                 visibleDirFiles = cf;
                 setVisibleFiles(currentFiltered(cf));

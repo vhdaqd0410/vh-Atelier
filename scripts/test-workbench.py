@@ -115,9 +115,9 @@ stage.onload = () => {
         const expectedTools=all('.ws-group').flatMap(group=>{
             const tabs=all('.ws-subtabs[data-group="'+group.dataset.group+'"] .tab');
             return tabs.length?tabs.map(btn=>btn.dataset.tab):[group.dataset.group];
-        }).concat('modelManager');
+        }).concat('modelManager','episode');
         const actualTools=all('#atResults [role="option"]').map(el=>el.id.replace(/^atResult-/,''));
-        check(doc.activeElement===$('#atQuery') && expectedTools.length===29 &&
+        check(doc.activeElement===$('#atQuery') && expectedTools.length===30 &&
               JSON.stringify(actualTools.sort())===JSON.stringify(expectedTools.sort()),'快捷键和全部入口');
         query('不存在的词');
         key('#atQuery','Enter');

@@ -7,7 +7,8 @@
     var sections={keys:'快捷键',paths:'目录',models:'模型管理',tracks:'工具栏与插入'};
     var fields=[
         ['paths','sfxDir','音效库'],['paths','mllibDir','音乐库'],['paths','mediaRoot','添加素材根目录'],
-        ['paths','vh_clip_out_dir','音乐库拖放选段保存目录'],['paths','audioOut','朗读与克隆输出'],['paths','vh_music_dl_dir','网易云下载'],
+        ['paths','modelOutput','模型成品总目录'],['paths','audioOut','朗读与克隆单独保存到（可选）'],
+        ['paths','vh_clip_out_dir','音乐库拖放选段保存目录'],['paths','vh_music_dl_dir','网易云下载'],
         ['paths','soundtrack_dl_dir','聚合搜歌下载'],
         ['models','vh_ac_pkg_v1','音频工坊 · audio.cpp','audiocpp_cli.exe'],
         ['models','vh_cosy_root','克隆 · CosyVoice','pretrained_models'],
@@ -81,6 +82,7 @@
     }
     function pathValue(key){
         if(key==='mediaRoot')return '';
+        if(key==='modelOutput')return window.__vhAudioOut.getRootChoice ? window.__vhAudioOut.getRootChoice() : '';
         if(key==='audioOut')return window.__vhAudioOut.getCustom();
         return localStorage.getItem(key)||'';
     }
@@ -95,6 +97,18 @@
             var row=add(p,'div','','pref-row'),input=add(row,'input');
             input.id=label.htmlFor;input.value=value;initial[key]=value;
             input.placeholder=key==='vh_clip_out_dir'?'文档 / vh-Atelier / 音频选段':f[3]?'自动探测':key==='mediaRoot'?'添加目录，保留原有收藏':'使用原默认位置';
+            if(key==='modelOutput') {
+                input.placeholder=window.__vhAudioOut.defaultRoot||'文档 / vh-Atelier / 主版模型产物';
+                var warning=add(p,'div','','pref-output');
+                add(warning,'strong','已导入工程的文件请勿清理');
+                add(warning,'p','字幕和声音按类型保存，修改目录只影响新任务。配音单独指定时优先使用下方目录。');
+                add(warning,'button','打开当前成品目录').onclick=function () {
+                    var output=window.__vhAudioOut;
+                    var dir=output.outputRoot(), ready=output.probe(dir);
+                    if(ready.ok) output.openDir(dir);else warning.querySelector('strong').textContent=ready.msg;
+                };
+            }
+            if(key==='audioOut')input.placeholder='留空时跟随上方成品总目录';
             add(row,'button','浏览').onclick=function(){
                 window.__vhAudioOut.browse(input.value,function(dir){if(dir&&active)input.value=dir;});
             };
@@ -200,7 +214,10 @@
             if(JSON.stringify(config)!==JSON.stringify(next))hot.save(next);
             list.forEach(function(f){
                 var k=f[1],v=$('#pref-'+k).value.trim();
-                if(k==='audioOut'){var r=window.__vhAudioOut.setDir(v);if(!r.ok)throw Error(r.msg);}
+                if(k==='audioOut'||k==='modelOutput'){
+                    var r=k==='audioOut'?window.__vhAudioOut.setDir(v):window.__vhAudioOut.setRoot(v);
+                    if(!r.ok)throw Error(r.msg);
+                }
                 else if(k==='mediaRoot'){
                     var roots=JSON.parse(localStorage.getItem('vh_media_roots')||'[]');
                     if(v&&roots.indexOf(v)<0){roots.push(v);localStorage.setItem('vh_media_roots',JSON.stringify(roots));}

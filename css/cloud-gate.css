@@ -1,0 +1,21 @@
+#enService {box-sizing:border-box;min-width:0;flex:0 0 auto;margin:0 0 8px;border-radius:8px;background:#1c2936;border:1px solid #304761;padding:10px 12px;color:#eef5fe;font:12px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;}
+#enService header,#enService>div,#enAccountPrivacy>div>div:last-child {display:flex;align-items:center;flex-wrap:wrap;gap:7px;}
+#enService header strong{color:#edf5ff;font-weight:600;font-size:13px}
+#enService header span {color:#98b5d2}
+#enService p {margin:5px 0 8px;color:#b7c7d7}
+#enNetworkNote {color:#b1d2f5;flex:1 0 76px;}
+#enService [hidden],#enAccountPrivacy [hidden]{display:none!important}
+#enService button,#enAccountPrivacy button {flex:0 0 auto;box-sizing:border-box;color:#c6d6e6;min-height:27px;font-size:12px;padding:4px 9px;background:#243548;border:1px solid #425972;border-radius:6px;cursor:pointer;}
+#enService button:disabled{opacity:.6}
+#enService #enConnect {border-color:#8cc6fd;background:#8cc6fd;color:#10263a;font-weight:600;}
+#enService[data-connection] p {display:none}
+#enService[data-connection] #enNetworkNote{margin-top:4px}
+#enService[data-connection="legacy-once"] {background:#2c251c;border-color:#634b32;}
+#enService[data-connection="legacy-once"] #enNetworkNote {color:#f8c98b;}
+#enAccountPrivacy {z-index:2147480900!important}
+#enAccountPrivacy input[type="checkbox"]{margin:0}
+#enAccountPrivacy button.en-go {background:#8ed7c9;color:#102630}
+#enAccountPrivacy>div>div:last-child {justify-content:flex-end}
+#enAccountPrivacy>div>div:first-child+div {color:#b9cbdb!important;font-size:12px!important}
+#enAccountPrivacy input[type="text"],#enAccountPrivacy input[type="password"]{background:#101a25!important;border-color:#41576e!important;}
+#enAccountPrivacy button:hover,#enService button:hover{filter:brightness(1.12)}

@@ -569,8 +569,10 @@
             return;
         }
 
-        var outDir = path.join(extRoot, 'collect', 'audiocpp', 'sep', new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14));
-        try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+        var dest = window.__vhAudioOut.ensure('sep');
+        if(!dest.ok){setSepStatus(dest.msg,'err');return;}
+        var outDir = path.join(dest.dir, Date.now().toString());
+        try { fs.mkdirSync(outDir); } catch (e) {setSepStatus('无法创建成品目录 '+e.message,'err');return;}
         state.sepRunning = true;
         if (state.sepBtn) state.sepBtn.disabled = true;
         if (state.stemsBox) state.stemsBox.innerHTML = '';
@@ -847,8 +849,9 @@
             if (err) { state.sfxRunning = false; if (state.sfxBtn) state.sfxBtn.disabled = false; setSfxStatus('模型不可用：' + err.message, 'err'); return; }
             var cli = path.join(pkgOf(), 'audiocpp_cli.exe');
             if (!fs.existsSync(cli)) { state.sfxRunning = false; if (state.sfxBtn) state.sfxBtn.disabled = false; setSfxStatus('找不到 audiocpp_cli.exe', 'err'); return; }
-            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'sfx');
-            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var dest = window.__vhAudioOut.ensure('sfx');
+            if(!dest.ok){state.sfxRunning=false;state.sfxBtn.disabled=false;setSfxStatus(dest.msg,'err');return;}
+            var outDir = dest.dir;
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
             var out = path.join(outDir, 'sfx_' + stamp + '_' + Date.now() + '.wav');
             var args = ['--task', 'gen', '--family', 'stable_audio', '--model', model, '--backend', backend(),
@@ -1055,8 +1058,9 @@
             if (err) { state.musicRunning = false; if (state.musicBtn) state.musicBtn.disabled = false; setMusicStatus('模型不可用：' + err.message, 'err'); return; }
             var cli = path.join(pkgOf(), 'audiocpp_cli.exe');
             if (!fs.existsSync(cli)) { state.musicRunning = false; if (state.musicBtn) state.musicBtn.disabled = false; setMusicStatus('找不到 audiocpp_cli.exe', 'err'); return; }
-            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'music');
-            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var dest = window.__vhAudioOut.ensure('music');
+            if(!dest.ok){state.musicRunning=false;state.musicBtn.disabled=false;setMusicStatus(dest.msg,'err');return;}
+            var outDir = dest.dir;
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
             var out = path.join(outDir, 'music_' + stamp + '_' + Date.now() + '.wav');
             var args = ['--task', 'gen', '--family', 'ace_step', '--model', model, '--backend', backend(),
@@ -1173,7 +1177,8 @@
             try {
                 stateC.mounted = window.__acCreate.mount(box, {
                     collectDir: path.join(extRoot, 'collect'),
-                    outDir: path.join(extRoot, 'collect', 'audiocpp', 'creations'),
+                    outDir: window.__vhAudioOut.getDir('creations'),
+                    getOutput: function () { return window.__vhAudioOut.ensure('creations'); },
                     log: log,
                     insert: function (f) {
                         insertAtPlayhead(f, 2, function (message, type) {
@@ -1306,11 +1311,12 @@
                 var msg = r.buf.toString('utf8').slice(0, 300);
                 throw new Error('HTTP ' + r.status + '：' + msg);
             }
-            var outDir = path.join(extRoot, 'collect', 'audiocpp', 'out');
-            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var target=window.__vhAudioOut.ensure('voices');
+            if(!target.ok)throw Error(target.msg);
+            var outDir=target.dir;
             var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-            var out = path.join(outDir, 'ac_' + stamp + '.wav');
-            fs.writeFileSync(out, r.buf);
+            var out = path.join(outDir, 'ac_' + stamp + '_' + Date.now() + '.wav');
+            fs.writeFileSync(out, r.buf,{flag:'wx'});
             state.outWav = out;
             mountWave(state.outWave, out, 60);
             var rtf = r.headers['x-audiocpp-rtf'];

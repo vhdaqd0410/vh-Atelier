@@ -1248,10 +1248,13 @@
 
         var tmpDir = path.join(os.tmpdir(), 'vc_clone');
         if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-        var outWav = path.join(tmpDir, 'clone_' + Date.now() + '.wav');
-        var cfgPath = path.join(tmpDir, 'clone_cfg.json');
+        var runKey = Date.now()+'_'+Math.random().toString(36).slice(2);
+        var outWav = path.join(tmpDir, 'clone_' + runKey + '.wav');
+        var cfgPath = path.join(tmpDir, runKey + '_clone_cfg.json');
         var output = window.__vhAudioOut;
-        var destination = output && output.getCustom ? output.getCustom() : '';
+        var targetDir = output.ensure('clone');
+        if (!targetDir.ok) { setStatus(targetDir.msg, 'err'); return; }
+        var destination = targetDir.dir;
 
         var cfg;
         if (isVolc) {
@@ -1293,7 +1296,10 @@
             try{
                 nativeCmd=window.VHModels.command(mode,{ref:refWavPath,out:outWav,text:ttsText,transcript:refText,instruction:instructText,speed:speed});
             }catch(e){setStatus(e.message,'err');return;}
-        }else fs.writeFileSync(cfgPath, JSON.stringify(cfg), 'utf8');
+        }else {
+            try {fs.writeFileSync(cfgPath,JSON.stringify(cfg),{encoding:'utf8',flag:'wx'});}
+            catch(writeError) {setStatus('临时任务文件写入失败，请检查磁盘或重试','err');return;}
+        }
 
         var modeName = { clone: '克隆', instruct: '情绪指令', cross: '跨语言' }[mode] || '克隆';
         stopRequested = false;
@@ -1314,6 +1320,7 @@
             timeout: 1800000,
             maxBuffer: 1024 * 1024 * 50
         }, function (error, stdout, stderr) {
+            if(!cpp) try {fs.unlinkSync(cfgPath);} catch(ignoreCleanup) {}
             cloneProc = null;
             stopCloneTick();
             if (stopRequested) {
@@ -1355,11 +1362,12 @@
                 setStatus('克隆失败: ' + (res.error || '未知错误'), 'err');
                 return;
             }
-            var saveWarning = '';
             if (destination && output.saveClone) {
                 try { res.out = output.saveClone(res.out, destination); }
                 catch (saveError) {
-                    saveWarning = '自定义目录保存失败，已保留临时成品 ' + res.out + '（' + saveError.message + '）';
+                    setBusy(false);
+                    setStatus('保存失败，未挂接临时文件。请将 ' + res.out + ' 另存到安全目录。' + saveError.message,'err');
+                    return;
                 }
             }
             lastOutWav = res.out;
@@ -1398,7 +1406,7 @@
                     '<span class="k">RTF</span> ' + res.rtf + '<br>' +
                     '<span class="k">产物</span> ' + res.out;
             }
-            setStatus(saveWarning || '已生成，可试听或直接拖到时间轴。', saveWarning ? 'warn' : 'ok');
+            setStatus('已保存 ' + res.out + '，可试听或拖到时间轴。','ok');
         });
 
         // 读取 stderr 里的 STAGE 标记，更新进度

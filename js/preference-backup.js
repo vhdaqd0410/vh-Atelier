@@ -4,12 +4,14 @@
     'use strict';
     var product = 'com.vh.atelier';
     var keys = [
+        'vh.library.tree.Sfx','vh.library.tree.Mllib',
         'sfxDir','sfxCurDir','sfxSubdir','mllibDir','mllibCurDir','mllibSubdir','mllibSort','mllibSortAsc',
         'vh_media_roots','vh_media_cur','vh_media_lastdir','vh_media_lastproj','mdCurDir',
         'vh_script_marks','vh_script_recent','vh_script_reading','vh_check_memory_v1',
         'vh_proj_roots','vh_progress_wb_yaml','vh.timeline.defaults.v1','vh_sub_lang_v1',
         'musicDir','aigeiDir','vh_music_dl_dir','vh_musicagg_dl_dir','soundtrack_dl_dir','vh_bgm_song_dl_dir',
         'vh_netdisk_dldir','vh_clip_out_dir','vh_sfx_capture_dir','vh_audio_out_v1','vh_cosy_lastdir',
+        'vh_export_channel','pr_me_autofill_v1','pr_me_versions_v1','pr_me_manifest','pr_me_subtitle_cfg',
         'pr_me_delivery_root','pr_me_lastdir','vh_cx_lastdir','vh_vsr_outdir','vh_localup_hist_dir',
         'vh_cosy_root','vh_ac_pkg_v1','vh_vc_pkg_v1','vh_vc_engine_v1','vh_vc_src_v1'
     ];

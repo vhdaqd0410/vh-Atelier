@@ -198,7 +198,7 @@ function testMusiclib(then){
 
     // 选中 B → 列表为空
     rB2.click();
-    ok('选中 B 后列表为空', (countEl.textContent||'')==='', JSON.stringify(countEl.textContent));
+    ok('选中 B 后列表为空', countEl.textContent==='当前目录 · 0 首' && sandbox.document.getElementById('mllibSpacer').style.height==='0px', JSON.stringify(countEl.textContent));
     rA2.click();
     ok('选中 A 仍有 1 首（直接层）', (countEl.textContent||'').indexOf('1')>=0, JSON.stringify(countEl.textContent));
 

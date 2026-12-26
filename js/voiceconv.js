@@ -538,8 +538,9 @@
                 return;
             }
 
-            var outDir = path.join(extRoot, 'collect', 'vc_out');
-            try { fs.mkdirSync(outDir, { recursive: true }); } catch (e) {}
+            var location = window.__vhAudioOut.ensure('vc');
+            if(!location.ok){setRunning(false);setStatus(location.msg,'err');return;}
+            var outDir = location.dir;
             var steps = clampInt(el.steps, 4, 100, 30);
             var args = [path.join(extRoot, 'py', 'vcv_run.py'),
                 '--pkg', state.pkg,

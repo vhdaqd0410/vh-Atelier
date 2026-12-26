@@ -41,6 +41,7 @@
   var enTaskHint = document.getElementById('enTaskHint');
   var enAccount = document.getElementById('enAccount');
   var enAccHint = document.getElementById('enAccHint');
+  var cloudGate = window.VHCloudGate;
   var enTaskPickAll = document.getElementById('enTaskPickAll');
   var enTaskDlSel = document.getElementById('enTaskDlSel');
   var enTaskExpand = document.getElementById('enTaskExpand');
@@ -196,7 +197,7 @@
 
   // 拉取超分站文件夹列表填充下拉（调 python folders --json，登录态自动）
   function loadFolders() {
-    if (!enFolder) return;
+    if (!enFolder || !cloudGate || !cloudGate.connected()) return;
     var py = findPy();
     var root = locateExtRoot();
     var script = root ? path.join(root, 'py', 'enhance_client.py') : '';
@@ -204,7 +205,7 @@
     var cp = require('child_process');
     var cur = enFolder.value;
     enFolder.innerHTML = '<option value="">加载中…</option>';
-    cp.exec('"' + py + '" "' + script + '" folders --json', { windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, function (err, stdout) {
+    cp.execFile(py, [script, 'folders', '--json'], cloudGate.options({maxBuffer:8 * 1024 * 1024,encoding:'utf8'}), function (err, stdout) {
       try {
         var arr = JSON.parse(String(stdout || '').trim().split(/\r?\n/).pop());
         if (!Array.isArray(arr)) throw new Error('not array');
@@ -403,6 +404,7 @@
   // 提交任务（超分 / 去字幕共用），返回 task_id
   // erase 模式：走火山 VOD 上传（applyVodUpload → PUT → commitVodUpload → createTask）
   function submitMode(file, folderId, resolution, mode) {
+    if (!cloudGate || !cloudGate.connected()) return Promise.reject(Error('第三方服务未连接，未上传'));
     return new Promise(function (resolve, reject) {
       var py = findPy();
       var root = locateExtRoot();
@@ -417,7 +419,7 @@
         args = [script, 'upload', '--file', file, '--folder', String(folderId),
                 '--resolution', String(resolution)];
       }
-      var child = cp.spawn(py, args, { windowsHide: true });
+      var child = cp.spawn(py, args, cloudGate.options());
       var buf = '';
       child.stdout.on('data', function (d) { buf += d.toString(); });
       child.stderr.on('data', function (d) { buf += d.toString(); });
@@ -440,6 +442,7 @@
 
   // 拉任务状态（python tasks/erase-tasks --json）。mode: 'enhance' | 'erase'
   function queryTasks(mode) {
+    if (!cloudGate || !cloudGate.connected()) return Promise.resolve([]);
     mode = mode || taskMode;
     return new Promise(function (resolve) {
       var py = findPy();
@@ -448,7 +451,7 @@
       if (!script || !fs.existsSync(script)) { resolve([]); return; }
       var cp = require('child_process');
       var sub = (mode === 'erase') ? 'erase-tasks' : 'tasks';
-      cp.exec('"' + py + '" "' + script + '" ' + sub + ' --json', { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, function (err, stdout) {
+      cp.execFile(py,[script,sub,'--json'],cloudGate.options({maxBuffer:8 * 1024 * 1024}), function (err, stdout) {
         try {
           var out = String(stdout || '').trim();
           var arr = JSON.parse(out.split(/\r?\n/).pop());
@@ -474,7 +477,7 @@
         ? [script, 'erase-download', '--task', String(taskId), '--download-to', dir, '--json']
         : [script, 'download', '--task', String(taskId), '--download-to', dir, '--json'];
       if (saveName) { args.push('--save-name'); args.push(saveName); }
-      var child = cp.spawn(py, args, { windowsHide: true });
+      var child = cp.spawn(py, args, cloudGate.options());
       var outBuf = '';
       var errBuf = '';
       child.stdout.on('data', function (d) { outBuf += d.toString(); });
@@ -531,7 +534,7 @@
 
   // 主流程：阶段1 逐序列 导出→立即提交（不等超分）；阶段2 并行轮询所有任务 → 逐个下载导入
   async function runAll() {
-    if (busy || rangeMode) return;
+    if (busy || rangeMode || !cloudGate || !cloudGate.ensure()) return;
     setSubmitting(true);
     stopFlag = false;
     var isErase = (taskMode === 'erase');
@@ -562,6 +565,7 @@
         syncCheck(); updateHint();
         if (!checked.length) { log('没有可导出的有效序列', 'err'); return; }
       }
+      if (!cloudGate.confirmUpload(modeCN+' · '+checked.length+' 条完整序列\n'+checked.slice(0,4).join(' / ')+(checked.length>4?' 等':'')))return;
       var presetPath = enPreset.value;
       if (!presetPath) {
         var auto = isErase ? findSubtitlePreset() : findNoSubtitlePreset();
@@ -1062,7 +1066,7 @@
       var script = root ? path.join(root, 'py', 'enhance_client.py') : '';
       if (!script || !fs.existsSync(script)) return resolve('');
       var cp = require('child_process');
-      cp.execFile(py, [script, 'url', '--task', String(taskId)], { windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, function (err, stdout) {
+      cp.execFile(py,[script,'url','--task',String(taskId)],cloudGate.options({maxBuffer:4 * 1024 * 1024}),function (err, stdout) {
         if (err || !stdout) return resolve('');
         var line = String(stdout).trim().split(/\r?\n/).filter(Boolean).pop() || '';
         try { var j = JSON.parse(line); resolve(j && j.ok ? j.url : ''); } catch (e) { resolve(''); }
@@ -1193,6 +1197,7 @@
 
   async function refreshTaskList() {
     if (!enTaskList) return;
+    if (!cloudGate || !cloudGate.connected()) { enTaskList.textContent='连接第三方服务后可查看该账号的任务'; return; }
     var list = await queryTasks(taskMode);
     taskListCache = list;
     if (enTaskTitle) enTaskTitle.textContent = taskMode === 'erase' ? '去字幕任务' : '超分任务';
@@ -1472,7 +1477,7 @@
 
 
   // ===== 超分站账号（每台机器各用各的）=====
-  var SITE_URL = 'http://subtitle.zztianqiao.com';
+  // 站点地址由本次连接方式决定，旧站需要用户单独确认。
 
   function pyPath() {
     var root = locateExtRoot();
@@ -1485,7 +1490,7 @@
     var script = pyPath();
     if (!script || !fs.existsSync(script)) { enAccHint.textContent = ''; return; }
     var cp = require('child_process');
-    cp.exec('"' + py + '" "' + script + '" account', { windowsHide: true, timeout: 20000 }, function (err, stdout) {
+    cp.execFile(py,[script,'account'],cloudGate.options({timeout:20000}),function (err, stdout) {
       var txt = String(stdout || '').trim().split('\n').pop() || '';
       var j = null;
       try { j = JSON.parse(txt); } catch (e) {}
@@ -1504,6 +1509,7 @@
   // 注：不每次都弹窗——只在未登录/未配置时打扰。
   var _accountCheckedAt = 0;
   function checkAccountHealth(force) {
+    if (!cloudGate || !cloudGate.connected())return;
     if (!enAccHint) return;
     // 60 秒内不重复检测（面板频繁切换时避免反复跑 python）
     if (!force && Date.now() - _accountCheckedAt < 60000) return;
@@ -1518,7 +1524,7 @@
 
     var cp = require('child_process');
     // 验证登录态要跑一次真实请求（含必要时重新登录 + 验证码识别），给足时间
-    cp.exec('"' + py + '" "' + script + '" check', { windowsHide: true, timeout: 180000 },
+    cp.execFile(py,[script,'check'],cloudGate.options({timeout:180000}),
       function (err, stdout) {
         var txt = String(stdout || '').trim().split('\n').pop() || '';
         var j = null;
@@ -1536,6 +1542,7 @@
           else if (j.score !== undefined) extra = ' · 积分 ' + j.score;
           enAccHint.textContent = '账号 ' + j.user + ' · 登录正常' + extra;
           enAccHint.className = 'en-acc-hint ok';
+          loadFolders();
           return;
         }
 
@@ -1569,7 +1576,7 @@
          (info.msg ? ('原因：' + String(info.msg).slice(0, 120) + '<br>') : '') +
          '点下方按钮用已保存的账号重新登录即可。')
       : ('还没有填写超分站（subtitle.zztianqiao.com）账号，无法提交超分 / 去字幕任务。<br>' +
-         '账号只存在本机，不会外传。');
+         '登录会向第三方验证，请使用独立账号和密码。');
     box.appendChild(body);
 
     var tip = document.createElement('div');
@@ -1599,7 +1606,7 @@
         tip.textContent = '正在自动识别验证码并登录，最长约 1 分钟…';
         var py = findPy(); var script = pyPath();
         var cp = require('child_process');
-        cp.exec('"' + py + '" "' + script + '" login', { windowsHide: true, timeout: 180000 },
+        cp.execFile(py,[script,'login'],cloudGate.options({timeout:180000}),
           function (e2, so) {
             var t = String(so || '');
             if (t.indexOf('登录成功') >= 0) {
@@ -1635,26 +1642,33 @@
     var script = pyPath();
     if (!script || !fs.existsSync(script)) { if (cb) cb('找不到 enhance_client.py'); return; }
     var cp = require('child_process');
-    var arg = user + ':' + pwd;
-    cp.exec('"' + py + '" "' + script + '" account --file "' + arg.replace(/"/g, '') + '"',
-      { windowsHide: true, timeout: 30000 }, function (err, stdout) {
-        var out = String(stdout || '').trim();
-        if (out.indexOf('已保存') >= 0) { if (cb) cb(null); }
-        else { if (cb) cb(out || (err && err.message) || '保存失败'); }
-      });
+    var completed=false;
+    function finish(error){
+      if (completed) return;
+      completed=true;if(cb)cb(error);
+    }
+    var child = cp.execFile(py,[script,'account','--stdin'],cloudGate.options({timeout:30000}), function (err, stdout) {
+      finish(!err && String(stdout||'').indexOf('已保存') >= 0 ? null : '请检查 Windows 账号及目录写入权限');
+    });
+    child.stdin.on('error',function(){ finish('无法保存，请重试'); });
+    child.stdin.end(JSON.stringify({user:user,pwd:pwd})+'\n','utf8');
   }
 
   function openAccountDialog() {
+    if(!cloudGate || !cloudGate.profile())return;
+    if(document.getElementById('enAccountPrivacy'))return;
     var ov = document.createElement('div');
+    ov.id='enAccountPrivacy';
+    ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','超分站账号');
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9998;display:flex;align-items:center;justify-content:center;';
     var box = document.createElement('div');
-    box.style.cssText = 'background:#1e1e1e;border:1px solid #444;border-radius:8px;padding:18px;width:400px;max-width:92vw;';
+    box.style.cssText = 'background:#19232d;border:1px solid #40546a;border-radius:12px;padding:16px;width:400px;max-width:94vw;max-height:94vh;overflow:auto;box-sizing:border-box;';
     box.innerHTML =
       '<div style="font-size:13px;font-weight:600;color:#eee;margin-bottom:8px;">超分站账号</div>' +
       '<div style="font-size:11px;color:#9a9a9a;line-height:1.7;margin-bottom:12px;">' +
         '用于<b style="color:#c9a86a;">超分</b>和<b style="color:#c9a86a;">去字幕</b>任务（subtitle.zztianqiao.com）。' +
-        '<br>每台机器填自己的账号，任务和余额互不影响。' +
-        '<br>账号只存本地（collect/enhance_account.json），不会外传。' +
+        '<br>使用独立的第三方账号，凭据在本机由 Windows 加密。' +
+        '<br>连接后会发送登录信息，任务提交时会上传视频。请勿填写插件密码。' +
       '</div>';
     var lab1 = document.createElement('div');
     lab1.style.cssText = 'font-size:11px;color:#aaa;margin-bottom:4px;';
@@ -1666,46 +1680,52 @@
     lab2.style.cssText = 'font-size:11px;color:#aaa;margin-bottom:4px;';
     lab2.textContent = '密码';
     var in2 = document.createElement('input');
-    in2.type = 'password'; in2.placeholder = '你的密码';
+    in2.type = 'password'; in2.autocomplete='off'; in2.placeholder = '第三方服务密码';
     in2.style.cssText = in1.style.cssText.replace('margin-bottom:10px;', 'margin-bottom:12px;');
     var tip = document.createElement('div');
     tip.style.cssText = 'font-size:11px;color:#ffb84d;min-height:16px;margin-bottom:8px;';
     var row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;';
     var bWeb = document.createElement('button');
-    bWeb.textContent = '🌐 打开网页登录'; bWeb.className = 'secondary mini';
+    bWeb.textContent = '服务网站 ↗'; bWeb.className = 'secondary mini';
     var bCancel = document.createElement('button');
     bCancel.textContent = '取消'; bCancel.className = 'secondary mini';
     var bSave = document.createElement('button');
-    bSave.textContent = '保存'; bSave.className = 'en-go';
+    bSave.textContent = cloudGate.connected()?'保存并登录':'仅本机保存'; bSave.className = 'en-go';
     bSave.style.cssText = 'flex:0 0 auto;padding:4px 16px;font-size:12px;';
-    row.appendChild(bWeb); row.appendChild(bCancel); row.appendChild(bSave);
+    var forget=document.createElement('button');forget.textContent='清除本机账号';forget.type='button';forget.hidden=true;
+    forget.onclick=function(){
+      if(busy||bSave.disabled||!confirm('清除本机保存的第三方账号和登录状态？项目与视频文件会保留。'))return;
+      require('child_process').execFile(findPy(),[pyPath(),'account','--forget'],cloudGate.options({timeout:16000}),function(error,out){
+        if(error||!String(out).includes('已清除')){tip.textContent='请检查账号和目录权限。';return;}
+        forget.hidden=true;in1.value=in2.value='';tip.textContent='已清除本机保存的第三方账号。';refreshAccount();
+      });
+    };
+    row.appendChild(bWeb);row.appendChild(forget); row.appendChild(bCancel); row.appendChild(bSave);
     box.appendChild(lab1); box.appendChild(in1);
     box.appendChild(lab2); box.appendChild(in2);
     box.appendChild(tip); box.appendChild(row);
     ov.appendChild(box);
     document.body.appendChild(ov);
 
-    // 回填已保存的账号密码（记住账号）
+    // 只读取账号名和配置状态，密码不会返回到网页。
     try {
       var _py = findPy(); var _sc = pyPath();
       if (_sc && fs.existsSync(_sc)) {
-        require('child_process').exec('"' + _py + '" "' + _sc + '" account --json',
-          { windowsHide: true, timeout: 20000 }, function (e3, so3) {
+        require('child_process').execFile(_py,[_sc,'account','--json'],cloudGate.options({timeout:20000}),function (e3, so3) {
             var t3 = String(so3 || '').trim().split('\n').pop() || '';
             var j3 = null;
             try { j3 = JSON.parse(t3); } catch (e) {}
-            if (j3 && j3.user) {
-              in1.value = j3.user;
-              if (j3.pwd) in2.value = j3.pwd;
-              tip.style.color = '#8ec4e0';
-              tip.textContent = '已自动填入上次保存的账号';
+            if (j3 && j3.configured && !in1.value && !in2.value) {
+              in1.value=j3.user;forget.hidden=false;
+              tip.style.color='#8ec4e0';
+              tip.textContent='本机已保存。仅在更换账号或密码时重新填写。';
             }
           });
       }
     } catch (e) {}
 
-    // 显示/隐藏密码（便于核对已保存的密码）
+    // 仅核对用户在这里新输入的密码。
     try {
       var showPwd = document.createElement('label');
       showPwd.style.cssText = 'display:flex;align-items:center;gap:4px;font-size:11px;color:#9a9a9a;margin-bottom:10px;cursor:pointer;';
@@ -1719,9 +1739,9 @@
 
     function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
     bWeb.addEventListener('click', function () {
-      try { require('child_process').exec('start "" "' + SITE_URL + '"'); } catch (e) {}
+      try { new CSInterface().openURLInDefaultBrowser(cloudGate.url()); } catch (e) {}
       tip.style.color = '#7fd68b';
-      tip.textContent = '已用浏览器打开网站，登录后回到这里填账号密码即可';
+      tip.textContent = '请核对第三方服务地址，未加密页面请勿填写密码。';
     });
     bCancel.addEventListener('click', close);
     bSave.addEventListener('click', function () {
@@ -1729,15 +1749,20 @@
       var p = in2.value || '';
       if (!u || !p) { tip.style.color = '#ff9a9a'; tip.textContent = '账号和密码都要填'; return; }
       tip.style.color = '#c9a86a'; tip.textContent = '保存中…';
+      bSave.disabled=true;
       saveAccount(u, p, function (err) {
+        bSave.disabled=false;
+        if(!err){in2.value='';forget.hidden=false;}
+        if(!err && !cloudGate.connected()){tip.style.color='#7fd68b';tip.textContent='本机已保存，尚未联网。';refreshAccount();return;}
         if (err) { tip.style.color = '#ff9a9a'; tip.textContent = '保存失败：' + err; return; }
         tip.style.color = '#7fd68b'; tip.textContent = '✅ 已保存，正在重新登录…';
         var cp = require('child_process');
         var py = findPy(); var script = pyPath();
-        cp.exec('"' + py + '" "' + script + '" login', { windowsHide: true, timeout: 120000 }, function (e2, so) {
+        cp.execFile(py,[script,'login'],cloudGate.options({timeout:120000}),function (e2, so) {
           var t = String(so || '');
           if (t.indexOf('登录成功') >= 0) {
             tip.textContent = '✅ 账号已保存并登录成功';
+            loadFolders();
             refreshAccount();
             setTimeout(close, 1200);
           } else {
@@ -1869,7 +1894,7 @@
   // 跑「选中片段」流程：现场重读选中片段 → 导出区间 → 上传 → 轮询 → 下载导入
   // 不依赖先点「抓取」：没抓过就静默抓一次，避免按钮点不动
   async function runClip() {
-    if (busy || !rangeMode) return;
+    if (busy || !rangeMode || !cloudGate || !cloudGate.ensure()) return;
     setSubmitting(true);
     stopFlag = false;
     try {
@@ -1884,6 +1909,7 @@
       if (stopFlag) return;
       log('✂ 选中区间：' + info.seqName + ' ｜ ' + fmtSec(info.startSec) + ' → ' + fmtSec(info.endSec) +
           '（' + fmtSec(info.durationSec) + (info.clipCount > 1 ? '，含 ' + info.clipCount + ' 个选中块（按并集）' : '') + '）', 'ok');
+      if (!cloudGate.confirmUpload((taskMode==='erase'?'去字幕':'超分')+' · '+info.seqName+' · 区间 '+fmtSec(info.startSec)+' 至 '+fmtSec(info.endSec)))return;
       await doRunClip(info);
     } finally {
       setSubmitting(false);
@@ -2016,7 +2042,6 @@
   function init() {
     if (!enGo || !enSeqList) return;  // 元素不存在（其它面板被禁用时）
     fillPresets();
-    loadFolders();
     enRefSeq.addEventListener('click', function () { refreshSeqs(); });
     enWhole.addEventListener('click', function () { setScope(false); });
     enRange.addEventListener('click', function () { setScope(true); });
@@ -2063,7 +2088,15 @@
     applyMode();
     renderClipInfo();
     refreshSeqs();
-    bgLoad();           // 恢复上次未完成的后台任务
+    window.addEventListener('vh:cloudConnected',function(){
+      if(!cloudGate || !cloudGate.connected())return;
+      if(cloudGate.profile()!=='personal'){
+        BG_LS+='.'+cloudGate.profile();
+        EN_IMPORTED_LS+='.'+cloudGate.profile();
+      }
+      bgLoad();checkAccountHealth(true);
+      if (window.__upscaleAutoLoad) window.__upscaleAutoLoad();
+    },{once:true});
   }
 
   // 检测 Python 环境：逐个候选报告是否能 import ddddocr
@@ -2107,7 +2140,7 @@
       try { if (!resultDir) await resolveResultDir(); } catch (e) {}
       refreshTaskList();
     })();
-    // 打开面板就体检账号（登录失效/未配置时会弹窗，可一键登录）
+    // 只在本次明确连接后检查第三方状态。
     try { checkAccountHealth(false); } catch (e) {}
   };
 

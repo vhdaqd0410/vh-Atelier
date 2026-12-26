@@ -181,11 +181,15 @@
         }catch(e){feedback('无法打开资源管理器');}
     }
     // 轨道刷新有自己的请求号，不能改变搜索结果的 revision 或当前行。
+    var trackContext=null,trackRequest=0;
     function readTracks(msg){
+        var ticket=++trackRequest;
         var reply={op:'tracks',rev:msg.rev,ok:false,text:'',sequenceID:'',sequenceName:'',timecode:'',track:-1,tracks:[]};
         function fail(text){reply.text=text;send(reply);}
         try{
             cs.evalScript('sfxQuickTracksStr()',function(raw){
+                if(ticket!==trackRequest)return;
+                trackContext=null;
                 var data;
                 try{data=JSON.parse(raw);}catch(e){}
                 if(!data||!data.sequenceID||!Array.isArray(data.tracks)||!data.tracks.length){
@@ -193,6 +197,7 @@
                 }
                 var preferred;
                 try{preferred=hot.load().sfx;}catch(e){fail('无法读取插入设置，请检查设置文件');return;}
+                trackContext={id:data.sequenceID,owner:data.owner};
                 reply.sequenceID=data.sequenceID;
                 reply.sequenceName=data.sequenceName;
                 reply.timecode=data.timecode;
@@ -231,7 +236,10 @@
                 if(!Number.isInteger(msg.track)||msg.track<0||typeof msg.sequenceID!=='string'||!msg.sequenceID.trim()){
                     send({op:'result',rev:msg.rev,ok:false,text:'音轨选择已失效，请刷新后重选'});return;
                 }
-                target={track:msg.track,sequenceID:msg.sequenceID};
+                if(!trackContext || trackContext.id!==msg.sequenceID){
+                    send({op:'result',rev:msg.rev,ok:false,text:'序列已变化，请刷新音轨'});return;
+                }
+                target={track:msg.track,sequenceID:msg.sequenceID,owner:trackContext.owner};
             }
             hot.insert(cs,'sfx',row.file,null,null,function(res){
                 send({op:'result',rev:msg.rev,ok:!!res.ok,text:res.ok?'已插入 A'+(res.trackIndex+1)+' · '+row.title:res.error});

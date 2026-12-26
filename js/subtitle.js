@@ -12,6 +12,7 @@
     var allSequences = [];       // [{ name, sequenceID, end, active }]
     var currentClips = [];       // 当前查看序列的片段
     var subtitles = [];          // 当前查看序列的字幕
+    var batchProjects = Object.create(null);
     var currentSeqId = null;     // 当前查看的序列 ID
     var batchResults = [];       // 批量结果 [{ seqId, name, status, count, subtitles }]
     var stopRequested = false;   // 停止标志
@@ -529,7 +530,7 @@
                         seqMetas.push({ seqId: seqId, seqName: seqName, clips: [], error: data.error });
                     } else {
                         var clips = rangeMode === 'inout' ? clipsInRange(data) : data.clips || [];
-                        seqMetas.push({ seqId: seqId, seqName: data.seqName || seqName, clips: clips, key: batchId + '_' + idx });
+                        seqMetas.push({ seqId: seqId, projectPath: data.projectPath || '', seqName: data.seqName || seqName, clips: clips, key: batchId + '_' + idx });
                     }
                 } catch (e) {
                     seqMetas.push({ seqId: seqId, seqName: seqName, clips: [], error: e.toString() });
@@ -560,7 +561,9 @@
             currentSeqId = null;
             subtitles = [];
             batchResults = [];
+            batchProjects = Object.create(null);
             seqMetas.forEach(function (m) {
+                batchProjects[m.seqId] = m.projectPath;
                 if (!m.clips.length) batchResults.push({ seqId: m.seqId, name: m.seqName,
                     status: 'err', error: m.error || '范围内没有可识别的音视频片段' });
             });
@@ -1842,6 +1845,8 @@
     // ---------- 回写字幕轨 ----------
     function writeTrack(seqId, payload, callback) {
         // 一次调用绑定字幕内容与目标序列，避免异步切换后写到其它集。
+        payload.projectPath = batchProjects[seqId] || '';
+        payload.outputDir = window.__vhAudioOut ? window.__vhAudioOut.getDir('sub') : '';
         var script = 'wsWriteBackPayload = ' + JSON.stringify(payload) +
             '; wsWriteBackStr(' + JSON.stringify(seqId) + ')';
         csInterface.evalScript(script, function (result) {
@@ -1978,8 +1983,10 @@
                 // 后缀 _voice / _music 便于导入后区分人声/伴奏
                 var ts = Date.now();
                 var inputWav = path.join(sepDir, 'input_' + ts + '.wav');
-                var outVocals = path.join(sepDir, 'voice_' + ts + '.wav');
-                var outAccomp = path.join(sepDir, 'music_' + ts + '.wav');
+                var durable = window.__vhAudioOut.ensure('duo');
+                if (!durable.ok) {setSepBusy(false);setSepStatus(durable.msg,'err');return;}
+                var outVocals = path.join(durable.dir, 'voice_' + ts + '.wav');
+                var outAccomp = path.join(durable.dir, 'music_' + ts + '.wav');
 
                 // Spleeter 首个窗的边界会产生满幅脉冲。让边界落在补零区，再按样本裁回两轨。
                 var samples = Math.round((clip.outPoint - clip.inPoint) * 44100);
@@ -2444,7 +2451,7 @@
     restoreLang();
     updateRangeHint();
 
-    // ---------- 英译中（剧情参考）：调共享翻译引擎 translate.js（MyMemory 免费接口）----------
+    // ---------- 英译中（剧情参考）：调共享的本地翻译引擎 translate.js----------
     var transBusy = false;
 
     function translateToChinese() {
@@ -2478,7 +2485,7 @@
         targetBtn.textContent = '翻译中 0/' + subtitles.length + '…';
 
         var t = bridge.runTranslate(source, mode, function (done, total) {
-            targetBtn.textContent = '翻译中 ' + done + '/' + total + '…';
+            targetBtn.textContent = '本机翻译 ' + done + '/' + total + '…';
         }, function (err, res) {
             var cacheHitN = (res && res.cacheHit) || 0;
             if (err) {
@@ -2516,12 +2523,17 @@
 
     // ---------- 暴露给「字幕校对」板块（跨 tab 共享）----------
     window.__subtitleBridge = {
+        forEpisode: function (project, id) {
+            if (!project || !id || batchProjects[id] !== project) return null;
+            var row = batchResults.find(function (item) {return String(item.seqId) === id && item.status === 'ok';});
+            return row && row.subtitles && row.subtitles.length ? row.subtitles : null;
+        },
         getCurrent: function () {
             if (!currentSeqId || subtitles.length === 0) return null;
             var name = '';
             var hit = batchResults.filter(function (r) { return r.seqId === currentSeqId; });
             if (hit.length > 0) name = hit[0].name || '';
-            return { seqId: currentSeqId, seqName: name, subtitles: subtitles };
+            return { seqId: currentSeqId, projectPath:batchProjects[currentSeqId] || '', seqName: name, subtitles: subtitles };
         },
         toSRT: toSRT,
         applySubtitles: function (newSubs) {

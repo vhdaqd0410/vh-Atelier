@@ -32,7 +32,7 @@ const fakeModules = {
     },
     path: {join:(...args) => args.join('/'), basename:p => p},
     os: {homedir:() => ''},
-    child_process: {spawnSync:() => ({stdout:JSON.stringify(sample)})}
+    child_process: {execFile:(_exe, _args, _options, cb) => cb(null, JSON.stringify(sample), '')}
 };
 window.require = key => fakeModules[key];
 let active = true, copied = [];
@@ -70,9 +70,10 @@ function select(node, end=node) {
     node.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
     flush();
 }
+(async function () {
 try {
     const api = window.__vhScript;
-    api.loadScriptDocx('示例.docx', '测试');
+    await api.loadScriptDocx('示例.docx', '测试');
     flush();
     const input = $('#scriptReaderBox input');
     const first = $('.scr-ept'), body = first.parentNode;
@@ -133,20 +134,35 @@ try {
     select($('.scr-sp'));
     $('.scr-selmenu button').click();
     ok('选区复制', copied.join('') === '回家');
-    let sendPartial;
+    function allowThisScript(){
+        $('#scriptReaderBox button[title*="翻译通道"]').click();
+        $('[role="dialog"] select').value = 'ai';
+        $('[data-script-save]').click();
+    }
+    let sendPartial, localDirection, destination='https://example.invalid · A';
+    window.__vhLocalTr={translateOne:async(src,to)=>{localDirection=to;return 'Go home.';}};
     window.__vhAiName = {
         configured: () => true,
+        destination: () => destination,
         freeTranslateFast: (src, target, cb) => { sendPartial = cb; return new Promise(() => {}); }
     };
+    select($('.scr-sp'));
+    $('.scr-selmenu button:last-child').click();
+    await Promise.resolve();
+    ok('已配置 AI 仍默认本机中译英', !sendPartial && localDirection==='en');
+    key(document.body, 'Escape');
+    allowThisScript();
     select($('.scr-sp'));
     $('.scr-selmenu button:last-child').click();
     key(document.body, 'Escape');
     sendPartial('迟到的译文');
     ok('Esc 关闭译文后迟到的回调不再弹出', reader() && !$('.tb-text').getClientRects().length);
-    $('#scriptReaderBox button[title*="邮箱"]').click();
+    destination = 'https://example.invalid · B';
+    $('#scriptReaderBox button[title*="翻译通道"]').click();
+    ok('服务变化取消旧选择', $('[role="dialog"] select').value==='local');
     key(document.activeElement, 'Escape');
-    ok('Esc 只关闭邮箱弹窗', reader() && !$('[role="dialog"]'));
-    api.loadScriptDocx('第二份.docx', '测试');
+    ok('Esc 只关闭翻译通道弹窗', reader() && !$('[role="dialog"]'));
+    await api.loadScriptDocx('第二份.docx', '测试');
     flush();
     $('.scr-sp').dispatchEvent(new MouseEvent('dblclick', {bubbles:true}));
     ok('换本后双击只复制一次', copied.length === 2 && copied[1] === '回家吧。');
@@ -163,10 +179,13 @@ try {
     window.__vhAiName = {
         configured: () => true,
         translate: () => ({then(resolve) { resolve('请稍等'); return {catch(){}}; }}),
+        destination: () => destination,
         translateBatch: lines => { sent.push(...lines); return new Promise(() => {}); }
     };
-    api.loadScriptDocx('英文剧本.docx', '测试');
+    await api.loadScriptDocx('英文剧本.docx', '测试');
     flush();
+    ok('换剧本恢复本机翻译', $('#scriptReaderBox button[title*="翻译通道"]').textContent==='本机翻译');
+    allowThisScript();
     search('1');
     $('.scr-trn').click();
     search('2');
@@ -185,6 +204,7 @@ try {
     ok('Esc 正常退出并清除续读', $('#scriptHomeBox') && !reader() && !api.getReadingScript());
 } catch (err) { failures.push(err.stack); }
 $('#results').textContent = JSON.stringify({passed,failures});
+})();
 </script>'''
 
 

@@ -352,9 +352,9 @@
     }
 
     // 批量翻译：一次把多条台词发过去，省请求数（前两集几十条也不至于太慢）
-    async function translateBatch(texts) {
+    async function translateBatch(texts, forceAI) {
         var arr0 = (texts || []).map(function (x) { return String(x || ''); });
-        var local = window.__vhLocalTr;
+        var local = forceAI ? null : window.__vhLocalTr;
         if (local && typeof local.translate === 'function' && arr0.length) {
             try {
                 var to = /[\u4e00-\u9fff]/.test(arr0.join('')) && !/[A-Za-z]{3,}/.test(arr0[0]) ? 'en' : 'zh';
@@ -529,7 +529,13 @@
         return out;
     }
 
-    window.__vhAiName = { configured: configured, extract: extract, translate: translate,
+    function destination() {
+        try {
+            var config = aiCfg();
+            return new URL(config.base).origin + ' · ' + config.model;
+        } catch (ignore) { return ''; }
+    }
+    window.__vhAiName = { configured: configured, destination: destination, extract: extract, translate: translate,
                           freeTranslate: freeTranslate, freeTranslateFast: freeTranslateFast,
                           translateBatch: translateBatch,
                           _showNameOf: showNameOf, _mergeRoles: mergeRoles };

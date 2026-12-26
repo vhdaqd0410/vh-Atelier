@@ -27,7 +27,8 @@ function element(tag = 'div') {
     };
 }
 
-function fixture(panel) {
+const libraryRoot = process.argv[2] || path.join(__dirname,'..');
+function fixture(panel, subfolder = false) {
     const sfx = panel === 'sfx';
     const prefix = sfx ? 'sfx' : 'mllib';
     const ids = {};
@@ -39,13 +40,17 @@ function fixture(panel) {
     const root = 'Z:\\虚拟音频';
     const store = { sfxDir: root, mllibDir: root, mllibSort: 'name', mllibSortAsc: '1' };
     const disk = new Map();
+    const target = root + '\\旁白';
+    if(subfolder) store.mllibCurDir=target;
+    const stats = [];
+    const asFile = name => ({name, isFile:()=>true, isDirectory:()=>false});
     const files = {
         existsSync: p => p === root || disk.has(p), mkdirSync() {}, appendFileSync() {},
         writeFileSync(p,v){ disk.set(p,v); }, readFileSync(p){ return disk.get(p); },
         openSync(p){ assert(!disk.has(p));disk.set(p,'');return 1; },closeSync(){},
         unlinkSync(p){ disk.delete(p); }, renameSync(a,b){disk.set(b,disk.get(a));disk.delete(a);},
-        statSync: p => ({ isDirectory: () => p === root }),
-        readdirSync: (_, opts) => opts ? names.map(name => ({ name, isFile: () => true, isDirectory: () => false })) : names
+        statSync: p => { stats.push(p); return {isDirectory:()=>p===root||p===target}; },
+        readdirSync: (p, opts) => subfolder && p===root ? [{name:'旁白',isFile:()=>false,isDirectory:()=>true}] : opts ? names.map(asFile) : names
     };
     const document = Object.assign(element(), { getElementById: get, createElement: element });
     const timers = new Map(), intervals = new Set();
@@ -84,15 +89,28 @@ function fixture(panel) {
         }
     };
     context.window = context;
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','js','audio-actions.js'),'utf8'),context);
-    const file = path.join(__dirname, '..', 'js', panel + '.js');
+    vm.runInNewContext(fs.readFileSync(path.join(libraryRoot,'js','audio-actions.js'),'utf8'),context);
+    const file = path.join(libraryRoot, 'js', panel + '.js');
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
     flush();
     const rows = get(prefix + 'List').children;
+    if(subfolder) assert.equal(store.mllibCurDir,target,'打开音乐库后应停留在上次选中的子目录');
     assert.equal(rows.length, 3, get(prefix + 'Status').textContent);
     return { get, search, document, vol, mute: get(sfx ? 'btnSfxVol' : 'btnMlVol'), rows, plays, flush, timers, tick };
 }
 
+fixture('musiclib',true);
+for (const panel of ['musiclib','sfx']) {
+    const view=fixture(panel);
+    if(panel==='musiclib') {
+        view.get('btnMllibScope').emit('click');
+        assert.equal(view.get('btnMllibScope').getAttribute('aria-pressed'),'true','音乐能切换全库搜索');
+    }
+    view.search.value='虚拟音频 雨';
+    view.search.emit('input');view.flush();
+    assert.equal(view.rows.length,2,'可组合文件夹和文件名搜索');
+}
+if(process.argv[3]==='folders')process.exit(0);
 for (const panel of ['sfx', 'musiclib']) {
     const sfx = panel === 'sfx';
     const { get, search, document, vol, mute, rows, plays, flush, timers, tick } = fixture(panel);

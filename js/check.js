@@ -431,6 +431,7 @@
         srtPath = file;
         linkedResult = result ? {
             seqId: result.seqId,
+            projectPath: result.projectPath || '',
             seqName: result.seqName,
             subtitles: result.subtitles.map(function (s) { return { start: s.start, end: s.end, text: s.text }; })
         } : null;
@@ -448,7 +449,7 @@
     function syncLinkedResult(original, updated) {
         if (!original || !window.__subtitleBridge) return;
         var live = window.__subtitleBridge.getCurrent();
-        if (live && live.seqId === original.seqId && toSRT(live.subtitles) === toSRT(original.subtitles)) {
+        if (live && live.seqId === original.seqId && (live.projectPath||'')===(original.projectPath||'') && toSRT(live.subtitles) === toSRT(original.subtitles)) {
             window.__subtitleBridge.applySubtitles(updated);
         }
         if (original === linkedResult) {
@@ -1011,7 +1012,7 @@
         }
         var sec = typeof it.subStart === 'number' ? it.subStart : parseTime(it.subStart);
         if (isNaN(sec)) { setStatus('时间解析失败: ' + it.subStart, 'err'); return; }
-        csInterface.evalScript('ckSeekToStr("' + seqId + '", ' + sec + ')', function (result) {
+        csInterface.evalScript('ckSeekToStr(' + JSON.stringify(seqId) + ', ' + sec + ', ' + JSON.stringify(linkedResult.projectPath||'') + ')', function (result) {
             try {
                 var data = JSON.parse(result);
                 if (data.ok) {
@@ -1080,6 +1081,7 @@
             deletedCount: subs.length - newSubs.length,
             editCount: Object.keys(edits).length,
             seqName: seqName,
+            projectPath: cur && cur.projectPath || '',
             seqId: cur ? cur.seqId : ''
         };
     }
@@ -1095,7 +1097,7 @@
 
         // 生成新 SRT 并回写激活序列（传正确的 seqId，避免写到别的序列）
         var srtContent = toSRT(newSubs);
-        var payloadJson = JSON.stringify({ srt: srtContent, seqName: r.seqName, nameSuffix: '修正' });
+        var payloadJson = JSON.stringify({ outputDir: window.__vhAudioOut ? window.__vhAudioOut.getDir('sub') : '', projectPath:r.projectPath, srt: srtContent, seqName: r.seqName, nameSuffix: '修正' });
         var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
 
         setStatus('正在回写字幕轨...', '');
@@ -1184,7 +1186,7 @@
         var newSubs = subs.map(function (s) { return { start: s.start, end: s.end, text: applyDictToText(s.text) }; });
         // 回写 PR
         var srtContent = toSRT(newSubs);
-        var payloadJson = JSON.stringify({ srt: srtContent, seqName: seqName, nameSuffix: '字典' });
+        var payloadJson = JSON.stringify({ outputDir: window.__vhAudioOut ? window.__vhAudioOut.getDir('sub') : '', projectPath:(cur&&cur.projectPath)||'', srt: srtContent, seqName: seqName, nameSuffix: '字典' });
         var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
         setStatus('正在套用字典并回写...', '');
         var revision = sourceRevision;
@@ -1205,7 +1207,7 @@
         });
     }
 
-    // ---------- 英译中（剧情参考）：调共享翻译引擎 translate.js（MyMemory 免费接口）----------
+    // ---------- 英译中（剧情参考）：调共享的本地翻译引擎 translate.js----------
     var transBusy = false;
 
     function translateToChinese() {
@@ -1255,7 +1257,7 @@
         targetBtn.textContent = '翻译中 0/' + subs.length + '…';
 
         trans.runTranslate(subs, mode, function (done, total) {
-            targetBtn.textContent = '翻译中 ' + done + '/' + total + '…';
+            targetBtn.textContent = '本机翻译 ' + done + '/' + total + '…';
         }, function (err, res) {
             if (err || revision !== sourceRevision) {
                 transBusy = false;
@@ -1269,7 +1271,7 @@
             var failCount = res.failCount;
 
             var srtContent = toSRT(outSubs);
-            var payloadJson = JSON.stringify({ srt: srtContent, seqName: seqName, nameSuffix: suffix });
+            var payloadJson = JSON.stringify({ outputDir: window.__vhAudioOut ? window.__vhAudioOut.getDir('sub') : '', projectPath:(cur&&cur.projectPath)||'', srt: srtContent, seqName: seqName, nameSuffix: suffix });
             var setScript = 'wsWriteBackPayload = ' + payloadJson + ';';
             setStatus('正在回写' + suffix + '轨...', '');
             csInterface.evalScript(setScript + 'wsWriteBackStr(' + JSON.stringify(seqId) + ')', function (result) {

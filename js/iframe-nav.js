@@ -9,7 +9,7 @@
 (function () {
     var fs = require('fs');
     var path = require('path');
-    var child_process = require('child_process');
+    // 外部链接通过 CEP 打开，仅允许网页协议。
 
     // 站点配置
     var SITES = {
@@ -21,7 +21,7 @@
         upscale: {
             frame: 'upscaleFrame', back: 'upBack', fwd: 'upFwd', reload: 'upReload',
             home: 'btnUpscaleHome', external: 'upExternal', url: 'upUrl',
-            homeUrl: 'http://subtitle.zztianqiao.com'
+            homeUrl: 'https://subtitle.zztianqiao.com'
         },
     };
 
@@ -65,7 +65,11 @@
 
     // 外部浏览器打开（CEP 面板内用系统默认浏览器）
     function openExternal (u) {
-        try { child_process.exec('start "" "' + u + '"'); } catch (e) {}
+        try {
+            var link=new URL(u);
+            if((link.protocol==='https:'||link.protocol==='http:')&&!link.username&&!link.password)
+                new CSInterface().openURLInDefaultBrowser(link.href);
+        } catch (e) {}
     }
 
     // 为一个板块装配导航
@@ -96,12 +100,16 @@
             if (!u) return;
             u = String(u).trim();
             if (!u) return;
+            if (key==='upscale'&&(!window.VHCloudGate || !window.VHCloudGate.ensure()))return;
             // 补协议：用户可能只输入域名
             if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) {
                 u = /^[\w-]+(\.[\w-]+)+/.test(u) ? ('http://' + u) : ('http://' + u);
             }
             try {
-                frame.src = u;
+                var target=new URL(u);
+                if(!/^https?:$/.test(target.protocol)||target.username||target.password)return;
+                if(key==='upscale'&&target.protocol==='http:'&&window.VHCloudGate.url().startsWith('https:'))return;
+                frame.src = target.href;
                 loaded = true;
             } catch (e) {
                 openExternal(u);
@@ -189,6 +197,8 @@
         if (a) a.autoLoad();
     };
     window.__upscaleAutoLoad = function () {
+        if(!window.VHCloudGate || !window.VHCloudGate.connected())return;
+        SITES.upscale.homeUrl=window.VHCloudGate.url();
         var a = ensure('upscale');
         if (a) a.autoLoad();
     };

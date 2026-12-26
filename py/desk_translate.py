@@ -52,7 +52,7 @@ def load(folder):
     import ctranslate2 as ct, sentencepiece as sp
     common=folder/'sentencepiece.model'
     def tok(name):
-        return sp.SentencePieceProcessor(model_file=str(common if common.exists() else folder/name))
+        return sp.SentencePieceProcessor(model_proto=(common if common.exists() else folder/name).read_bytes())
     return ct.Translator(str(folder),device='cpu',intra_threads=3),tok('source.spm'),tok('target.spm'),common.exists()
 
 def translate(pair,lines):

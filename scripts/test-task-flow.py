@@ -62,6 +62,11 @@ window.CSInterface = function(){
 window.__subtitleBridge={getCurrent:()=>mock.result,applySubtitles:subs=>mock.synced.push(subs)};
 localStorage.setItem('vh_check_memory_v1', JSON.stringify({docxName:'剧本.docx',docxPath:'剧本.docx'}));
 localStorage.setItem('vh_enhance_clipsrc','inout');
+mock.connected=false;mock.sendOK=false;mock.consent=[];
+window.VHCloudGate={
+    ensure:()=>mock.connected,connected:()=>mock.connected,options:o=>o||{},
+    confirmUpload:label=>{mock.consent.push(label);return mock.sendOK;}
+};
 </script>
 <script src="utils.js"></script>
 <script>window.__vhUtils.detectPython=()=>'mock';</script>
@@ -144,6 +149,12 @@ stage.onload=async()=>{
         $('#enPreset').add(new w.Option('mock','mock',true,true));
         click('#enGrabClip');await flush();
         check($('#enClipInfo').textContent.includes('0:02.5'),'读取入出点');
+        click('#enGoClip');await flush();
+        check(!m.calls.some(s=>s.startsWith('meRangePayload'))&&!m.consent.length,'未连接不发起导出');
+        m.connected=true;
+        click('#enGoClip');await flush();
+        check(!m.calls.some(s=>s.startsWith('meRangePayload'))&&m.consent[0].includes('区间'),'取消后不导出区间');
+        m.sendOK=true;
         click('#enGoClip');
         check($('#enWhole').disabled && $('#enMode').disabled,'提交中锁定范围与模式');
         await flush();
@@ -153,7 +164,11 @@ stage.onload=async()=>{
         click('#enGoClip');await flush();
         check(payload().includes('"startSec":1') && payload().includes('"endSec":2'),'片段导出区间');
         $('#enClipSrc').value='inout';change('#enClipSrc');
-        click('#enWhole');click('#enGo');await flush();
+        click('#enWhole');m.sendOK=false;
+        const callsBefore=m.calls.filter(s=>s.startsWith('meExport(')).length;
+        click('#enGo');await flush();
+        check(m.calls.filter(s=>s.startsWith('meExport(')).length===callsBefore&&m.consent.at(-1).includes('完整序列'),'整集提交也需要确认');
+        m.sendOK=true;click('#enGo');await flush();
         check(m.calls.some(s=>s.startsWith('meExport(') && s.endsWith(', 0)')),'整集模式不受入出点选项影响');
         fails.push(...m.errors);
     } catch(e) {fails.push(e.stack);}

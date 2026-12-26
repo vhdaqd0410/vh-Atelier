@@ -31,22 +31,26 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-BASE = 'http://subtitle.zztianqiao.com'
+NETWORK_MODE = os.environ.get('VH_EN_NETWORK', '')
+BASE = ('http' if NETWORK_MODE == 'legacy-once' else 'https') + '://subtitle.zztianqiao.com'
 # token 缓存放 collect/（插件运行时数据目录，源码同步会排除，不污染 git）
 _py_dir = os.path.dirname(os.path.abspath(__file__))
 _collect_dir = os.path.join(os.path.dirname(_py_dir), 'collect')
-_cfg_dir = _collect_dir if os.path.isdir(_collect_dir) else _py_dir
+if _py_dir not in sys.path:
+    sys.path.insert(0, _py_dir)
+import cloud_privacy as private
+_cfg_dir = str(private.directory(_collect_dir))
 ACCOUNT_FILE = os.path.join(_cfg_dir, 'enhance_account.json')
 TOKEN_FILE = os.path.join(_cfg_dir, '_enhance_token.json')
 FOLDER_FILE = os.path.join(_cfg_dir, '_enhance_folder.json')
 
 
-# ---------- 账号配置（每台机器各自的账号，存 collect/enhance_account.json）----------
+# Windows 用户加密。客户版按插件账号区分文件。
 def load_account():
     """读用户配置的账号。返回 (user, pwd)；未配置返回 ('', '')"""
     try:
         if os.path.exists(ACCOUNT_FILE):
-            j = json.load(open(ACCOUNT_FILE, encoding='utf-8'))
+            j = private.read(ACCOUNT_FILE)
             return str(j.get('user') or ''), str(j.get('pwd') or '')
     except Exception:
         pass
@@ -56,14 +60,8 @@ def load_account():
 def save_account(user, pwd):
     """保存账号到本地配置"""
     try:
-        os.makedirs(os.path.dirname(ACCOUNT_FILE), exist_ok=True)
-        json.dump({'user': user, 'pwd': pwd}, open(ACCOUNT_FILE, 'w', encoding='utf-8'),
-                  ensure_ascii=False)
-        try:
-            if os.path.exists(TOKEN_FILE):
-                os.remove(TOKEN_FILE)
-        except Exception:
-            pass
+        private.clear(TOKEN_FILE)
+        private.save(ACCOUNT_FILE, {'user': user, 'pwd': pwd})
         return True
     except Exception:
         return False
@@ -106,6 +104,24 @@ def out(*a):
         pass
 
 # ---------- HTTP ----------
+class _SecureRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != 'https':
+            raise ValueError('已阻止第三方服务跳转到未加密连接')
+        if urllib.parse.urlsplit(req.full_url).netloc != urllib.parse.urlsplit(newurl).netloc:
+            if req.has_header('X-token') or req.has_header('Authorization') or req.data is not None:
+                raise ValueError('已阻止跨站转发账号或上传数据')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_service(req, timeout):
+    if NETWORK_MODE not in {'verified', 'legacy-once'}:
+        raise ValueError('本次面板未连接第三方服务')
+    if NETWORK_MODE != 'legacy-once' and req.type != 'https':
+        raise ValueError('第三方返回的链接没有加密，未继续')
+    return urllib.request.build_opener(_SecureRedirect).open(req, timeout=timeout)
+
+
 def _req(method, path, obj=None, headers_extra=None, timeout=120, raw_body=None):
     headers = {'User-Agent': 'Mozilla/5.0'}
     if obj is not None:
@@ -120,7 +136,7 @@ def _req(method, path, obj=None, headers_extra=None, timeout=120, raw_body=None)
     full = path if (path.startswith('http://') or path.startswith('https://')) else BASE + path
     req = urllib.request.Request(full, data=data, method=method, headers=headers)
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = open_service(req, timeout=timeout)
         body = resp.read()
         ct = resp.headers.get('Content-Type', '')
         if 'json' in ct or body[:1] in (b'{', b'['):
@@ -174,7 +190,7 @@ def login(username, password, max_tries=10):
             if d.get('code') == 0:
                 tok = (d.get('data') or {}).get('token')
                 if tok:
-                    json.dump({'token': tok, 'ts': time.time()}, open(TOKEN_FILE, 'w', encoding='utf-8'))
+                    private.save(TOKEN_FILE, {'token': tok, 'ts': time.time()})
                     return tok
                 last_err = '登录返回无 token'
             else:
@@ -187,7 +203,7 @@ def login(username, password, max_tries=10):
 def get_token(username, password):
     """读缓存 token（10 小时内有效）否则重新登录"""
     try:
-        c = json.load(open(TOKEN_FILE, encoding='utf-8'))
+        c = private.read(TOKEN_FILE)
         if c.get('token') and time.time() - c.get('ts', 0) < 10 * 3600:
             # 验证有效性
             st, d = _req('GET', '/api/user/getUserInfo', headers_extra={'x-token': c['token']})
@@ -364,7 +380,7 @@ def _open_url_retry(url, headers=None, timeout=60, tries=3, log=None):
     for i in range(max(1, tries)):
         try:
             req = urllib.request.Request(url, headers=hdrs)
-            return urllib.request.urlopen(req, timeout=timeout), None
+            return open_service(req, timeout=timeout), None
         except urllib.error.HTTPError as e:
             # 4xx 一般不重试（签名过期、不存等），5xx 可重试
             detail = ''
@@ -584,7 +600,7 @@ def erase_put_vod(data, file_path):
     fp = open(file_path, 'rb')
     try:
         req = urllib.request.Request(url, data=fp, method='PUT', headers=headers)
-        resp = urllib.request.urlopen(req, timeout=3600)
+        resp = open_service(req, timeout=3600)
         code = resp.status
         resp.read()
     except urllib.error.HTTPError as e:
@@ -713,6 +729,8 @@ def main():
     ap.add_argument('--user', default='', help='超分站账号（不传则读本地配置）')
     ap.add_argument('--pwd', default='', help='超分站密码')
     ap.add_argument('--file', default='')
+    ap.add_argument('--stdin', action='store_true')
+    ap.add_argument('--forget', action='store_true')
     ap.add_argument('--folder', default='', help='文件夹 ID（不带则用默认 14086）')
     ap.add_argument('--resolution', default='720p', choices=['720p', '1080p', '2k'])
     ap.add_argument('--wait', action='store_true', help='上传后等待完成')
@@ -722,21 +740,30 @@ def main():
     ap.add_argument('--save-name', default='', help='download 命令：结果保存的文件名（默认从 URL 推断）')
     args = ap.parse_args()
 
+    if not private.profile():
+        out('账号信息未就绪')
+        sys.exit(1)
+    if args.cmd != 'account' and NETWORK_MODE not in {'verified', 'legacy-once'}:
+        out('第三方服务未连接，请先在面板确认')
+        sys.exit(1)
     if args.cmd == 'account':
-        if args.file:
-            u, _, p = args.file.partition(':')
-            if save_account(u.strip(), p.strip()):
-                out('✅ 账号已保存')
-            else:
-                out('❌ 保存失败')
+        if args.forget:
+            private.clear(ACCOUNT_FILE, TOKEN_FILE)
+            out('已清除本机记录')
+        elif args.stdin:
+            try:
+                entry = json.loads(sys.stdin.buffer.readline(65536).decode('utf8'))
+                user = str(entry['user']).strip()
+                pwd = str(entry['pwd'])
+                if not user or not pwd or not save_account(user, pwd):
+                    raise ValueError
+                out('账号已保存')
+            except (OSError, KeyError, ValueError, TypeError):
+                out('未保存，请检查 Windows 账户及目录权限')
+                sys.exit(1)
         else:
             u, p = load_account()
-            # --json 时带上明文密码，供面板回填（仅本机本地读取，不外传）
-            if args.json:
-                out(json.dumps({'configured': bool(u and p), 'user': u, 'pwd': p,
-                                'pwdLen': len(p)}, ensure_ascii=False))
-            else:
-                out(json.dumps({'configured': bool(u and p), 'user': u, 'pwdLen': len(p)}, ensure_ascii=False))
+            out(json.dumps({'configured': bool(u and p), 'user': u}, ensure_ascii=False))
     elif args.cmd == 'check':
         # 面板打开时调用：验证「账号是否配置 + 登录态是否可用」。
         # 不抛异常（异常会让前端拿不到结构化结果），统一输出一行 JSON。
@@ -766,7 +793,7 @@ def main():
         try:
             u, p = resolve_account(args.user, args.pwd)
             tok = login(u, p)
-            out('登录成功 token: ' + tok[:30] + '...')
+            out('登录成功')
         except Exception as e:
             out('❌ ' + str(e))
     elif args.cmd == 'folders':

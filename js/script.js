@@ -12,7 +12,7 @@
     var child_process = require('child_process');
 
     // 从其它面板打开新剧本时，也要解绑上一份剧本的事件。
-    var disposeReader = null;
+    var disposeReader = null, parseGeneration = 0, parsingPath = '';
 
     // 插件根目录（js/ 的上一级），供定位 py/ 等资源
     var extRoot = (function () {
@@ -330,7 +330,11 @@
 
     // 解析指定剧本文件（docx/pdf）并打开阅读浮层
     // restoreEp: 可选，打开后定位到第几集（用于自动续读）
-    function loadScriptDocx(docx, projectName, restoreEp) {
+    async function loadScriptDocx(docx, projectName, restoreEp, restoreLine) {
+        if (parsingPath === docx) return;
+        var ticket = ++parseGeneration;
+        var host = document.getElementById('panel-script');
+        var startedInReader = host.style.display !== 'none';
         setStatus('解析剧本：' + path.basename(docx) + '…');
         var py = findPython();
         var scriptPath = path.join(extRoot, 'py', 'docx_read.py');
@@ -339,7 +343,18 @@
             return;
         }
         try {
-            var r = child_process.spawnSync(py, [scriptPath, '--file', docx], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+            parsingPath = docx;
+            var hint = document.createElement('div');
+            hint.className = 'scr-loading';
+            hint.textContent = '正在读取 ' + path.basename(docx) + '…';
+            host.appendChild(hint);
+            var r = await new Promise(function (done) {
+                child_process.execFile(py, ['-B', '-X', 'utf8', scriptPath, '--file', docx],
+                  { windowsHide: true, encoding: 'utf8', timeout: 90000, maxBuffer: 64 * 1024 * 1024 },
+                  function (err, stdout, stderr) { done({stdout: stdout, stderr: stderr || (err && err.message)}); });
+            });
+            if (ticket !== parseGeneration) return;
+            if (host.style.display === 'none' && (restoreEp !== undefined || startedInReader)) return;
             var data = null;
             var out = (r.stdout || '').trim();
             function tryParse(s) {
@@ -360,6 +375,7 @@
                 }
             }
             if (!data || !data.ok) {
+                if (!host.querySelector('#scriptReaderBox,#scriptHomeBox')) showScriptHome();
                 var msg = ((data && data.error) || (r.stderr || '').slice(0, 300) || '未知错误');
                 var low = docx.toLowerCase();
                 if (low.endsWith('.pdf')) {
@@ -373,9 +389,13 @@
                     if (window.__vhLog && window.__vhLog.warn) window.__vhLog.warn('[script] ' + data.warning);
                 } catch (_e) {}
             }
-            openScriptReader(data, docx, projectName, restoreEp);
+            openScriptReader(data, docx, projectName, restoreEp, restoreLine);
+            setStatus('已打开剧本 · '+path.basename(docx));
         } catch (e) {
             showScriptMsg('调用解析器失败：' + e.message);
+        } finally {
+            if (hint) hint.remove();
+            if (ticket === parseGeneration) parsingPath = '';
         }
     }
 
@@ -450,8 +470,8 @@
 
     // 在读状态：记住上次读的剧本 + 集（点「剧本」组时自动续读；关闭剧本时清除）
     var SCRIPT_READING_KEY = 'vh_script_reading';  // { path, ep }  ep: null=全部 / 数字=第几集
-    function saveReading(path, ep) {
-        try { localStorage.setItem(SCRIPT_READING_KEY, JSON.stringify({ path: path, ep: ep })); } catch (e) {}
+    function saveReading(path, ep, line) {
+        try { localStorage.setItem(SCRIPT_READING_KEY, JSON.stringify({ path: path, ep: ep, line: line })); } catch (e) {}
     }
     function clearReading() {
         try { localStorage.removeItem(SCRIPT_READING_KEY); } catch (e) {}
@@ -570,7 +590,9 @@
     }
 
     // 暴露给 main.js：切到剧本组且面板为空时，渲染首页（若有在读剧本则自动续开）
+    var openingBoundScript = false;
     window.__atShowScriptHome = function () {
+        if (openingBoundScript) return;
         var hostPanel = document.getElementById('panel-script');
         if (!hostPanel) return;
         var hasReader = hostPanel.querySelector('#scriptReaderBox');
@@ -580,20 +602,21 @@
         // 面板空：优先自动续读上次打开的剧本
         var reading = loadReading();
         if (reading && reading.path) {
-            var exist = false;
-            try { exist = fs.existsSync(reading.path); } catch (e) {}
-            if (exist) {
-                loadScriptDocx(reading.path, '', reading.ep);
-                return;
-            }
-            clearReading();  // 文件已不在，清记录回首页
+            if (parsingPath) return;
+            var latest = parseGeneration;
+            fs.access(reading.path, function (err) {
+                if (latest !== parseGeneration || hostPanel.style.display === 'none') return;
+                if (!err) loadScriptDocx(reading.path, '', reading.ep, reading.line);
+                else showScriptHome();
+            });
+            return;
         }
         showScriptHome();
     };
 
     // 剧本阅读浮层：左集数列表 + 右内容 + 搜索（集号跳转/关键词高亮）+ 翻译/复制
     // restoreEp: 打开后定位到的集（可为 null=全部）
-    function openScriptReader(data, docxPath, projectName, restoreEp) {
+    function openScriptReader(data, docxPath, projectName, restoreEp, restoreLine) {
         // 剧本阅读作为独立面板（panel-script + 顶部「剧本」组），不遮挡其它板块
         var hostPanel = document.getElementById('panel-script');
         if (!hostPanel) return;
@@ -601,7 +624,7 @@
         // 记录最近阅读（跨项目，供剧本库首页）
         if (docxPath) pushRecentScript(docxPath, projectName);
         // 记为「在读」：点剧本组自动续读；关闭时清除
-        saveReading(docxPath, restoreEp != null ? restoreEp : null);
+        saveReading(docxPath, restoreEp != null ? restoreEp : null, restoreLine);
         hostPanel.innerHTML = '';
         var box = document.createElement('div');
         box.id = 'scriptReaderBox';
@@ -609,10 +632,12 @@
 
         // ---------- 头部 ----------
         var head = document.createElement('div');
+        head.className = 'scr-reader-tools';
         head.style.cssText = 'padding:6px 12px;border-bottom:1px solid #2e2e2e;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#222;border-radius:8px 8px 0 0;';
         var title = document.createElement('span');
         title.style.cssText = 'font-size:12.5px;font-weight:600;color:#e8e8e8;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;';
-        title.textContent = '📖 ' + (projectName || '') + (docxPath ? ' · ' + path.basename(docxPath) : '');
+        title.className='scr-doc-title';
+        title.textContent = [projectName,docxPath && path.basename(docxPath)].filter(Boolean).join(' · ') || '剧本';
         title.title = docxPath;
         head.appendChild(title);
         // 搜索框
@@ -645,7 +670,8 @@
         head.appendChild(onlyHitBtn);
         // 翻译
         var transBtn = document.createElement('button');
-        transBtn.textContent = '🌐 翻译台词';
+        transBtn.textContent = '翻译台词';
+        transBtn.className = 'scr-translate';
         transBtn.style.cssText = 'background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:12px;';
         head.appendChild(transBtn);
         var transState = document.createElement('span');
@@ -653,13 +679,15 @@
         head.appendChild(transState);
         // 清除本剧本的翻译缓存（连本地缓存文件一起删，下次需要就重新翻）
         var clearTransBtn = document.createElement('button');
-        clearTransBtn.textContent = '🗑 清除翻译';
+        clearTransBtn.textContent = '清除翻译';
         clearTransBtn.title = '清除这个剧本的本地翻译缓存（点两次确认）';
         clearTransBtn.style.cssText = 'background:#3a2626;color:#e08a8a;border:1px solid #5a2a2a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
+        clearTransBtn.className='scr-drop';
         head.appendChild(clearTransBtn);
         // 提取人名条：从当前剧本里抽角色 + 称号，产出 csv/txt/xlsx
         var nameBtn = document.createElement('button');
-        nameBtn.textContent = '🏷 提取人名条';
+        nameBtn.textContent = '提取人名条';
+        nameBtn.className='scr-names';
         nameBtn.title = '从这份剧本提取角色，生成「序号/中文名/英文名」的 CSV，放到桌面「短剧剧本交付\\<剧名>\\」';
         nameBtn.style.cssText = 'background:#2a3a5d;color:#9db9ff;border:1px solid #3a5d8a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
         head.appendChild(nameBtn);
@@ -726,13 +754,28 @@
             busyTick();
         }
         var mailBtn = document.createElement('button');
-        mailBtn.textContent = '📮';
-        mailBtn.title = '设置翻译邮箱（MyMemory 提额 10 倍）';
+        var scriptTarget = '';
+        function translationTarget() {
+            var provider = window.__vhAiName;
+            if (!provider || !provider.configured || !provider.configured() || !provider.destination) return '';
+            return provider.destination();
+        }
+        function useScriptAI() {
+            if (scriptTarget && scriptTarget !== translationTarget()) {
+                scriptTarget = '';
+                mailBtn.textContent = '本机翻译';
+                if (window.__copyFlash) window.__copyFlash('AI 配置已变更，已切回本机翻译');
+            }
+            return !!scriptTarget;
+        }
+        mailBtn.textContent = '本机翻译';
+        mailBtn.className = 'scr-mail';
+        mailBtn.title = '选择翻译通道，默认只用本机语言包';
         mailBtn.style.cssText = 'background:#2a2a2a;color:#c9a86a;border:1px solid #4a4a2a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
         head.appendChild(mailBtn);
         // 换一个剧本：回剧本库首页（不关闭面板）
         var switchBtn = document.createElement('button');
-        switchBtn.textContent = '📂 换剧本';
+        switchBtn.textContent = '换剧本';
         switchBtn.title = '回到剧本库，换一个剧本';
         switchBtn.style.cssText = 'background:#1e3a2a;color:#7fd68b;border:1px solid #2a5a3a;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:12px;flex:0 0 auto;';
         switchBtn.addEventListener('click', function () {
@@ -741,7 +784,8 @@
         });
         head.appendChild(switchBtn);
         var close = document.createElement('button');
-        close.textContent = '✕ 关闭剧本';
+        close.textContent = '关闭剧本';
+        close.className='scr-close';
         close.title = '关闭剧本阅读，返回剧本库';
         close.style.cssText = 'background:#4a2a2a;color:#ff9a9a;border:none;border-radius:4px;padding:4px 10px;cursor:pointer;font-size:12px;flex:0 0 auto;';
         head.appendChild(close);
@@ -753,10 +797,12 @@
         main.style.cssText = 'flex:1;display:flex;overflow:hidden;min-height:0;';
         // 左栏：集数列表
         var sidebar = document.createElement('div');
+        sidebar.className='scr-chapters';
         sidebar.style.cssText = 'position:relative;flex:0 0 22%;min-width:80px;max-width:150px;border-right:1px solid #2a2a2a;overflow-y:auto;background:#141414;padding:6px 0;';
         main.appendChild(sidebar);
         // 右栏：内容
         var body = document.createElement('div');
+        body.className='scr-pages';
         body.style.cssText = 'flex:1;overflow-y:auto;padding:12px 18px 40px;font-size:13.5px;line-height:1.8;color:#ddd;word-break:break-word;';
         main.appendChild(body);
         box.appendChild(main);
@@ -881,35 +927,24 @@
             return t;
         }
         function isEnglish(s) { return /[A-Za-z]{3,}/.test(s); }
-        // 先用插件里已接入的 AI 翻（质量好、不怕限流），失败再退回 MyMemory
+        // 每次打开剧本重新选择通道。仅用户明确选定的服务可以收到台词。
         function translateLine(text, cb) {
             var ai = window.__vhAiName;
-            if (ai && typeof ai.translate === 'function' && ai.configured && ai.configured()) {
+            if (useScriptAI() && ai && typeof ai.translate === 'function') {
                 ai.translate(text).then(function (zh) {
                     cb(null, zh);
                 }).catch(function () {
-                    myMemoryTranslate(text, cb);
+                    localTranslate(text, cb);
                 });
                 return;
             }
-            myMemoryTranslate(text, cb);
+            localTranslate(text, cb);
         }
 
-        function myMemoryTranslate(text, cb) {
-            var url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en%7Czh-CN';
-            var xhr = new XMLHttpRequest();
-            xhr.open('GET', url, true);
-            xhr.timeout = 15000;
-            xhr.onload = function () {
-                try {
-                    var j = JSON.parse(xhr.responseText);
-                    var out = j && j.responseData && j.responseData.translatedText;
-                    if (out) cb(null, out); else cb(new Error('无译文'));
-                } catch (e) { cb(e); }
-            };
-            xhr.onerror = function () { cb(new Error('网络错误')); };
-            xhr.ontimeout = function () { cb(new Error('超时')); };
-            xhr.send();
+        function localTranslate(text, cb, to) {
+            var local = window.__vhLocalTr;
+            if (!local || !local.translateOne) { cb(Error('本机翻译模块未加载')); return; }
+            local.translateOne(text, to || 'zh').then(function (out) { cb(null, out); }, cb);
         }
 
         // ---------- 左栏集数列表（全量渲染下：点击 = 滚动定位 + 高亮）----------
@@ -990,7 +1025,7 @@
             } else {
                 speechHtml = escHtml(speech).replace(/([\u4e00-\u9fff]+)/g, '<span style="color:#9a9a9a;font-size:12px;">$1</span>');
             }
-            var spColor = isZhMain ? '#ff9090' : '#ff6b6b';
+            var spColor = isZhMain ? '#e3ebf6' : '#d9e8fa';
             var cachedZh = cachedTranslation(text, ep);
             var zhHtml = cachedZh ? '<div class="scr-zh">' + escHtml(cachedZh) + '</div>' : '';
             var en = extractEnglish(text);
@@ -1006,11 +1041,16 @@
         // 渲染右栏（全量渲染所有集：选集只做滚动定位，上下滚可连续阅读相邻集）
         function render() {
             translationsDirty = false;
+            anchor=null;clearTimeout(readingTimer);
             var lines = data.lines || [];
             var filteredEpisodes = searchKeyword && onlyHits ? [] : null;
             var html = '';
             epMarks = [];   // [集号, 元素] 缓存，避免滚动时反复查询 DOM
             for (var li = 0; li < lines.length; li++) {
+                if (!searchKeyword && lines.length > 250 && li % 40 === 0) {
+                    if (li) html += '</div>';
+                    html += '<div class="scr-block">';
+                }
                 var x = lines[li];
                 var t = x.text || '';
                 var tp = x.type || 'plain';
@@ -1041,6 +1081,7 @@
             var emptyHtml = '<div style="color:#888;padding:30px;text-align:center;">' +
                 (searchKeyword ? (onlyHits ? '没有匹配「' + escHtml(searchKeyword) + '」的内容' : '剧本暂无内容')
                                : '剧本暂无内容') + '</div>';
+            if (!searchKeyword && lines.length > 250) html += '</div>';
             body.innerHTML = html || emptyHtml;
             // 只看命中时集标题常被过滤掉，每条命中行保留自身的集号。
             if (filteredEpisodes) filteredEpisodes.forEach(function (ep, i) {
@@ -1072,6 +1113,7 @@
             else scrollToEp(ep);
             updateSidebarActive(ep);
             saveReading(docxPath, ep);
+            notePosition();
         }
 
         // 滚动到指定集的标题行（顶部对齐）
@@ -1081,8 +1123,10 @@
             if (!node) return;
             try {
                 var bodyRect = body.getBoundingClientRect();
+                if (node.parentNode.classList.contains('scr-block')) node.parentNode.style.contentVisibility = 'visible';
                 var elRect = node.getBoundingClientRect();
                 body.scrollTop += (elRect.top - bodyRect.top) - 6;
+                if (node.parentNode.classList.contains('scr-block')) requestAnimationFrame(function () { node.parentNode.style.contentVisibility = ''; });
             } catch (e) {}
         }
 
@@ -1100,16 +1144,70 @@
         }
 
         // 右栏滚动 → 算出当前视口顶部对应的集，同步左栏高亮 + 左栏自动滚动
+        // 记住顶端正在读的行。窗口缩放、侧栏展开或换行后，用原行重新计算滚动位置。
+        var anchor=null, readerObserver=null, readingTimer=0;
+        function firstInView(parent,y) {
+            var nodes=parent.children, lo=0, hi=nodes.length;
+            while (lo<hi) {
+                var mid=(lo+hi)>>>1;
+                if (nodes[mid].getBoundingClientRect().bottom<y) lo=mid+1;
+                else hi=mid;
+            }
+            return lo;
+        }
+        function notePosition() {
+            if (!body.clientWidth || !body.children.length || searchKeyword) return;
+            var edge=body.getBoundingClientRect().top;
+            var index=firstInView(body,edge+8), row=body.children[index];
+            if (row && row.classList.contains('scr-block')) {
+                var child=firstInView(row,edge+8);
+                index=index*40+child;
+                row=row.children[child];
+            }
+            if (!row || !data.lines[index]) return;
+            anchor={node:row,index:index,offset:row.getBoundingClientRect().top-edge,width:body.clientWidth};
+            clearTimeout(readingTimer);
+            readingTimer=setTimeout(function () {
+                if (!anchor || !box.isConnected || searchKeyword || curEp==null) return;
+                var line=data.lines[anchor.index];
+                if (line && line.episode===curEp) saveReading(docxPath,curEp,anchor.index);
+            },240);
+        }
+        function adjustReading() {
+            if (!body.clientWidth || searchKeyword || !anchor || !body.contains(anchor.node)) return;
+            if (anchor.width===body.clientWidth) return;
+            var delta=anchor.node.getBoundingClientRect().top-body.getBoundingClientRect().top-anchor.offset;
+            anchor.width=body.clientWidth;
+            if (Math.abs(delta)>0.6) body.scrollTop+=delta;
+        }
+        function restorePosition(index) {
+            if (!Number.isInteger(index) || index<0 || !data.lines[index] || data.lines[index].episode!==curEp) return;
+            var row=body.children[index];
+            if (body.firstElementChild && body.firstElementChild.classList.contains('scr-block')) {
+                var block=body.children[Math.floor(index/40)];
+                if (!block) return;
+                block.style.contentVisibility='visible';
+                row=block.children[index%40];
+                requestAnimationFrame(function () {block.style.contentVisibility='';});
+            }
+            if (row) body.scrollTop+=row.getBoundingClientRect().top-body.getBoundingClientRect().top-6;
+        }
+        if (window.ResizeObserver) {
+            readerObserver=new ResizeObserver(adjustReading);
+            readerObserver.observe(body);
+        } else window.addEventListener('resize',adjustReading);
+
         var syncRaf = null;
         function readVisibleEp() {
             buildEpMarks();
             if (!epMarks.length) return null;
             var bodyTop = body.getBoundingClientRect().top;
-            var cur = null;
-            for (var i = 0; i < epMarks.length; i++) {
-                // 标题顶端已到达（或越过）视口顶部的，就是当前集；取最后一个
-                if (epMarks[i][1].getBoundingClientRect().top - bodyTop <= 8) cur = epMarks[i][0];
-                else break;
+            var cur = null, lo = 0, hi = epMarks.length - 1;
+            while (lo <= hi) {
+                var mid = (lo + hi) >>> 1;
+                if (epMarks[mid][1].getBoundingClientRect().top - bodyTop <= 8) {
+                    cur = epMarks[mid][0]; lo = mid + 1;
+                } else hi = mid - 1;
             }
             if (cur == null) cur = epMarks[0][0];   // 还没到任何集标题，算作第一集
             return cur != null ? parseInt(cur, 10) : null;
@@ -1119,6 +1217,8 @@
             syncRaf = (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(function () {
                 syncRaf = null;
                 if (!isReaderActive() || (searchKeyword && onlyHits)) return;
+                adjustReading();
+                notePosition();
                 var ep = readVisibleEp();
                 if (ep != null && ep !== viewEp) {
                     viewEp = ep;
@@ -1350,15 +1450,15 @@
         var ai = window.__vhAiName;
         function fallback() {
             if (request !== selectionRequest) return;
-            myMemoryTranslate(src, function (err2, out2) {
+            localTranslate(src, function (err2, out2) {
                 if (err2 || !out2) displayResult('翻译失败：' + ((err2 && err2.message) || '接口不可用'), false);
                 else displayResult(out2, false);
-            });
+            }, isCn ? 'en' : 'zh');
         }
-        if (ai && typeof ai.freeTranslateFast === 'function' && ai.configured && ai.configured()) {
+        if (useScriptAI() && ai && typeof ai.freeTranslateFast === 'function') {
             ai.freeTranslateFast(src, target, function (partial) {
                 displayResult(partial, true);   // 边出边显示
-            }).then(function (r) {
+            }, true).then(function (r) {
                 displayResult(r, false);
             }).catch(fallback);
         } else {
@@ -1393,7 +1493,7 @@
             closeSelMenu();
         });
 
-        var trBtn = mk('译 翻译', '用 AI 翻译选中内容；AI 不可用时自动换免费接口');
+        var trBtn = mk('译 翻译', useScriptAI() ? '发送到 ' + scriptTarget : '使用本机中英语言包');
         trBtn.style.color = '#7fd68b';
         trBtn.addEventListener('click', function (ev) {
             ev.preventDefault();
@@ -1402,6 +1502,16 @@
         });
 
         wrap.appendChild(copyBtn);
+        if (window.VHEpisode) {
+            var locate = mk('定位台词','在当前序列的字幕里找这句话');
+            locate.style.color = '#86ddcb';
+            locate.addEventListener('click', function (ev) {
+                ev.preventDefault(); ev.stopPropagation();
+                closeSelMenu();
+                window.VHEpisode.open(sel);
+            });
+            wrap.appendChild(locate);
+        }
         wrap.appendChild(trBtn);
         return wrap;
     }
@@ -1502,7 +1612,7 @@
             if (!en || !isEnglish(en)) { trn.textContent = '本句非英文'; return; }
             trn.textContent = '译中…';
             translateLine(en, function (err, zh) {
-                if (err || !zh) { trn.textContent = '译'; window.__copyFlash && window.__copyFlash('翻译失败'); return; }
+                if (err || !zh) { trn.textContent = '译'; window.__copyFlash && window.__copyFlash((err && err.message) || '翻译失败'); return; }
                 lineTransMap[line] = zh;
                 saveTransCache();     // 单句翻译也落盘，关掉再开还在
                 translationsDirty = true;  // 其它集的相同台词也应在跳集时显示新译文
@@ -1585,7 +1695,7 @@
             return targets;
         }
 
-        function translateEpisode(ep, onDone, label) {
+        function translateEpisode(ep, onDone, label, localOnly) {
             var key = ep ? String(ep) : 'all';
             if (transMap['__' + key]) { if (onDone) onDone(0); return; }
             var targets = collectTargets(ep);
@@ -1594,13 +1704,13 @@
             transBtn.disabled = true;
             var results = {}, okCount = 0;
             var ai = window.__vhAiName;
-            var useAI = !!(ai && typeof ai.translateBatch === 'function' && ai.configured && ai.configured());
+            var useAI = !localOnly && useScriptAI() && ai && typeof ai.translateBatch === 'function';
 
             function finish() {
                 translating = false;
                 transBtn.disabled = false;
                 if (!okCount) {
-                    setProg(null, '翻译失败：接口没返回内容（检查「AI 助手」里的接口/密钥）');
+                    setProg(null, useAI ? '翻译失败，请检查 AI 助手及本机语言包' : '请在工具栏检查本机中英语言包后重试');
                     if (onDone) onDone(-1);
                     return;
                 }
@@ -1611,15 +1721,22 @@
                 if (onDone) onDone(okCount);
             }
 
-            // AI：每批 12 条，失败的那批退回逐条（MyMemory）
-            if (useAI) {
+            var local = window.__vhLocalTr;
+            if (useAI || (local && local.translate)) {
                 var BATCH = 12, idx = 0;
                 (function nextBatch() {
                     if (idx >= targets.length) { finish(); return; }
                     var slice = targets.slice(idx, idx + BATCH);
                     var texts = slice.map(function (x) { return extractEnglish(x); });
                     setProg(3 + (idx / targets.length) * 92, (label || '翻译') + ' ' + Math.min(idx + BATCH, targets.length) + '/' + targets.length, '剧本翻译');
-                    ai.translateBatch(texts).then(function (arr) {
+                    if (!hostPanel.contains(box)) return;
+                    useAI = useAI && useScriptAI();
+                    var request = useAI ? ai.translateBatch(texts, true) :
+                        (local ? local.translate(texts, 'zh') : Promise.reject(Error('本机翻译模块未加载')));
+                    request.then(function (arr) {
+                        if (!arr || arr.length !== slice.length || arr.some(function (t) { return !String(t || '').trim(); })) {
+                            throw Error('译文不完整');
+                        }
                         for (var k = 0; k < slice.length; k++) {
                             var zh = arr[k] || '';
                             results[slice[k]] = zh;
@@ -1628,15 +1745,17 @@
                         idx += BATCH;
                         setTimeout(nextBatch, 120);
                     }).catch(function () {
-                        // 批量失败：这批逐条走旧通道
+                        // 本机未就绪时立即停止，避免逐句重试及缓存空译文。
+                        if (!useAI) { okCount = 0; finish(); return; }
                         var k2 = 0;
                         (function one() {
                             if (k2 >= slice.length) { idx += BATCH; setTimeout(nextBatch, 120); return; }
                             var line = slice[k2];
                             k2++;
-                            translateLine(extractEnglish(line), function (err, zh) {
-                                if (!err && zh) { results[line] = zh; okCount++; } else { results[line] = ''; }
-                                setTimeout(one, 200);
+                            localTranslate(extractEnglish(line), function (err, zh) {
+                                if (err || !zh) { okCount = 0; finish(); return; }
+                                results[line] = zh; okCount++;
+                                setTimeout(one, 20);
                             });
                         })();
                     });
@@ -1682,6 +1801,7 @@
 
         // 打开剧本时默认补翻前两集（已缓存就跳过）
         function autoTranslateFirstTwo() {
+            if (translating || scriptTarget || !window.__vhLocalTr || !window.__vhLocalTr.translate) return;
             var want = [];
             [1, 2].forEach(function (ep) {
                 if (transMap['__' + ep]) return;
@@ -1703,7 +1823,7 @@
                     if (n === 0) { nextEp(idx + 1); return; }
                     if (translationsDirty && !curEp && ep === 1) { curEpKey = String(ep); render(); }
                     nextEp(idx + 1);
-                }, '自动翻译第 ' + ep + ' 集');
+                }, '自动翻译第 ' + ep + ' 集', true);
             })(0);
         }
 
@@ -1730,13 +1850,13 @@
                 clearTransBtn.textContent = '确认清除？';
                 clearTimer = setTimeout(function () {
                     clearArmed = false;
-                    clearTransBtn.textContent = '🗑 清除翻译';
+                    clearTransBtn.textContent = '清除翻译';
                 }, 4000);
                 return;
             }
             clearTimeout(clearTimer);
             clearArmed = false;
-            clearTransBtn.textContent = '🗑 清除翻译';
+            clearTransBtn.textContent = '清除翻译';
             clearTransCache();
         });
         // ===== 提取人名条 =====
@@ -1872,34 +1992,44 @@
         nameBtn.addEventListener('click', extractNameTags);
         transBtn.addEventListener('click', doTranslate);
         mailBtn.addEventListener('click', function () {
+            if (translating) { if (window.__copyFlash) window.__copyFlash('请在本次翻译结束后切换通道'); return; }
             var U = window.__vhUtils || {};
             var cur = U.getTranslateEmail ? U.getTranslateEmail() : '';
             var ov = document.createElement('div');
             ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:1002;display:flex;align-items:center;justify-content:center;';
             var b2 = document.createElement('div');
-            b2.style.cssText = 'background:#1e1e1e;border:1px solid #444;border-radius:8px;padding:16px;max-width:420px;width:90%;';
-            b2.innerHTML = '<div style="font-size:13px;font-weight:600;color:#eee;margin-bottom:6px;">翻译邮箱（MyMemory 提额）</div>' +
-                '<div style="font-size:11px;color:#9a9a9a;line-height:1.6;margin-bottom:8px;">填一个邮箱后，翻译额度从每天约 5000 字提升到 50000 字（官方支持）。填一次全局生效。</div>';
-            var inp = document.createElement('input');
-            inp.type = 'email'; inp.value = cur; inp.placeholder = 'your@email.com';
-            inp.style.cssText = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #444;border-radius:4px;background:#2a2a2a;color:#ddd;font-size:13px;margin-bottom:10px;';
+            b2.style.cssText = 'background:#1b242e;border:1px solid #40566c;border-radius:12px;padding:17px;max-width:386px;max-height:90%;overflow:auto;box-sizing:border-box;width:92%;box-shadow:0 14px 50px #050b1380;';
+            var destination = translationTarget();
+            b2.innerHTML = '<div style="font-size:15px;font-weight:600;color:#eef5fd;margin-bottom:8px;">本次剧本翻译</div>' +
+                '<div style="font-size:12px;color:#c1cfde;line-height:1.7;margin-bottom:12px;">本机翻译使用中英语言包，台词留在电脑上。选择 AI 后，手动翻译的台词会发送到下方服务。仅在获得项目授权后使用，换剧本或重新打开会恢复本机翻译。</div>';
+            var inp = document.createElement('select');
+            inp.setAttribute('aria-label', '翻译通道');
+            inp.add(new Option('本机翻译 · 默认', 'local'));
+            var remote = new Option(destination ? 'AI 助手 · ' + destination : 'AI 助手 · 请先配置模型', 'ai');
+            remote.disabled = !destination;
+            inp.add(remote);
+            inp.value = useScriptAI() ? 'ai' : 'local';
+            inp.style.cssText = 'width:100%;height:34px;box-sizing:border-box;padding:5px 8px;border:1px solid #49647e;border-radius:6px;background:#141c26;color:#e5f4ff;font-size:12px;margin-bottom:14px;';
             var row = document.createElement('div');
             row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
             var save = document.createElement('button'); save.textContent = '保存'; save.style.cssText = 'background:var(--accent,#537d96);color:#fff;border:none;border-radius:4px;padding:5px 16px;cursor:pointer;font-size:12px;';
             var clearB = document.createElement('button'); clearB.textContent = '清除'; clearB.style.cssText = 'background:#3a3a3a;color:#aaa;border:none;border-radius:4px;padding:5px 12px;cursor:pointer;font-size:12px;';
             var cancel = document.createElement('button'); cancel.textContent = '取消'; cancel.style.cssText = 'background:#3a3a3a;color:#aaa;border:none;border-radius:4px;padding:5px 12px;cursor:pointer;font-size:12px;';
+            save.setAttribute('data-script-save', '');
             row.appendChild(clearB); row.appendChild(cancel); row.appendChild(save);
             b2.appendChild(inp); b2.appendChild(row); ov.appendChild(b2);
             ov.setAttribute('role', 'dialog');
             hostPanel.appendChild(ov);
             function close2() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
             save.addEventListener('click', function () {
-                var v = inp.value.trim();
-                if (v && U.setTranslateEmail) U.setTranslateEmail(v);
+                scriptTarget = inp.value === 'ai' && destination === translationTarget() ? destination : '';
+                mailBtn.textContent = scriptTarget ? 'AI 翻译' : '本机翻译';
                 close2();
-                window.__copyFlash && window.__copyFlash(v ? '已保存邮箱（提额生效）' : '已清除邮箱');
+                if (window.__copyFlash) window.__copyFlash(scriptTarget ? '仅本次打开使用 ' + scriptTarget : '已使用本机翻译');
             });
-            clearB.addEventListener('click', function () { if (U.setTranslateEmail) U.setTranslateEmail(''); inp.value = ''; });
+            clearB.textContent = '清除旧邮箱';
+            if (!cur) clearB.style.display = 'none';
+            clearB.addEventListener('click', function () { if (U.setTranslateEmail) U.setTranslateEmail(''); clearB.style.display = 'none'; });
             cancel.addEventListener('click', close2);
             inp.focus();
         });
@@ -1907,6 +2037,8 @@
         pendingScrollEp = curEp;   // 打开时定位到上次读到的集（全量渲染，可上下滚看相邻集）
         renderSidebar();
         render();
+        restorePosition(restoreLine);
+        notePosition();
         // 关闭当前剧本：清空面板 → 显示剧本库首页（留在剧本组）；清除在读记录（下次进剧本组回首页）
         function closeReader() {
             clearReading();
@@ -1933,6 +2065,9 @@
         }
         document.addEventListener('keydown', escHandler);
         disposeReader = function () {
+            clearTimeout(readingTimer);anchor=null;
+            if (readerObserver) readerObserver.disconnect();
+            else window.removeEventListener('resize',adjustReading);
             document.removeEventListener('keydown', escHandler);
             document.removeEventListener('mousedown', outsideMenu);
             window.removeEventListener('scroll', closeSelMenu, true);
@@ -1967,6 +2102,11 @@
 
     // 对外接口
     window.__vhScript = {
+        openForEpisode: function (file, ep, line) {
+            openingBoundScript = true;
+            try { window.__atSwitchTab('script'); } finally { openingBoundScript = false; }
+            return loadScriptDocx(file,'',ep == null ? null : ep,line);
+        },
         openScriptForProject: openScriptForProject,
         loadScriptDocx: loadScriptDocx,
         showScriptHome: showScriptHome,

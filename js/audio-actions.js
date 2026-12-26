@@ -74,8 +74,10 @@
                 if(kind==='sfx')payload.sourceSelection=true;
                 if(kind==='sfx' && target && target.monitor)payload.monitor=true;
             }
-            if(kind==='sfx' && target && !target.monitor && Number.isInteger(target.track) && target.track>=0){
+            if(target && !target.monitor && Number.isInteger(target.track) && target.track>=0){
                 payload.trackIndex=target.track;payload.sequenceID=target.sequenceID;
+                if(target.owner) payload.owner=target.owner;
+                if(Number.isFinite(target.expectSec)) payload.expectSec=target.expectSec;
             }
             pending=true;
             cs.evalScript('sfxInsertToTimelineStr('+JSON.stringify(payload)+')',function(raw) {

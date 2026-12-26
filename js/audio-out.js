@@ -7,7 +7,7 @@
 //
 // 存储：collect/audio-out.json（主）+ localStorage（备），清缓存不丢设置。
 // 校验：设置时立即试写，不可写的目录直接拒绝并说明原因。
-// 未自定义时保持各自原有位置。克隆使用临时目录，朗读使用 <插件>/breeze/output。
+// 配音自定义位置优先。其余输出统一放在模型成品目录，绝不移动老工程素材。
 (function () {
     'use strict';
 
@@ -44,7 +44,32 @@
     var ROOT = extRoot();
     var STORE = ROOT ? path.join(ROOT, 'collect', 'audio-out.json') : '';
     var LS_KEY = 'vh_audio_out_v1';
-    var DEFAULT_DIR = ROOT ? path.join(ROOT, 'breeze', 'output') : '';
+    var DEFAULT_DIR = path.join(os.homedir(), 'Documents', 'vh-Atelier', '主版模型产物');
+    var kinds = {clone:'语音克隆',breeze:'朗读设计',vc:'换音色',sep:'三轨分离',duo:'两轨分离',music:'生成音乐',sfx:'生成音效',sub:'字幕',upscale:'超分',voices:'合成声音',creations:'声音设计'};
+    function safeLocation(dir) {
+        if (!path.isAbsolute(dir)) return false;
+        var value=path.resolve(dir).toLowerCase();
+        return ![ROOT,os.tmpdir(),path.join(os.homedir(),'whisper_subtitle_sep')].filter(Boolean).some(function(folder){
+            var key=path.resolve(folder).toLowerCase();
+            return value===key || value.indexOf(key+path.sep)===0;
+        });
+    }
+    function getRootChoice() {
+        return String(readStore().modelRoot || '').trim();
+    }
+    function outputRoot() {
+        var root=getRootChoice();
+        return root && safeLocation(root) ? root : DEFAULT_DIR;
+    }
+    function setRoot(dir) {
+        var value=String(dir||'').trim();
+        if(value) {
+            if(!safeLocation(value))return {ok:false,msg:'请选择插件和临时目录以外的成品文件夹'};
+            var result=probe(value);
+            if(!result.ok)return result;
+        }
+        return commitFolder('modelRoot',value);
+    }
 
     function readStore() {
         var j = null;
@@ -60,16 +85,26 @@
         return (j && typeof j === 'object') ? j : {};
     }
 
-    function writeStore(j) {
-        var s = JSON.stringify(j);
-        try { localStorage.setItem(LS_KEY, s); } catch (e) {}
+    // 在同一目录内写入、再重命名。保留旧键，无法解析的配置不覆盖。
+    function commitFolder(key,value) {
+        var temp='',created=false;
         try {
+            var current=STORE && fs.existsSync(STORE) ? JSON.parse(fs.readFileSync(STORE,'utf8')) : readStore();
+            if(!current || typeof current!=='object' || Array.isArray(current)) throw Error('目录设置格式异常');
+            current[key]=value;
+            var json=JSON.stringify(current);
             if (STORE) {
-                var d = path.dirname(STORE);
-                if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
-                fs.writeFileSync(STORE, s, 'utf8');
+                fs.mkdirSync(path.dirname(STORE),{recursive:true});
+                temp=STORE+'.'+Date.now()+'.'+Math.random().toString(36).slice(2)+'.tmp';
+                fs.writeFileSync(temp,json,{encoding:'utf8',flag:'wx'});created=true;
+                fs.renameSync(temp,STORE);created=false;
             }
-        } catch (e) {}
+            try {localStorage.setItem(LS_KEY,json);} catch (lsError) {if(!STORE)throw lsError;}
+            return {ok:true,dir:value||DEFAULT_DIR,reset:!value};
+        } catch (error) {
+            if (created) try {fs.unlinkSync(temp);} catch (_) {}
+            return {ok:false,msg:'未能保存目录设置，已保留原配置。'+error.message};
+        }
     }
 
     // 自定目录（没设置返回空串）
@@ -79,11 +114,12 @@
     }
 
     function defaultDir(tag) {
-        return tag === 'clone' ? path.join(os.tmpdir(), 'vc_clone') : DEFAULT_DIR;
+        return path.join(outputRoot(),kinds[tag]||kinds.breeze);
     }
 
     function getDir(tag) {
-        return getCustom() || defaultDir(tag);
+        var custom=(!tag || tag==='breeze' || tag==='clone') ? getCustom() : '';
+        return custom && safeLocation(custom) ? custom : defaultDir(tag);
     }
 
     // 引擎仍在临时目录合成，完成后才复制，避免引擎处理中文路径失败或覆盖同名成品。
@@ -91,8 +127,15 @@
         if (!custom || path.resolve(custom) === path.resolve(path.dirname(source))) return source;
         var dest = path.join(custom, path.basename(source));
         if (!fs.existsSync(custom)) fs.mkdirSync(custom, { recursive: true });
-        fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
-        return dest;
+        var name=path.basename(source), dot=name.lastIndexOf('.');
+        for(var i=1;i<=1000;i++) {
+            try {fs.copyFileSync(source,dest,fs.constants.COPYFILE_EXCL);return dest;}
+            catch (e) {
+                if(e.code!=='EEXIST')throw e;
+                dest=path.join(custom,(dot>0?name.slice(0,dot):name)+'_'+(i+1)+(dot>0?name.slice(dot):''));
+            }
+        }
+        throw Error('同名成品过多，请换一个目录');
     }
 
     // 目录是否可用（存在 + 能写）。不存在会尝试创建。
@@ -117,21 +160,20 @@
     function setDir(dir) {
         var d = String(dir || '').trim();
         if (!d) {
-            writeStore({ dir: '' });
-            return { ok: true, dir: DEFAULT_DIR, reset: true };
+            return commitFolder('dir','');
         }
         // 规范化：去掉结尾反斜杠（盘符根 'D:\' 除外）
         d = d.replace(/[\\\/]+$/, '');
         if (/^[A-Za-z]:$/.test(d)) d += '\\';
+        if(!safeLocation(d))return {ok:false,msg:'请使用插件、临时目录及引擎缓存以外的绝对路径。'};
         var r = probe(d);
         if (!r.ok) return { ok: false, msg: r.msg, dir: d };
-        writeStore({ dir: d });
-        return { ok: true, dir: d };
+        return commitFolder('dir',d);
     }
 
     // 取目录并确保可用（生成前调用）
-    function ensure() {
-        var d = getDir();
+    function ensure(tag) {
+        var d = getDir(tag);
         if (!d) return { ok: false, msg: '输出目录未确定（扩展根路径没取到）', dir: '' };
         var r = probe(d);
         if (!r.ok) {
@@ -220,9 +262,9 @@
         mount.innerHTML = [
             '<div class="card ao-card">',
             '  <h2>音频保存位置</h2>',
-            '  <div class="hint" style="margin:0 0 8px;">自定义目录由朗读与语音克隆共用。留空恢复各自默认位置。</div>',
+            '  <div class="hint" style="margin:0 0 8px;">只覆盖语音克隆与朗读的保存位置。留空时跟随设置中的模型成品目录。</div>',
             '  <div class="row" style="gap:6px;align-items:center;">',
-            '    <input type="text" id="' + idIn + '" placeholder="默认：插件目录\\breeze\\output" style="flex:1;">',
+            '    <input type="text" id="' + idIn + '" placeholder="默认跟随模型成品目录" style="flex:1;">',
             '    <button id="' + idBrowse + '" class="secondary mini">浏览…</button>',
             '  </div>',
             '  <div class="row" style="margin-top:6px;gap:6px;">',
@@ -255,7 +297,7 @@
 
         if (inp) {
             inp.value = getCustom();
-            inp.placeholder = tag === 'clone' ? '默认使用临时目录' : '默认使用 Breeze 输出目录';
+            inp.placeholder = defaultDir(tag);
         }
 
         // 输入框失焦 / 回车时保存
@@ -338,6 +380,7 @@
         defaultDir: defaultDir,
         saveClone: saveClone,
         setDir: setDir,
+        getRootChoice:getRootChoice, defaultRoot:DEFAULT_DIR, setRoot:setRoot, outputRoot:outputRoot,
         ensure: ensure,
         probe: probe,
         browse: browse,

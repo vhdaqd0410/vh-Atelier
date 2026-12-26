@@ -53,6 +53,7 @@
     // ---- 目录树浏览状态 ----
     var sfxTreeRoot = null;   // 目录树根 {abs,name,depth,children,music[],files}
     var curSfxDir = '';       // 当前选中目录（绝对路径）；'' = 浏览根全部
+    var inDirectory = false;
     var sfxViewMode = 'tree'; // 'tree' | 'fav'，两种视图都可搜索
 
     var el = {
@@ -157,17 +158,19 @@
     function saveCache(root, files) {
         try {
             if (!fs.existsSync(collectDir)) fs.mkdirSync(collectDir, { recursive: true });
-            fs.writeFileSync(cacheFile, JSON.stringify({ root: root, files: files, updatedAt: Date.now() }), 'utf8');
+            var payload = { root: root, files: files, updatedAt: Date.now() };
+            if (window.VHLibraryRefresh) window.VHLibraryRefresh.save(cacheFile,payload);
+            else fs.writeFileSync(cacheFile, JSON.stringify(payload), 'utf8');
         } catch (e) {}
     }
 
     // ---------- 递归扫描 ----------
     var scanVersion = 0;
-    function* scanDir(dirPath, root, out) {
+    function* scanDir(dirPath, root, out, refreshing) {
         yield;
         if (out.length >= MAX_FILES) return;
         var items;
-        try { items = fs.readdirSync(dirPath, {withFileTypes:true}); } catch (e) { if (dirPath === root) throw e; return; }
+        try { items = fs.readdirSync(dirPath, {withFileTypes:true}); } catch (e) { if (dirPath === root || refreshing) throw e; return; }
         for (var i = 0; i < items.length; i++) {
             if (out.length >= MAX_FILES) return;
             if (i % 256 === 255) yield;
@@ -181,7 +184,7 @@
             if (st.isDirectory()) {
                 // 被排除的目录：不递归，其下文件不计入扫描结果
                 if (excl && excl.isDirectly(full)) continue;
-                yield* scanDir(full, root, out);
+                yield* scanDir(full, root, out, refreshing);
             } else {
                 var ext = path.extname(item).replace('.', '').toLowerCase();
                 if (AUDIO_EXTS.indexOf(ext) >= 0) {
@@ -339,18 +342,26 @@
     function applyView() {
         clearTimeout(searchTimer);
         var kw = (el.search.value || '').trim().toLowerCase().replace(/[\\/]/g, path.sep);
+        var exact = path.isAbsolute(kw) ? path.normalize(kw) : '';
         var fav = sfxViewMode === 'fav';
         var list = [];
         if (fav || kw) {
             // 同一目录只匹配一次，避免为每个音效重复规范化路径。
+            var parts = kw.split(/\s+/);
             var dirMatches = Object.create(null);
+            var folder = inDirectory && curSfxDir ? path.normalize(curSfxDir).toLowerCase() : '';
+            var childPrefix = folder && folder.slice(-1) !== path.sep ? folder + path.sep : folder;
             list = allFiles.filter(function (f) {
                 if (fav && !isFav(f.fullPath)) return false;
-                if (!kw) return true;
+                if (exact && !folder) return path.normalize(f.fullPath).toLowerCase() === exact;
                 if (dirMatches[f.dir] === undefined) {
-                    dirMatches[f.dir] = path.normalize(f.dir || '').toLowerCase().indexOf(kw) >= 0;
+                    var dir = path.normalize(f.dir || '').toLowerCase();
+                    dirMatches[f.dir] = folder && dir !== folder && dir.indexOf(childPrefix) !== 0 ? null : parts.filter(function (word) { return dir.indexOf(word) < 0; });
                 }
-                return dirMatches[f.dir] || path.basename(f.name, path.extname(f.name)).toLowerCase().indexOf(kw) >= 0;
+                if (dirMatches[f.dir] === null) return false;
+                if (!dirMatches[f.dir].length) return true;
+                var name = path.basename(f.name, path.extname(f.name)).toLowerCase();
+                return dirMatches[f.dir].every(function (word) { return name.indexOf(word) >= 0; });
             });
         } else if (curSfxDir) {
             // 目录视图：该目录 + 其所有子孙目录的音效（递归收集）
@@ -375,7 +386,7 @@
         setVisibleFiles(list);
         if (!list.length) {
             if (!allFiles.length) el.empty.textContent = '目录下没有音频文件';
-            else if (kw) el.empty.textContent = fav ? '收藏中没有匹配的音效' : '全库没有匹配的音效';
+            else if (kw) el.empty.textContent = (inDirectory ? '当前目录' : '全库') + (fav ? '收藏' : '') + '没有匹配的音效';
             else el.empty.textContent = fav ? '还没有收藏，点击音效旁的 ☆ 即可收藏' : '该目录下没有音效';
         }
     }
@@ -411,17 +422,28 @@
         if (cached && cached.length > 0) {
             applyFiles(cached);
             setStatus('已加载缓存 ' + cached.length + ' 个音频，后台刷新中...', 'ok');
-            setTimeout(function () { fullScan(dirPath); }, 60);
+            var checkVersion = ++scanVersion;
+            var current = function () { return checkVersion === scanVersion && dirPath === rootDir; };
+            setTimeout(function () {
+                if (!current()) return;
+                if (!window.VHLibraryRefresh) return fullScan(dirPath);
+                window.VHLibraryRefresh.verify(dirPath,cached,null,AUDIO_EXTS,excl,current).then(function (state) {
+                    if (!current()) return;
+                    if (state === 'changed') fullScan(dirPath, true);
+                    else if (state === 'offline') setStatus('目录暂时不可读，已保留上次索引','warn');
+                    else if (state === 'same') setStatus('已核对 ' + cached.length + ' 个音效','ok');
+                });
+            }, 240);
             return;
         }
         fullScan(dirPath);
     }
 
-    function fullScan(dirPath) {
+    function fullScan(dirPath, refreshing) {
         if (dirPath !== rootDir) return;
         stopPlayback();
         setStatus('正在扫描 ' + dirPath + ' ...', '');
-        var ticket = ++scanVersion, out = [], walk = scanDir(dirPath, dirPath, out);
+        var ticket = ++scanVersion, out = [], walk = scanDir(dirPath, dirPath, out, refreshing);
         function advance() {
             if (ticket !== scanVersion || dirPath !== rootDir) return;
             try {
@@ -469,8 +491,8 @@
         if (el.empty && !el.empty.textContent) el.empty.textContent = '没有匹配的结果';
         // 计数显示（工具栏上）：当前视图/总数
         var scope = '';
-        if (sfxViewMode === 'fav') scope = '★ 收藏 ';
-        else if (el.search.value.trim()) scope = '全库搜索 ';
+        if (sfxViewMode === 'fav') scope = inDirectory ? '目录收藏 ' : '全库收藏 ';
+        else if (el.search.value.trim()) scope = inDirectory ? '目录搜索 ' : '全库搜索 ';
         else if (curSfxDir) scope = path.basename(curSfxDir) + ' ';
         else scope = '根目录 ';
         el.count.textContent = scope + visibleFiles.length + ' / ' + allFiles.length + ' 个';
@@ -479,6 +501,22 @@
     }
 
     function renderWindow() {
+        // 根据真正的列表宽度切换单行 / 双行。保留滚动锚点和已加载的播放器。
+        var width = el.list.clientWidth;
+        if (width) {
+            var compact = width<490;
+            var rowHeight = compact ? 62 : 44;
+            if (ITEM_H!==rowHeight) {
+                var firstRow=el.list.scrollTop/ITEM_H;
+                ITEM_H=rowHeight;
+                el.list.classList.toggle('vh-stacked',compact);
+                el.spacer.style.height=(visibleFiles.length*ITEM_H)+'px';
+                Object.keys(renderedMap).forEach(function (file) {
+                    renderedMap[file].style.top=(visibleIdx[file]*ITEM_H)+'px';
+                });
+                el.list.scrollTop=firstRow*ITEM_H;
+            }
+        }
         var st = el.list.scrollTop;
         var viewH = el.list.clientHeight || 400;
         var start = Math.max(0, Math.floor(st / ITEM_H) - WINDOW_PAD);
@@ -1052,10 +1090,17 @@
     function insertToTimeline(f, inSec, outSec, target) {
         if (busy) return;
         busy = true;
+        if (window.VHTrackChoice) window.VHTrackChoice();
         setStatus('正在插入 ' + f.name + '…', '');
         window.VHKeys.insert(csInterface, 'sfx', f.fullPath, inSec, outSec, function (data) {
             busy = false;
-            if (!data.ok) { setStatus(data.error || '插入失败', 'err'); return; }
+            if (!data.ok) {
+                setStatus(data.error || '插入失败', 'err');
+                if (window.VHTrackChoice) window.VHTrackChoice(el.status,f.name,data,function (chosen) {
+                    insertToTimeline(f,inSec,outSec,chosen);
+                });
+                return;
+            }
             if(data.opened){setStatus('选段已在源监视器打开，可从那里拖到时间线','ok');return;}
             setStatus('已插入 A' + (data.trackIndex + 1) + ' · ' + formatDur(data.positionSec) +
                 (data.ranged ? ' · 选段 ' + data.durationSec.toFixed(2) + ' 秒' : '') + ' · ' + f.name, 'ok');
@@ -1107,6 +1152,23 @@
     el.search.addEventListener('compositionend', function (ev) { composing = false; queueSearch(ev); });
     el.search.addEventListener('input', queueSearch);
     el.list.addEventListener('scroll', renderWindow);
+    if (window.ResizeObserver) new ResizeObserver(function () {
+        if (el.list.clientHeight) renderWindow();
+    }).observe(el.list);
+    var localButton = document.getElementById('btnSfxLocal');
+    el.search.addEventListener('vh:libraryFind', function (event) {
+        sfxViewMode = 'tree'; inDirectory = false;
+        localButton.setAttribute('aria-pressed','false');
+        el.search.placeholder = '全库搜索音效或目录';
+        el.search.value = event.detail;
+        syncSfxViewBtns(); applyView(); el.search.select();
+    });
+    localButton.addEventListener('click', function () {
+        inDirectory = !inDirectory;
+        localButton.setAttribute('aria-pressed', String(inDirectory));
+        el.search.placeholder = inDirectory ? '搜索当前目录及子目录' : '全库搜索音效或目录';
+        applyView();
+    });
     el.btnAll.addEventListener('click', function () {
         sfxViewMode = 'tree';
         syncSfxViewBtns();

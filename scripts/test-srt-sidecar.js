@@ -68,6 +68,18 @@ async function scenario(label, setup, opts) {
 }
 
 (async function () {
+  const other = mkDir('other');
+  fs.writeFileSync(path.join(other, '10.srt'), '字幕第十集');
+  fs.writeFileSync(path.join(other, '1_成片.srt'), '别的版本');
+  sweep([{dir:other,file:'1.mp4'}],'');
+  ok('批量收尾也不会把 10 或 1_成片 当成 1', !fs.existsSync(path.join(other,'1.srt')));
+  const existing = await scenario('existing', (d,out) => {
+    fs.writeFileSync(path.join(d,'1.mp4.srt'),'新字幕');
+    fs.writeFileSync(path.join(out,'1.srt'),'人工校对');
+  },{destDirName:true});
+  ok('已归档字幕不会被覆盖',fs.readFileSync(path.join(existing.outDir,'1.srt'),'utf8')==='人工校对' && !!existing.r.err);
+  if(process.argv.includes('--conflicts')) process.exit(fail===0?0:1);
+
   // 场景 1：PR 经典命名 1.mp4.srt
   let s = await scenario('s1', (d) => {
     fs.writeFileSync(path.join(d, '1.mp4.srt'), 'x'.repeat(100));

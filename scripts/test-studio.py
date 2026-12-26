@@ -23,7 +23,8 @@ window.CSInterface=function(){
   };
 };
 window.require=name=>({
-  fs:{existsSync:p=>p!=='D:/original/model_specs/dbs.json',readdirSync:dir=>dir==='F:\\OH-WorkSpace'?['audio-v0.9.9-windows-x64']:[],mkdirSync(){},statSync:()=>({size:100000000}),
+  os:{homedir:()=>'/home',tmpdir:()=>'/temp'},
+  fs:{writeFileSync(){},unlinkSync(){},existsSync:p=>p!=='D:/original/model_specs/dbs.json',readdirSync:dir=>dir==='F:\\OH-WorkSpace'?['audio-v0.9.9-windows-x64']:[],mkdirSync(){},statSync:()=>({size:100000000}),
       readFileSync:p=>p.includes('history.json')?'[{"path":"测试.wav","prompt":"轻雨","dur":3}]':'{}'},
   path:{join:(...p)=>p.join('/'),sep:'/',basename:s=>s.split('/').pop(),dirname:()=>'/main'},
   child_process:{execFile(exe,args,options,cb){mock.jobs.push({exe,args,cb});return {};}},
@@ -41,7 +42,7 @@ localStorage.setItem('vh_media_roots','["D:/素材"]');
 localStorage.setItem('vh_script_recent','[{"name":"示例剧本"}]');
 </script>
 <script src="main.js"></script><script src="workbench.js"></script>
-<script src="audiocpp.js"></script><script src="soundtrack.js"></script>
+<script src="audio-out.js"></script><script src="audiocpp.js"></script><script src="soundtrack.js"></script>
 '''
 PROBE = r'''
 <!doctype html><meta charset="utf-8">
@@ -124,4 +125,4 @@ stage.onload=async()=>{
 
 if __name__ == '__main__':
     run_panel = runpy.run_path(str(Path(__file__).with_name('test-workbench.py')))['run_panel']
-    sys.exit(run_panel(MOCK, PROBE, ('main', 'workbench', 'audiocpp', 'soundtrack'), '声音任务'))
+    sys.exit(run_panel(MOCK, PROBE, ('main', 'workbench', 'audio-out', 'audiocpp', 'soundtrack'), '声音任务'))

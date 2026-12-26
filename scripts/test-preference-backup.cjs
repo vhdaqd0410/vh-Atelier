@@ -16,7 +16,7 @@ function boot(values={},version='25.5.0',id='com.vh.atelier.panel',blocked=false
     return {ls:ctx.localStorage,flush:()=>listeners.pagehide?.(),tick:()=>listeners.tick?.()};
 }
 try {
-    const values={sfxDir:'D:/effects',mllibDir:'D:/music',vh_script_recent:JSON.stringify([{path:'episode.docx'}]),vh_media_roots:'["D:/"]',vh_script_reading:'{"path":"episode.docx","ep":2}',vh_script_marks:'{"A":["episode.docx"]}'};
+    const values={pr_me_versions_v1:'[{"name":"净版"}]',pr_me_manifest:'1',pr_me_subtitle_cfg:'{"enabled":true}',sfxDir:'D:/effects',mllibDir:'D:/music',vh_script_recent:JSON.stringify([{path:'episode.docx'}]),vh_media_roots:'["D:/"]',vh_script_reading:'{"path":"episode.docx","ep":2}',vh_script_marks:'{"A":["episode.docx"]}'};
     fs.mkdirSync(path.dirname(file),{recursive:true});
     fs.writeFileSync(file,JSON.stringify({product:'com.vh.atelier',schema:1,values:{...values,unrelated:'NEVER',session:'NEVER'}}));
     const a=boot();

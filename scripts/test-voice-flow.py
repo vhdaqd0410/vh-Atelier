@@ -46,7 +46,7 @@ const modules = {
         mkdirSync(){}, unlinkSync(){}
     },
     os:{homedir:()=>'/home',tmpdir:()=>'/tmp'},
-    path:{join:(...p)=>p.join('/'),sep:'/',resolve:p=>p,basename:p=>p.split('/').pop(),
+    path:{join:(...p)=>p.join('/'),sep:'/',resolve:p=>p,isAbsolute:p=>p.startsWith('/'),basename:p=>p.split('/').pop(),
           dirname:p=>p.slice(0,p.lastIndexOf('/'))},
     child_process:{
         execFile(bin,args,opts,cb){
@@ -123,7 +123,7 @@ stage.onload=async()=>{
         click('#modeRow [data-mode=cross]');
         check(!$('#vcTranscript').open && !visible('#instructWrap') && !$('#btnClone').disabled,'跨语言无需原文');
         const out=w.__vhAudioOut;
-        check(out.getDir('clone')==='/tmp/vc_clone' && out.getDir()==='/demo/breeze/output','默认目录各自保留');
+        check(out.getDir('clone')==='/home/Documents/vh-Atelier/主版模型产物/语音克隆' && out.getDir()==='/home/Documents/vh-Atelier/主版模型产物/朗读设计','默认使用长期目录，按成品类型分开');
         check(out.saveClone('/tmp/x.wav','')==='/tmp/x.wav' && !w.copies.length,'不写未指定目录');
         check(out.saveClone('/tmp/x.wav','/custom')==='/custom/x.wav' && w.copies[0][2]===1, '显式自定义且禁止覆盖');
         click('#btnClone');

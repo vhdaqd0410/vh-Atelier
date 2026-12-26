@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="css/task-flow.css">
     <link rel="stylesheet" href="css/listen.css">
     <link rel="stylesheet" href="css/customer-manager.css">
+    <link rel="stylesheet" href="css/workflow.css">
+    <link rel="stylesheet" href="css/cloud-gate.css">
 </head>
 <body>
     <div class="top-head">
@@ -47,6 +49,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>时间线
         </button>
         <button type="button" id="tlStatusText" class="tl-status" title="点击刷新序列状态">读取序列中…</button>
+        <button type="button" id="epOpen" aria-haspopup="dialog" aria-controls="epDesk" title="本集 · 定位台词、关联剧本、记录修改"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4zM9 8h6m-6 4h4"/></svg>本集</button>
     </div>
 
     <div id="atFinder" role="dialog" aria-modal="true" aria-label="查找功能" hidden>
@@ -1222,11 +1225,15 @@
                     <button id="btnSfxScan" class="tbtn">扫描</button>
                 </div>
                 <div class="tr">
-                    <input type="text" id="sfxSearch" placeholder="搜索音效名 / 文件夹名...">
+                    <input type="search" id="sfxSearch" aria-label="搜索音效名或文件夹名" placeholder="全库搜索音效或目录">
                     <button id="btnSfxAll" class="tbtn on">全部</button>
                     <button id="btnSfxFav" class="tbtn">★ 收藏</button>
                     <button id="btnSfxRange" type="button" class="tbtn" aria-pressed="false" title="点击后划选一次，或按住 Shift 在波形上横向拖动。拖动名称始终使用整条。">选段</button>
-                    <span id="sfxCount" style="margin-left:auto;"></span>
+                </div>
+                <div class="tr lib-filters">
+                    <button id="btnSfxTree" class="tbtn" type="button" aria-controls="sfxTree" aria-expanded="true">收起目录</button>
+                    <button id="btnSfxLocal" class="tbtn" type="button" aria-pressed="false" title="仅在当前目录及其子目录筛选音效和收藏">当前目录</button>
+                    <span id="sfxCount" role="status"></span>
                 </div>
             </div>
 
@@ -1334,7 +1341,12 @@
                     <button id="btnMllibScan" class="tbtn">扫描</button>
                 </div>
                 <div class="tr">
-                    <input type="text" id="mllibSearch" placeholder="搜索当前目录...">
+                    <input type="search" id="mllibSearch" aria-label="搜索音乐" placeholder="搜索当前目录">
+                    <button id="btnMllibScope" type="button" class="tbtn" title="让搜索和收藏覆盖整个音乐库" aria-pressed="false">全库</button>
+                    <button id="btnMllibFav" type="button" class="tbtn" aria-pressed="false">★ 收藏</button>
+                </div>
+                <div class="tr lib-filters">
+                    <button id="btnMllibTree" class="tbtn" type="button" aria-controls="mllibTree" aria-expanded="true">收起目录</button>
                     <span style="font-size:11px;color:var(--muted);">排序</span>
                     <select id="mllibSort" aria-label="音乐排序方式" style="flex:0 0 auto;max-width:110px;">
                         <option value="ctime">创建时间</option>
@@ -1652,6 +1664,7 @@
             </div>
         </div>
 
+        <section id="deliveryReview" aria-live="polite" hidden></section>
         <div class="progress-area" id="progress-area">
             <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
             <div class="progress-meta">
@@ -1664,6 +1677,7 @@
         <div class="btns">
             <span id="expJobCount" role="status"></span>
             <button id="btn-go">一键导出</button>
+            <button type="button" id="btn-delivery-check" title="先核对序列、音轨、字幕和已有文件，不提交渲染">交付检查</button>
             <button id="btn-stop" disabled>停止</button>
             <button id="btn-refresh" title="重新读取预设、序列及音轨">全部刷新</button>
             <button id="btn-open-out" title="导出完成后用文件管理器打开输出文件夹">打开目录</button>
@@ -2132,6 +2146,12 @@
 
     <!-- ==================== 超分（一键导出并超分 + 外站工具） ==================== -->
     <div class="tab-panel" id="panel-upscale" style="display:none;">
+        <section id="enService" aria-label="第三方服务连接">
+            <header><strong>第三方云端处理</strong><span>subtitle.zztianqiao.com</span></header>
+            <p>使用已保存的第三方账号。连接后将验证登录并查询任务。仅在确认提交后上传视频。</p>
+            <div><button type="button" id="enConnect">加密连接</button><button type="button" id="enCompatibility" title="查看未加密旧站的风险说明">旧站兼容说明</button>
+            <span id="enNetworkNote" role="status">尚未连接</span></div>
+        </section>
         <!-- 操作区卡片（滚动） -->
         <div class="en-scroll">
             <!-- 卡1：序列 + 设置 合栏紧凑 -->
@@ -2788,21 +2808,28 @@
     <script src="js/wavesurfer.js"></script>
     <script src="js/clip-select.js"></script>
     <script src="js/library-exclude.js"></script>
+    <script src="js/library-refresh.js"></script>
     <script src="js/sfx.js"></script>
     <script src="js/sfx-capture.js"></script>
     <script src="js/musiclib.js"></script>
+    <script src="js/library-controls.js"></script>
     <script src="js/music.js"></script>
 <script src="js/soundtrack.js"></script>
     <script src="js/listen.js"></script>
+    <script src="js/delivery-plan.js"></script>
     <script src="js/export.js"></script>
     <script src="js/en-shared.js"></script>
     <script src="js/en-local.js"></script>
+    <script src="js/cloud-gate.js"></script>
     <script src="js/enhance.js"></script>
     <script src="js/media.js"></script>
     <script src="js/ai-check.js"></script>
     <script src="js/batch-xml.js"></script>
     <script src="js/check.js"></script>
     <script src="js/script.js"></script>
+    <script src="js/episode-data.js"></script>
+    <script src="js/episode-sound.js"></script>
+    <script src="js/episode.js"></script>
     <script src="js/progress.js"></script>
     <script src="js/local-project-create.js"></script>
     <script src="js/iframe-nav.js"></script>

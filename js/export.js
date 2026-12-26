@@ -110,7 +110,8 @@
     opts = opts || {};
     var ok = opts.ok !== false;
     var old = document.getElementById('expDoneMask');
-    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (old && old.dismiss) old.dismiss();
+    else if (old && old.parentNode) old.parentNode.removeChild(old);
 
     var mask = document.createElement('div');
     mask.id = 'expDoneMask';
@@ -118,10 +119,13 @@
 
     var box = document.createElement('div');
     box.className = 'exp-done-box';
+    box.dataset.result = ok ? 'complete' : 'attention';
+    box.setAttribute('role','dialog');
+    box.setAttribute('aria-modal','true');
 
     var ic = document.createElement('div');
     ic.className = 'exp-done-ic';
-    ic.textContent = ok ? '✅' : '⚠️';
+    ic.textContent = ok ? '✓' : '!';
     box.appendChild(ic);
 
     var ttl = document.createElement('div');
@@ -133,11 +137,30 @@
     desc.className = 'exp-done-desc';
     desc.textContent = opts.desc || '';
     box.appendChild(desc);
+    var notes = manifest.filter(function (row) {return row.status !== '成功';});
+    if (notes.length) {
+      var verified = manifest.length - notes.length;
+      box.dataset.result = 'attention';ic.textContent = '!';
+      ttl.textContent = notes.some(function (row) {return row.status==='失败';}) ? '导出结束，部分未完成' : '成品需要核对';
+      desc.textContent = '已确认 '+verified+' 项 · 待处理 '+notes.length+' 项'+(deliveryBatch.skipped.length?' · 跳过 '+deliveryBatch.skipped.length+' 项':'');
+      if (opts.queueNotice) { ttl.textContent=opts.title; desc.textContent=opts.desc; }
+      var issues = document.createElement('div');
+      issues.className = 'delivery-issues';
+      notes.forEach(function (row) {
+        var detail = document.createElement('p');
+        detail.textContent = row.seq+' · '+row.version+' · '+row.status;
+        detail.title = row.file;
+        issues.appendChild(detail);
+      });
+      box.appendChild(issues);
+    } else if (ok && deliveryBatch && deliveryBatch.skipped.length) {
+      desc.textContent = '新导出 '+manifest.length+' 项，已跳过 '+deliveryBatch.skipped.length+' 项已有成品。';
+    }
 
     var btns = document.createElement('div');
     btns.className = 'exp-done-btns';
 
-    var outDir = opts.outDir || lastOutputDir || '';
+    var outDir = (deliveryBatch && deliveryBatch.tasks[0] && deliveryBatch.tasks[0].out.dir) || opts.outDir || lastOutputDir || '';
     if (outDir) {
       var bOpen = document.createElement('button');
       bOpen.type = 'button';
@@ -146,12 +169,8 @@
       bOpen.addEventListener('click', function () {
         // 复用已有的打开目录能力
         try {
-          if (typeof openOutputDir === 'function') { openOutputDir(); }
-          else if (window.__openFolder) { window.__openFolder(outDir); }
-          else {
-            var cp = require('child_process');
-            cp.exec('explorer "' + outDir + '"');
-          }
+          if (window.__openFolder) { window.__openFolder(outDir); }
+          else require('child_process').execFile('explorer.exe',[outDir],{windowsHide:true},function () {});
         } catch (e) {}
       });
       btns.appendChild(bOpen);
@@ -160,9 +179,12 @@
     var bClose = document.createElement('button');
     bClose.type = 'button';
     bClose.textContent = '关闭';
-    bClose.addEventListener('click', function () {
+    function dismiss() {
+      document.removeEventListener('keydown',onKey);
       if (mask.parentNode) mask.parentNode.removeChild(mask);
-    });
+    }
+    mask.dismiss=dismiss;
+    bClose.addEventListener('click',dismiss);
     btns.appendChild(bClose);
 
     box.appendChild(btns);
@@ -171,25 +193,21 @@
 
     // 点遮罩关闭
     mask.addEventListener('click', function (e) {
-      if (e.target === mask && mask.parentNode) mask.parentNode.removeChild(mask);
+      if (e.target === mask) dismiss();
     });
     // Esc 关闭
     function onKey(e) {
-      if (e.key === 'Escape') {
-        if (mask.parentNode) mask.parentNode.removeChild(mask);
-        document.removeEventListener('keydown', onKey);
-      }
+      if (e.key === 'Escape') dismiss();
     }
     document.addEventListener('keydown', onKey);
 
-    // 12 秒后自动淡出，避免挡住后续操作
+    // 不自动收起失败和待核对项。
+    if (!ok || notes.length) return;
     setTimeout(function () {
       if (mask.parentNode) {
         mask.style.transition = 'opacity .3s';
         mask.style.opacity = '0';
-        setTimeout(function () {
-          if (mask.parentNode) mask.parentNode.removeChild(mask);
-        }, 320);
+        setTimeout(dismiss, 320);
       }
     }, 12000);
   }
@@ -302,9 +320,9 @@
     var stamp = new Date();
     function p2(x) { return x < 10 ? '0' + x : '' + x; }
     var ts = stamp.getFullYear() + '-' + p2(stamp.getMonth() + 1) + '-' + p2(stamp.getDate()) + '_' + p2(stamp.getHours()) + '-' + p2(stamp.getMinutes());
-    var csvPath = path.join(dir, '交付清单_' + ts + '.csv');
+    var csvPath = path.join(dir, '交付清单_' + ts + '-' + p2(stamp.getSeconds()) + '-' + stamp.getMilliseconds() + '.csv');
     try {
-      fs.writeFileSync(csvPath, buildManifestCsv(rows), 'utf8');
+      fs.writeFileSync(csvPath, buildManifestCsv(rows), {encoding:'utf8',flag:'wx'});
       setLog('交付清单已生成：' + csvPath, 'success');
       return csvPath;
     } catch (e) {
@@ -378,7 +396,7 @@
         'WAVE': 'wav', 'WAV ': 'wav',
         'MP3 ': 'mp3', 'mp3 ': 'mp3'
       };
-      return map[chars.trim()] || 'mp4';
+      return map[chars] || map[chars.trim()] || 'mp4';
     } catch (_) { return 'mp4'; }
   }
 
@@ -458,7 +476,7 @@
       var cs = getCheckedSeqs();
       if (cs.length) want = cs[0];
     } catch (_) {}
-    var r = await evalHost('meListAudioTracks(' + JSON.stringify(want) + ')');
+    var r = await evalHost('meListAudioTracks(' + JSON.stringify(want) + ',true)');
     if (r.indexOf('OK:') !== 0) { setLog('读取音轨失败：' + r, true); return; }
     var d = {};
     try { d = JSON.parse(r.slice(3)); } catch (_) {}
@@ -880,6 +898,14 @@
     // 决定选中值：有已存值则用，否则按关键词自动选并回写
     if (v.preset && allPresets.some(function (p) { return p.full === v.preset; })) {
       pSel.value = v.preset;
+    } else if (v.preset) {
+      // 模板可使用自定义位置的 EPR，目录离线也不能悄悄换成另一个同名预设。
+      var savedOption = document.createElement('option');
+      savedOption.value = v.preset;
+      savedOption.textContent = (fs.existsSync(v.preset) ? '自选 · ' : '不可用 · ') + path.basename(v.preset);
+      pSel.appendChild(savedOption);
+      pSel.value = v.preset;
+      pSel.title = v.preset;
     } else {
       var keyword = v.name.indexOf('无字幕') >= 0 ? '无字幕' : '有字幕';
       allPresets.forEach(function (p) {
@@ -1140,7 +1166,7 @@
         for (var i = 0; i < names.length; i++) {
           var n = names[i];
           if (n.length < 5 || n.slice(-4).toLowerCase() !== '.srt') continue;
-          if (n.indexOf(stem) !== 0) continue;                 // 必须以视频名为前缀
+          if (n !== stem + '_字幕.srt') continue;  // 只认本次预留的名字，不能误拿同名前缀的另一集或版本。
           // 前缀后紧跟 . - _ 空格 或扩展名边界，避免「10.srt」被当成「1」的
           var rest = n.slice(stem.length);
           if (rest.charAt(0) !== '.' && rest.charAt(0) !== '-' && rest.charAt(0) !== '_' &&
@@ -1152,22 +1178,38 @@
       }
 
       function finish(nameInSameDir) {
-        var finalDir = (destDir && fs.existsSync(destDir)) ? destDir : outObj.dir;
+        if (typeof stopRequested !== 'undefined' && stopRequested) {resolve({found:false,stopped:true});return;}
+        var finalDir = destDir || outObj.dir;
         var finalTarget = path.join(finalDir, stem + '.srt');
         try {
           if (path.resolve(finalTarget) === path.resolve(nameInSameDir)) {
             resolve({ found: true, target: finalTarget });
             return;
           }
-          if (fs.existsSync(finalTarget)) fs.unlinkSync(finalTarget);
-          fs.renameSync(nameInSameDir, finalTarget);
+          // 只创建新文件。源与字幕目录可位于不同卷，重名时保留两份。
+          var beforeCopy = fs.statSync(nameInSameDir);
+          fs.copyFileSync(nameInSameDir,finalTarget,fs.constants.COPYFILE_EXCL);
+          var afterCopy = fs.statSync(nameInSameDir);
+          if (beforeCopy.size !== afterCopy.size || beforeCopy.mtimeMs !== afterCopy.mtimeMs ||
+              fs.statSync(finalTarget).size !== beforeCopy.size) throw Error('字幕仍在写入，已保留源文件');
+          fs.unlinkSync(nameInSameDir);
           resolve({ found: true, target: finalTarget });
         } catch (e) { resolve({ found: true, target: nameInSameDir, err: e.message }); }
       }
 
       function probe() {
+        if (typeof stopRequested !== 'undefined' && stopRequested) { resolve({found:false,stopped:true}); return; }
         // 1) 同目录已是目标名
-        if (fs.existsSync(sameDir) && fs.statSync(sameDir).size > 0) { finish(sameDir); return; }
+        var prior = 0;
+        try { prior = fs.statSync(sameDir).size; } catch (_) {}
+        if (prior > 0) {
+          setTimeout(function () {
+            try { if (fs.statSync(sameDir).size === prior) { finish(sameDir); return; } } catch (_) {}
+            if (Date.now() - start > timeoutMs) { resolve({found:true,target:sameDir,err:'字幕仍在写入'}); return; }
+            probe();
+          }, 900);
+          return;
+        }
         // 2) PR 的经典形态
         var exists = fs.existsSync(sidecar);
         var sz = 0;
@@ -1177,8 +1219,7 @@
             var sz2 = 0;
             try { if (fs.existsSync(sidecar)) sz2 = fs.statSync(sidecar).size; } catch (_) {}
             if (sz2 === sz) {
-              try { fs.renameSync(sidecar, sameDir); finish(sameDir); }
-              catch (e) { resolve({ found: true, target: sidecar, err: e.message }); }
+              finish(sidecar);
               return;
             }
             if (Date.now() - start > timeoutMs) { resolve({ found: true, target: sidecar, err: '字幕文件持续写入，未重命名' }); return; }
@@ -1196,7 +1237,7 @@
             setTimeout(function () {
               try { s2 = fs.statSync(cand).size; } catch (_) {}
               if (s1 > 0 && s1 === s2) { finish(cand); return; }
-              if (Date.now() - start > timeoutMs) { finish(cand); return; }
+              if (Date.now() - start > timeoutMs) { resolve({found:true,target:cand,err:'字幕仍在写入，已保留原文件'}); return; }
               probe();
             }, 900);
           }, 600);
@@ -1231,7 +1272,7 @@
       if (!o || !o.dir || !o.file) return;
       checked++;
       var stem = path.basename(o.file, path.extname(o.file));
-      var finalDir = (destDir && fs.existsSync(destDir)) ? destDir : o.dir;
+      var finalDir = destDir || o.dir;
       var finalTarget = path.join(finalDir, stem + '.srt');
       if (fs.existsSync(finalTarget)) return;      // 已就位
       var names = [];
@@ -1239,14 +1280,18 @@
       for (var i = 0; i < names.length; i++) {
         var n = names[i];
         if (n.length < 5 || n.slice(-4).toLowerCase() !== '.srt') continue;
-        if (n.indexOf(stem) !== 0) continue;
+        if (n !== stem+'.srt' && n !== o.file+'.srt' && n !== stem+'_字幕.srt') continue;
         var full = path.join(o.dir, n);
         var size = 0;
         try { size = fs.statSync(full).size; } catch (e) { continue; }
         if (size <= 0) continue;
         try {
-          if (fs.existsSync(finalTarget)) fs.unlinkSync(finalTarget);
-          fs.renameSync(full, finalTarget);
+          var original = fs.statSync(full);
+          fs.copyFileSync(full,finalTarget,fs.constants.COPYFILE_EXCL);
+          var latest = fs.statSync(full);
+          if (original.size !== latest.size || original.mtimeMs !== latest.mtimeMs || fs.statSync(finalTarget).size !== size)
+            throw Error('字幕仍在写入，已保留源文件');
+          fs.unlinkSync(full);
           moved++;
           setLog('  ✓ 字幕归位：' + finalTarget, 'success');
         } catch (e) {
@@ -1259,13 +1304,150 @@
   }
 
   // ── 构建每个版本的输出目标（处理目录冲突） ────
-  function buildOutputs(seqName) {
-    var evs = enabledVersions();
+  var deliveryBatch = null, checkingBatch = false;
+  var reviewBox = document.getElementById('deliveryReview');
+  var btnCheck = document.getElementById('btn-delivery-check');
+  function deliveryStatus(out,receipt,sidecarResult) {
+    if (receipt && receipt.via === 'file') return '待核对视频';
+    if (out.srt !== 'off' && ((sidecarResult && sidecarResult.err) ||
+        (out.srt === 'required' && (!sidecarResult || !sidecarResult.found)))) return '待核对字幕';
+    return '成功';
+  }
+  function planRows(seq) { return deliveryBatch.tasks.filter(function (t) { return t.seq === seq; }); }
+  // 切换序列不会改写这次的检查对象。先按集归并，同一集做多个版本也只扫一遍。
+  async function checkDeliveryMedia(plan) {
+    var byId = new Map();
+    plan.tasks.forEach(function (task) {
+      var target=task.guard, ref=byId.get(target.id);
+      if (!ref) {
+        ref={project:target.project,id:target.id,seq:target.seq,keep:[],original:false};
+        byId.set(target.id,ref);
+      }
+      if (target.keep) target.keep.forEach(function (track) {
+        if (ref.keep.indexOf(track)<0) ref.keep.push(track);
+      });
+      else ref.original=true;
+    });
+    var items=Array.from(byId.values());
+    plan.issues=[]; plan.checked=0; plan.unknown=0;
+    for (var i=0;i<items.length;i++) {
+      var ref=items[i];
+      btnCheck.textContent='检查 '+(i+1)+'/'+items.length;
+      var status=JSON.parse(await evalHost('meReviewMedia('+JSON.stringify(JSON.stringify(ref))+')'));
+      if (!status || status.error) throw Error(status && status.error || '无法读取轨道，请刷新后再试');
+      plan.checked+=status.checked;
+      plan.unknown+=status.unknown;
+      if (status.offline) plan.issues.push(ref.seq+' · '+status.offline+' 项素材脱机　'+status.names.join('，')+(status.offline>status.names.length?' 等':''));
+      if (window.VHEpisode && window.VHEpisode.review) {
+        var notes=await window.VHEpisode.review(ref,status.duration);
+        notes.forEach(function (hint) {plan.issues.push(ref.seq+' · '+hint);});
+      }
+    }
+    plan.confirmation=JSON.stringify([plan.tasks.map(function (t) {
+      return [t.guard,t.version.name,t.version.preset,t.out.dir,t.out.file,t.out.srt];
+    }),plan.subtitleDir,plan.channel,plan.issues]);
+  }
+
+  function renderReview(plan, error) {
+    reviewBox.textContent = '';
+    reviewBox.hidden = false;
+    requestAnimationFrame(function () {
+      if (reviewBox.hidden || !reviewBox.offsetHeight) return;
+      var view=reviewBox.getBoundingClientRect();
+      if (view.top<0 || view.bottom>window.innerHeight)
+        reviewBox.scrollIntoView({block:view.height>window.innerHeight?'start':'nearest'});
+    });
+    reviewBox.dataset.tone = error ? 'error' : (plan.renamed || plan.issues.length ? 'attention' : 'ready');
+    function add(parent, tag, text) {
+      var node = document.createElement(tag);
+      node.textContent = text; parent.appendChild(node); return node;
+    }
+    function action(parent, title, fn) {
+      var button = add(parent,'button',title);
+      button.type = 'button'; button.addEventListener('click',fn);
+    }
+    var header = add(reviewBox,'header','');
+    add(header,'strong',error ? '请先调整交付设置' : (plan.issues.length ? '交付前请核对' : plan.renamed ? '已有同名文件' : '交付检查'));
+    action(header,'收起',function () { reviewBox.hidden = true; });
+    if (error) { add(reviewBox,'p',error); return; }
+    var required = plan.tasks.filter(function (task) { return task.out.srt === 'required'; }).length;
+    var unknown = plan.tasks.filter(function (task) { return task.out.srt === 'auto'; }).length;
+    add(reviewBox,'p',plan.names.length+' 个序列 · '+plan.tasks.length+' 个视频 · '+required+' 份外挂字幕'+
+      (unknown ? ' · '+unknown+' 项预设需核对字幕' : '')+(plan.skipped.length?' · 跳过 '+plan.skipped.length+' 项':''));
+    if (!plan.tasks.length) { add(reviewBox,'p','所选成品均已存在，没有提交新任务。'); return; }
+    if (plan.checked || plan.unknown) add(reviewBox,'p','已检查 '+plan.checked+' 项直接引用的素材'+(plan.unknown?' · '+plan.unknown+' 项状态未知':'')+'，不含嵌套序列内部。');
+    if (plan.issues.length) {
+      var warnings=add(reviewBox,'div','');warnings.className='delivery-warnings';
+      plan.issues.forEach(function (line) {add(warnings,'p',line);});
+    }
+    if (plan.subtitle && !required && !unknown) add(reviewBox,'p','已勾选字幕归位，但启用的预设都不单独输出 SRT。需要字幕时请改用外挂字幕预设。');
+    if (plan.renamed) add(reviewBox,'p',plan.renamed+' 项将另存为新文件。只补缺失会跳过非空视频及其所需的已有字幕，不校验已有视频内容。');
+    var list = add(reviewBox,'div',''); list.className = 'delivery-files';
+    plan.tasks.forEach(function (t) {
+      var entry = add(list,'div','');
+      add(entry,'span',t.seq+' · '+t.version.name);
+      var file = add(entry,'b',t.out.file);
+      file.title = path.join(t.out.dir,t.out.file);
+      if (t.out.file !== t.out.original) file.className = 'delivery-next-name';
+      add(entry,'small',(t.guard.keep ? t.guard.keep.map(function (n) {return 'A'+(n+1);}).join(' + ') : '原混音')+
+        (t.out.srt==='required'?' · SRT':t.out.srt==='auto'?' · 检测字幕':'')+' · '+t.out.dir);
+    });
+    var actions = add(reviewBox,'footer','');
+    if (plan.renamed && plan.policy!=='missing') action(actions,'只补缺失', function () { requestDelivery('missing'); });
+    var label=plan.policy==='missing'?'只补缺失':plan.renamed?'保留原件，另存新版':'开始导出';
+    action(actions,(plan.issues.length?'已核对，':'')+label, function () {
+      requestDelivery(plan.policy==='missing'?'missing':plan.renamed?'next':'start',plan.confirmation);
+    });
+  }
+  async function requestDelivery(policy,confirmed) {
+    if (checkingBatch || deliveryBatch || btnGo.disabled) return;
+    checkingBatch = true;
+    var checkCaption=btnCheck.textContent;
+    btnCheck.disabled = btnGo.disabled = true;
+    try {
+      var pair = JSON.parse(await evalHost('JSON.stringify([meProjectInfo(), meListSequences()])'));
+      var project = JSON.parse(pair[0]);
+      if (!seqProject || seqProject !== (project.path || project.name) || pair[1].indexOf('OK:') !== 0)
+        throw Error('当前工程已变化，请先全部刷新');
+      var names = getCheckedSeqs(), fresh = JSON.parse(pair[1].slice(3));
+      names.forEach(function (name) {
+        var before = allSeqs.find(function (seq) {return seq.name===name;});
+        var after = fresh.find(function (seq) {return seq.name===name;});
+        if (!before || !after || before.uid !== after.uid) throw Error('序列「'+name+'」已更换，请先全部刷新');
+      });
+      var extensions=Object.create(null);
+      var plan = window.VHDeliveryPlan.prepare({project:seqProject, names:names, seqs:fresh,
+        versions:enabledVersions(), build:function (name,snapshot) {return buildOutputs(name,snapshot,extensions);}, subtitle:chkSubtitle.checked, subtitleDir:subtitleDir.value.trim(),
+        policy:policy, channel:getChannel(), manifest:chkManifest.checked});
+      plan.policy=policy;
+      await checkDeliveryMedia(plan);
+      if (policy==='review' || !plan.tasks.length || (plan.renamed && policy==='start') ||
+          ((confirmed || plan.issues.length) && confirmed!==plan.confirmation)) {
+        renderReview(plan);
+        return;
+      }
+      reviewBox.hidden = true;
+      deliveryBatch = plan;
+      await runExport();
+    } catch (e) {
+      renderReview(null,e.message || '请刷新后重试');
+      setLog('交付检查 · ' + e.message,'error');
+    } finally {
+      ameWaiters = Object.create(null);
+      deliveryBatch = null; checkingBatch = false;
+      btnCheck.textContent=checkCaption;
+      btnCheck.disabled = btnGo.disabled = false;
+    }
+  }
+
+  function buildOutputs(seqName,snapshot,extensions) {
+    var evs = snapshot || enabledVersions();
+    extensions=extensions || Object.create(null);
     var dirs = evs.map(function (v) { return v.outDir; });
-    var seen = {};
+    var seen = Object.create(null);
     dirs.forEach(function (d) { seen[d] = (seen[d] || 0) + 1; });
     return evs.map(function (v) {
-      var ext = inferExtFromPreset(v.preset);
+      var ext = extensions[v.preset] || (extensions[v.preset]=inferExtFromPreset(v.preset));
       var name = (seen[v.outDir] > 1) ? (seqName + '_' + v.name) : seqName;
       return { dir: v.outDir, file: name + '.' + ext };
     });
@@ -1275,7 +1457,13 @@
   // ── AME 任务完成等待 ─────────────────────────
   // 首选 onEncoderJobComplete 回调（真事件）；若绑定失败/超时无回调，
   // 退回「等文件落地」兜底（AME 渲染完成后文件必然存在）。
-  var ameWaiters = {};        // jobId -> { resolve, done }
+  var ameWaiters = Object.create(null);
+  // 输入队列有多个任务，完成顺序与入队顺序没有必然关系。
+  function subscribeJob(id) {
+    var item = {done:false, seen:false, lastProgress:0, result:null};
+    item.resolve = function (result) { item.result = result; };
+    ameWaiters[String(id)] = item;
+  }
   var ameCallbacksBound = false;
   function bindAmeCallbacks() {
     if (ameCallbacksBound) return true;
@@ -1284,10 +1472,12 @@
       // 宿端用 CSXSEvent 派发 com.vh.ameJob，这里监听。
       csInterface.addEventListener('com.vh.ameJob', function (ev) {
         var d = null;
-        try { d = JSON.parse(ev.data); } catch (e) { return; }
+        try { d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (e) { return; }
         if (!d) return;
         var w = ameWaiters[String(d.jobId)];
-        if (!w) return;
+        if (!w || w.done) return;
+        w.seen = true;
+        if (d.kind === 'progress') w.lastProgress = Date.now();
         ameCallbackSeen = true;    // 收到任一 AME 回调 → 说明任务确实被 ME 接走了
         if (d.kind === 'complete') { w.done = true; w.resolve({ via: 'callback', out: d.payload }); }
         else if (d.kind === 'error') { w.done = true; w.resolve({ via: 'callback', err: d.payload || 'AME 渲染出错' }); }
@@ -1303,64 +1493,69 @@
   function waitAmeJob(jobId, filePath, timeoutMs, isStopped, onPct) {
     return new Promise(function (resolve, reject) {
       var key = String(jobId);
-      var settled = false;
-      function once(fn) { return function (v) { if (settled) return; settled = true; fn(v); }; }
-      var waiter = { done: false, resolve: once(function (r) { resolve(r); }), onPct: onPct };
-      ameWaiters[key] = waiter;
+      var waiter = ameWaiters[key];
+      if (!waiter) { reject(new Error('未登记渲染任务 ' + key)); return; }
+      if (waiter.result) { delete ameWaiters[key]; resolve(waiter.result); return; }
+      var poll, probing = false;
+      waiter.resolve = function (result) {
+        clearInterval(poll); delete ameWaiters[key];
+        waiter.done = true; resolve(result);
+      };
+      waiter.onPct = onPct;
       var start = Date.now();
-      var poll = setInterval(function () {
+      poll = setInterval(function () {
         if (isStopped && isStopped()) {
-          clearInterval(poll); delete ameWaiters[key];
+          clearInterval(poll); delete ameWaiters[key]; waiter.done = true;
           return reject(new Error('__STOPPED__'));
         }
         if (waiter.done) { clearInterval(poll); delete ameWaiters[key]; return; }
-        // 兜底 1：文件已落地且大小稳定 → 认为完成
+        if (Date.now() - start > timeoutMs) {
+          clearInterval(poll); delete ameWaiters[key]; waiter.done = true;
+          reject(new Error('AME 渲染超时')); return;
+        }
+        // 只有没有进度反馈时才检查文件，不能将正在写入的成品当作成功回调。
+        if (probing || Date.now() - waiter.lastProgress < 15000) return;
         try {
           if (fs.existsSync(filePath)) {
-            var sz = fs.statSync(filePath).size;
-            if (sz > 0) {
+            var info = fs.statSync(filePath), sz = info.size;
+            if (info.isFile() && sz > 0) {
+              probing = true;
               setTimeout(function () {
+                probing = false;
+                if (waiter.done || (isStopped && isStopped()) || Date.now() - waiter.lastProgress < 15000) return;
                 var sz2 = 0;
                 try { if (fs.existsSync(filePath)) sz2 = fs.statSync(filePath).size; } catch (_) {}
-                if (sz2 === sz && sz2 > 0) {
-                  clearInterval(poll); delete ameWaiters[key];
-                  // 若直到文件落地都没收到过任何 AME 回调，说明这个任务很可能
-                  // 是 PR 本地渲染完成的（版本不配套 / ME 未就绪），不是 ME 渲的。
-                  if (!ameCallbackSeen) resolve({ via: 'file', suspectLocal: true });
-                  else resolve({ via: 'file' });
+                var unchanged = false;
+                try { unchanged = fs.statSync(filePath).mtimeMs === info.mtimeMs; } catch (_) {}
+                if (sz2 === sz && sz2 > 0 && unchanged) {
+                  waiter.resolve({via:'file',suspectLocal:!waiter.seen});
                 }
-              }, 2000);
+              }, 5000);
               return;
             }
           }
         } catch (_) {}
-        if (Date.now() - start > timeoutMs) {
-          clearInterval(poll); delete ameWaiters[key];
-          reject(new Error('AME 渲染超时'));
-        }
       }, 1500);
     });
   }
 
   // ── 单个序列：按版本列表依次导出 ──────────────
   async function exportOneSequence(seqName, onProgress) {
-    var evs = enabledVersions();
+    var rows = planRows(seqName);
+    var evs = rows.map(function (row) {return row.version;});
     var totalV = evs.length;
-    var subtitleEnabled = chkSubtitle.checked;
-    var subtitleOutDir = (subtitleDir.value || '').trim();
+    var subtitleEnabled = deliveryBatch.subtitle;
+    var subtitleOutDir = deliveryBatch.subtitleDir;
     function rep(p, t) { if (onProgress) onProgress(p, '[' + seqName + '] ' + t); }
-    var muted = false;
-    async function unmute() { if (muted) { try { await evalHost('meUnmuteAll()'); } catch (_) {} muted = false; } }
-    var isAme = (getChannel() === 'ame');
+    var isAme = deliveryBatch.channel === 'ame';
 
     try {
       rep(0, '准备');
-      var act = await evalHost('meActivateSequence(' + JSON.stringify(seqName) + ')');
-      if (act.indexOf('OK:') !== 0) return { ok: false, err: '激活序列失败：' + act };
+      // 显式传入已检查的序列，批量导出不中断用户正在看的时间线。
 
       // AME 通道：预检 → 拉起 ME → 等就绪 → 再入队
-      if (isAme) {
-        // 预检（每个序列只查一次）：PR 与 ME 版本必须配套，否则任务会被 PR 本地渲染
+      if (isAme && !deliveryBatch.ameReady) {
+        // 预检（每批只查一次）：PR 与 ME 版本必须配套，否则任务会被 PR 本地渲染
         if (!_amePreflightDone) {
           _amePreflightDone = true;
           var pf = await evalHost('mePreflight()');
@@ -1391,7 +1586,6 @@
           var cj = {};
           try { cj = JSON.parse(chk.slice(3)); } catch (_) {}
           if (!cj.available) {
-            await unmute();
             return { ok: false, err: 'AME 不可用：' + (cj.reason || '未知原因') + '（可切回 PR 直渲）' };
           }
         }
@@ -1401,6 +1595,8 @@
         await evalHost('meLaunchEncoder()');
         // 关键：必须等 ME 真的起来再入队，否则任务会落到 PR 本地渲染
         var ready = await waitAmeProcessReady(90000);
+        if (stopRequested) return {stopped:true};
+        deliveryBatch.ameReady = !!ready.ok;
         if (ready.already) {
           setLog('  ✓ Media Encoder 已在运行');
         } else if (ready.ok) {
@@ -1414,52 +1610,47 @@
       // 获取序列时长/尺寸，供交付清单记录
       var seqDur = '';
       try {
-        var si = await evalHost('meSeqInfo()');
+        var si = await evalHost('meSeqInfo('+JSON.stringify(JSON.stringify(rows[0].guard))+')');
         if (si.indexOf('OK:') === 0) {
           var siObj = JSON.parse(si.slice(3));
           if (siObj.durationSec != null) seqDur = fmtDur(siObj.durationSec);
         }
       } catch (_) {}
 
-      var outs = buildOutputs(seqName);
+      var outs = rows.map(function (row) {return row.out;});
       evs.forEach(function (v, i) {
         if (outs[i].dir) fs.mkdirSync(outs[i].dir, { recursive: true });
       });
 
       for (var i = 0; i < totalV; i++) {
-        if (stopRequested) { await unmute(); return { stopped: true }; }
+        if (stopRequested) return { stopped: true };
         var v = evs[i];
         var o = outs[i];
         var f = path.join(o.dir, o.file);
         var base = (i / totalV) * 100;
         var span = (1 / totalV) * 100;
 
-        if (v.muteMode === 'mute') {
-          rep(base + 2, '静音非保留轨');
-          var m = await evalHost('meMuteExcept(' + JSON.stringify(v.keepList.join(',')) + ')');
-          if (m.indexOf('OK:') !== 0) return { ok: false, err: '静音失败：' + m };
-          muted = true;
-        }
+        // 宿主单次提交内切换和还原轨道，即使面板关闭也无需另发还原指令。
+        var guard = JSON.stringify(JSON.stringify(rows[i].guard));
 
         rep(base + 6, (isAme ? '入队' : '导出') + '「' + v.name + '」');
         setLog('▶ [' + seqName + '] ' + v.name + ' → ' + f + (isAme ? '（AME 队列）' : ''));
 
         if (isAme) {
           // AME 通道：把当前轨道状态下的任务排进 ME 队列
-          var rq = await evalHost('meEnqueueAME(' + JSON.stringify(f) + ', ' + JSON.stringify(v.preset) + ', 0)');
-          if (rq.indexOf('OK:') !== 0) { await unmute(); return { ok: false, err: '「' + v.name + '」入队失败：' + rq }; }
+          var rq = await evalHost('meEnqueueAME(' + JSON.stringify(f) + ', ' + JSON.stringify(v.preset) + ', 0,' + guard + ')');
+          if (rq.indexOf('OK:') !== 0) { return { ok: false, err: '「' + v.name + '」入队失败：' + rq }; }
           var jobId = rq.slice(3);
+          subscribeJob(jobId);
           ameEnqueuedAt = Date.now();
           setLog('  ✓ 已入队（job ' + jobId + '）');
-          ameJobs.push({ jobId: jobId, file: f, version: v.name, out: o });
-          // 入队后立即恢复轨道，避免影响下一个版本/后续手动操作
-          await unmute();
+          ameJobs.push({ jobId: jobId, file: f, version: v.name, seq:seqName, out: o });
         } else {
-          var r = await evalHost('meExport(' + JSON.stringify(f) + ', ' + JSON.stringify(v.preset) + ', 0)');
-          if (r.indexOf('OK:') !== 0) { await unmute(); return { ok: false, err: '「' + v.name + '」提交失败：' + r }; }
-          if (stopRequested) { await unmute(); return { stopped: true }; }
+          var r = await evalHost('meExport(' + JSON.stringify(f) + ', ' + JSON.stringify(v.preset) + ', 0,' + guard + ')');
+          if (r.indexOf('OK:') !== 0) { return { ok: false, err: '「' + v.name + '」提交失败：' + r }; }
+          if (stopRequested) return { stopped: true };
           await waitForFile(f, 30 * 60 * 1000, function () { return stopRequested; });
-          if (stopRequested) { await unmute(); return { stopped: true }; }
+          if (stopRequested) return { stopped: true };
         }
 
         // AME 模式：此处 renderjob 还没渲染，清单与字幕留到全部完成后统一收尾
@@ -1469,11 +1660,13 @@
           continue;
         }
 
+        var sc = null;
         // 收尾 sidecar 字幕（1.mp4.srt → 1.srt，可归位到独立字幕目录）
         var srtNote = '';
-        if (subtitleEnabled) {
+        if (subtitleEnabled && o.srt !== 'off') {
           rep(base + span - 4, '收尾字幕文件');
-          var sc = await finalizeSidecar(o, subtitleOutDir);
+          sc = await finalizeSidecar(o, subtitleOutDir);
+          if (sc.stopped) return {stopped:true};
           if (sc.found) {
             srtNote = sc.err ? '（字幕未归位：' + sc.err + '）' : ' + srt';
             setLog(sc.err ? ('  ⚠ 字幕文件已生成但未归位：' + sc.target) : ('  ✓ 字幕 ' + sc.target), sc.err ? 'warn' : 'success');
@@ -1482,7 +1675,6 @@
           }
         }
 
-        await unmute();
         setLog('  ✓ ' + v.name + '完成' + srtNote, 'success');
         rep(base + span - 2, '「' + v.name + '」完成');
 
@@ -1490,16 +1682,17 @@
         var sz = 0;
         try { if (fs.existsSync(f)) sz = fs.statSync(f).size; } catch (_) {}
         manifest.push({
-          seq: seqName, version: v.name, status: '成功',
+          seq: seqName, version: v.name, status: deliveryStatus(o,null,sc),
           file: f, dir: o.dir, size: fmtSize(sz), duration: seqDur
         });
       }
 
+      if (manifest.some(function (entry) {return entry.seq===seqName && entry.status!=='成功';}))
+        return {ok:false,err:'文件已生成，请核对对应版本的外挂字幕'};
       rep(100, '完成');
       return { ok: true };
     } catch (e) {
-      if (e && e.message === '__STOPPED__') { await unmute(); return { stopped: true }; }
-      await unmute();
+      if (e && e.message === '__STOPPED__') return { stopped: true };
       return { ok: false, err: e.message };
     }
   }
@@ -1545,18 +1738,39 @@
   //   版本A（禁用某轨 → 选预设 → 入队）→ 版本B（改轨道 → 入队）…
   // 因为 AME 在「入队那一刻」快照序列状态，所以各版本互不影响。
   // 全部排完后调一次 startBatch，渲染全在 ME 后台，PR 不参与。
+  // 面板停止等待不会取消编码器中已提交的任务。保留每一项的状态，避免重复入队。
+  function reportQueueInterruption(result) {
+    var queued=new Set(ameJobs.map(function(job){return job.file;}));
+    var seen=new Set(manifest.map(function(item){return item.file;}));
+    var submitted=queued.size;
+    deliveryBatch.tasks.forEach(function(row){
+      var target=path.join(row.out.dir,row.out.file);
+      if (seen.has(target)) return;
+      manifest.push({seq:row.seq,version:row.version.name,file:target,dir:row.out.dir,
+        status:queued.has(target)?'已入队待核对':'未提交',size:'',duration:''});
+    });
+    var title=result.stopped?(deliveryBatch.ameStarted?'已停止跟踪队列':'已停止入队'):
+      result.launchFailed?'未能启动编码器':deliveryBatch.ameStarted?'队列跟踪中断':'入队中断';
+    var desc='已入队 '+submitted+' 项，未提交 '+(deliveryBatch.tasks.length-submitted)+' 项。';
+    if (submitted) desc+='已提交任务仍在 ME，请先核对队列，避免重复提交。';
+    if (result.err) desc+=result.err;
+    setLog(title+' · '+desc,result.stopped?'warn':'error');
+    showDoneDialog({ok:false,queueNotice:true,title:title,desc:desc});
+  }
+
   async function exportSequencesViaAme(seqs, onProgress) {
     ameJobs = [];
     amePendings = [];
     ameCallbackSeen = false;
+    ameWaiters = Object.create(null);
     ameEnqueuedAt = 0;
     _amePreflightDone = false;
     var totalSeq = seqs.length;
     var totalJobs = 0;
     // 开始时快照字幕开关与目录：批量跑很久，期间用户可能改界面，
     // 用快照值保证「同一批次」行为一致（逐任务收尾与兜底清扫都用它）。
-    var srtOn = chkSubtitle.checked;
-    var srtDir = (subtitleDir.value || '').trim();
+    var srtOn = deliveryBatch.subtitle;
+    var srtDir = deliveryBatch.subtitleDir;
 
     // ── 进度模型 ──
     // 入队是「读序列状态 + 递交给 ME」，几秒就完事；渲染才是耗时主体。
@@ -1604,7 +1818,8 @@
       setLog('════ 已入队 ' + totalJobs + ' 个任务，开始渲染（ME 后台）════');
       onProgress(ENQ_END + 1, 'ME 开始渲染 ' + totalJobs + ' 个任务', null);
       var sb = await evalHost('meStartBatch()');
-      if (sb.indexOf('OK:') !== 0) { setLog('⚠ 启动渲染失败：' + sb, 'warn'); }
+      if (sb.indexOf('OK:') !== 0) return {ok:false,launchFailed:true,err:sb};
+      deliveryBatch.ameStarted=true;
 
       // 阶段 3：等每个任务完成（回调优先，文件落地兜底）
       var done = 0;
@@ -1631,32 +1846,41 @@
         setLog('⏳ 渲染「' + job.version + '」…');
         var rr = await waitAmeJob(job.jobId, job.file, 60 * 60 * 1000, function () { return stopRequested; }, sub);
         if (rr && rr.suspectLocal) {
-          // 全程没收到任何 AME 回调，文件却出来了 → 几乎可以断定是 PR 本地渲染
-          setLog('  ⚠ 未收到 ME 的任何回调，但文件已生成：该任务很可能由 PR 本地渲染完成', 'warn');
-          setLog('    （原因通常是 PR 与 Media Encoder 版本不配套，或 ME 未就绪）', 'warn');
+          if (!deliveryBatch.warned) setLog('未收到 ME 的任何回调，文件已生成。请在编码器中核对完成状态。', 'warn');
+          deliveryBatch.warned = true;
+        }
+        if (rr && !rr.err && rr.via === 'callback') {
+          try {
+            if (!fs.existsSync(job.file) || !fs.statSync(job.file).size)
+              await waitForFile(job.file,20000,function () { return stopRequested; });
+          } catch (error) {
+            if (stopRequested) return {stopped:true};
+            rr.err='编码器已回调，未找到非空成品';
+          }
         }
         if (rr && rr.err) {
           if (rr.err === '__CANCELED__') { setLog('⏹「' + job.version + '」被取消', 'warn'); }
           else {
-          // 同样是「回调说失败但文件已生成」的情况：文件在就按完成处理
+          // 失败时可能只写了一部分，保留文件并明确提示。
           var _fExists = false;
-          try { _fExists = !!(job.out && job.out.file && fs.existsSync(job.out.file)); } catch (_) {}
+          try { _fExists = !!(job.file && fs.existsSync(job.file)); } catch (_) {}
           if (_fExists) {
-            setLog('ℹ「' + job.version + '」通道报告异常，但文件已生成，视为完成', 'warn');
+            setLog('ℹ「' + job.version + '」编码器报告失败，磁盘上的文件可能不完整', 'warn');
           } else {
             setLog('✗「' + job.version + '」渲染失败：' + rr.err, 'error');
           }
         }
-          manifest.push({ seq: job.out ? job.version : '', version: job.version, status: '失败', file: job.file, dir: job.out ? job.out.dir : '', size: '', duration: '' });
+          manifest.push({ seq: job.seq, version: job.version, status: '失败', file: job.file, dir: job.out ? job.out.dir : '', size: '', duration: '' });
         } else {
-          done++;
-          setLog('✓「' + job.version + '」渲染完成');
+          setLog((rr.via==='file' ? '待核对 · ' : '✓ ') + job.seq + '「' + job.version + '」' + (rr.via==='file' ? '已生成文件' : '渲染完成'));
           // 该版本对应的 pending：收尾字幕 + 写清单
           var pd = pendByFile[job.file];
           if (pd) {
             var srtNote = '';
-            if (srtOn) {
-              var sc = await finalizeSidecar(pd.out, srtDir);
+            var sc = null;
+            if (srtOn && pd.out.srt !== 'off') {
+              sc = await finalizeSidecar(pd.out, srtDir);
+              if (sc.stopped) return {stopped:true};
               if (sc.found) {
                 srtNote = sc.err ? '（字幕未归位：' + sc.err + '）' : ' + srt';
                 setLog(sc.err ? ('  ⚠ 字幕未归位：' + sc.target) : ('  ✓ 字幕 ' + sc.target), sc.err ? 'warn' : 'success');
@@ -1664,10 +1888,11 @@
                 setLog('  ⚠ 未检测到 sidecar 字幕，请确认无字幕版预设已开启「创建 Sidecar 字幕」', 'warn');
               }
             }
+            if (deliveryStatus(pd.out,rr,sc)==='成功') done++;
             var sz2 = 0;
             try { if (fs.existsSync(job.file)) sz2 = fs.statSync(job.file).size; } catch (_) {}
             manifest.push({
-              seq: pd.seq, version: pd.version, status: '成功',
+              seq: pd.seq, version: pd.version, status: deliveryStatus(pd.out,rr,sc),
               file: job.file, dir: pd.out.dir, size: fmtSize(sz2), duration: pd.duration
             });
           }
@@ -1678,7 +1903,7 @@
       // 逐任务收尾可能错过；这里在批量结束后统一再扫一遍输出目录。
       if (srtOn) {
         try {
-          var outsAll = amePendings.map(function (pd) { return pd.out; });
+          var outsAll = amePendings.filter(function (pd) {return pd.out.srt !== 'off';}).map(function (pd) { return pd.out; });
           var sw = sweepSidecars(outsAll, srtDir);
           if (sw.moved) setLog('  ✓ 批量兜底：归位 ' + sw.moved + ' 个字幕文件', 'success');
         } catch (e) {
@@ -1686,7 +1911,7 @@
         }
       }
 
-      onProgress(100, '全部完成', 0);
+      onProgress(100, done===totalJobs?'全部完成':'有项目需要核对', 0);
       if (stopRequested) return { stopped: true };
       return { ok: true, done: done, total: totalJobs };
     } catch (e) {
@@ -1697,9 +1922,9 @@
 
   // ── 主流程：批量导出 ─────────────────────────
   async function runExport() {
-    var seqs = getCheckedSeqs();
+    var seqs = deliveryBatch.names;
     if (seqs.length === 0) { setLog('请至少勾选一个序列', true); return; }
-    var evs = enabledVersions();
+    var evs = deliveryBatch.tasks.map(function (t) {return t.version;}).filter(function (v,i,all) {return all.indexOf(v)===i;});
     if (evs.length === 0) { setLog('请至少启用一个版本（勾选版本卡片前的复选框）', true); return; }
 
     // 校验每个启用的版本
@@ -1727,15 +1952,15 @@
     }
 
     try {
-      if (getChannel() === 'ame') {
+      if (deliveryBatch.channel === 'ame') {
         // AME 通道：全部入队 → 统一开渲 → PR 不参与渲染
         var resA = await exportSequencesViaAme(seqs, function (p, t, remain) {
           if (stopRequested) return;
           var elapsed = (Date.now() - startTime) / 1000;
           setProgress(p, t, elapsed, remain === undefined ? null : remain);
         });
-        if (resA.stopped) {
-          setLog('⏹ 已停止（用户中止）', 'warn');
+        if (resA.stopped || (!resA.ok && !deliveryBatch.ameStarted)) {
+          reportQueueInterruption(resA);
         } else if (!resA.ok) {
           // 中间流程报错不代表没出片：AME 回调缺失 / ME 没就绪时 PR 会自己渲完。
           // 先看产物在不在，在就算成功，避免正常任务留下红色报错。
@@ -1749,11 +1974,11 @@
             });
           } catch (_) {}
           if (_madeA > 0) {
-            setLog('ℹ AME 通道有提示信息（' + resA.err + '），但已产出 ' + _madeA + ' 个文件，视为完成', 'warn');
+            setLog('AME 已中断，核实成品 ' + _wantA + ' 项。' + resA.err, 'warn');
             showDoneDialog({
-              ok: true,
-              title: '导出完成',
-              desc: '已产出 ' + _madeA + ' 个文件（AME 通道有提示但不影响出片）。',
+              ok: false,
+              title: '导出中断，部分未完成',
+              desc: '已核实 ' + _wantA + ' 项，剩余任务请核对队列。' + resA.err,
               outDir: (function () {
                 try { var e2 = enabledVersions(); return (e2.length && e2[0].outDir) || lastOutputDir || ''; }
                 catch (_) { return lastOutputDir || ''; }
@@ -1764,7 +1989,7 @@
             showDoneDialog({ ok: false, title: '导出结束（未产出文件）', desc: String(resA.err || '') });
           }
         } else {
-          setProgress(100, '全部完成', (Date.now() - startTime) / 1000, 0);
+          setProgress(100, resA.done===resA.total ? '全部完成' : '有项目需要核对', (Date.now() - startTime) / 1000, 0);
           setLog('════ AME 批量结束：完成 ' + resA.done + ' / ' + resA.total + ' ════',
                  resA.done === resA.total ? 'success' : 'warn');
             (function () {
@@ -1775,13 +2000,13 @@
                 ok: _allA,
                 title: _allA ? '导出完成' : '导出结束（部分未完成）',
                 desc: _allA
-                  ? ('已成功导出 ' + resA.done + ' 个序列的全部版本。')
+                  ? ('已完成 ' + resA.done + ' 个视频，涉及 ' + seqs.length + ' 个序列。')
                   : ('完成 ' + resA.done + ' / ' + resA.total + '，请查看日志确认原因。'),
                 outDir: _dirA
               });
             })();
         }
-        if (chkManifest.checked) writeManifest(manifest);
+        if (deliveryBatch.manifest) writeManifest(manifest);
         try {
           var evsA = enabledVersions();
           if (evsA.length && evsA[0].outDir) lastOutputDir = evsA[0].outDir;
@@ -1807,18 +2032,19 @@
         else {
           setLog('✗ [' + seqName + '] 失败：' + res.err, 'error');
           // 失败时记录该序列未完成的所有启用版本
-          var outsF = buildOutputs(seqName);
-          evs.forEach(function (v, i) {
-            manifest.push({ seq: seqName, version: v.name, status: '失败', file: outsF[i] ? path.join(outsF[i].dir, outsF[i].file) : '', dir: outsF[i] ? outsF[i].dir : '', size: '', duration: '' });
+          planRows(seqName).forEach(function (row) {
+            var target = path.join(row.out.dir,row.out.file);
+            if (manifest.some(function (done) {return done.file === target;})) return;
+            manifest.push({ seq: seqName, version: row.version.name, status: '失败', file: target, dir: row.out.dir, size: '', duration: '' });
           });
         }
       }
 
       if (stopRequested) {
         setLog('════ 任务已停止：完成 ' + doneSeq + ' / ' + totalSeq + ' ════', 'warn');
-        if (chkManifest.checked) writeManifest(manifest);
+        if (deliveryBatch.manifest) writeManifest(manifest);
       } else {
-        setProgress(100, '全部完成', (Date.now() - startTime) / 1000, 0);
+        setProgress(100, doneSeq===totalSeq ? '全部完成' : '有项目需要核对', (Date.now() - startTime) / 1000, 0);
         var allOk = (doneSeq === totalSeq && totalSeq > 0);
         setLog('════ 批量结束：成功 ' + doneSeq + ' / 失败 ' + (totalSeq - doneSeq) + ' ════', allOk ? 'success' : 'warn');
         (function () {
@@ -1833,7 +2059,7 @@
             outDir: _dir
           });
         })();
-        if (chkManifest.checked) writeManifest(manifest);
+        if (deliveryBatch.manifest) writeManifest(manifest);
         // 导出全部成功：记录首个启用版本输出目录，供「打开输出目录」按钮用
         try {
           var evsDone = enabledVersions();
@@ -1844,7 +2070,6 @@
       }
     } catch (e) {
       setLog('流程中断：' + e.message, 'error');
-      try { await evalHost('meUnmuteAll()'); } catch (_) {}
     } finally {
       stopProgTicker();
       setBusy(false);
@@ -2024,7 +2249,8 @@
     if (e.target && e.target.closest && e.target.closest('#panel-export')) captureBaseline();
   });
 
-  btnGo.addEventListener('click', runExport);
+  btnGo.addEventListener('click',function () { requestDelivery('start'); });
+  btnCheck.addEventListener('click',function () { requestDelivery('review'); });
   // 渲染通道：单选切换即存偏好
   [rndPr, rndAme].forEach(function (el) {
     if (!el) return;
@@ -2036,7 +2262,7 @@
   btnStop.addEventListener('click', function () {
     if (!btnStop.disabled) {
       stopRequested = true;
-      setLog('⏹ 正在停止…（当前导出完成后中止）', true);
+      setLog(deliveryBatch && deliveryBatch.channel==='ame'?'正在停止提交或等待，已入队的任务请在 ME 中管理。':'⏹ 正在停止…（当前导出完成后中止）', true);
     }
   });
 
@@ -2197,7 +2423,7 @@
     updateDeliveryCount();
     var first = getCheckedSeqs()[0];
     if (first) {
-      // meListAudioTracks 已按第一个勾选的序列激活并读取，不重复切换时间轴。
+      // meListAudioTracks 只读首个勾选序列，不切换时间线。
       await refreshAudioTracks();
     }
   });

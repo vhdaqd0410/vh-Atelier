@@ -299,6 +299,7 @@
             try { d = JSON.parse(r.slice(3)); } catch (e) { d = null; }
             if (!d) { st.textContent = ''; return; }
             var parts = [];
+            if (window.VHEpisode) window.VHEpisode.follow(d);
             if (d.seq) parts.push(d.seq);
             else parts.push('无激活序列');
             parts.push('选中 ' + (d.selCount || 0));

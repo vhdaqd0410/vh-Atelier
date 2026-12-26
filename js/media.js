@@ -1513,6 +1513,11 @@
   };
 
   // 供调试/外部调用
+  // 仅用户主动点开本集素材时跳转，不在切集时改素材面板的当前目录。
+  window.__vhEpisodeMedia = {
+    current: function () { return browseDir && browseDir !== 'COMPUTER' ? browseDir : ''; },
+    open: function (dir) { gotoDirFromSearch(dir); }
+  };
   window.__mediaSearch = function (q) {
     var si = document.getElementById('mdSearch');
     if (si) si.value = q || '';

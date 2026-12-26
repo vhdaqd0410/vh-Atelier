@@ -93,6 +93,7 @@ function wsGetSequenceClips(seqId) {
         return JSON.stringify({
             clips: clips,
             seqName: seq.name,
+            projectPath: String(app.project.path || ''),
             seqEnd: seq.end.seconds,
             sourceTrack: audioClips.length > 0 ? 'audio' : 'video'
         });
@@ -121,6 +122,8 @@ function wsWriteBack(seqId) {
     try {
         var payload = wsWriteBackPayload;
         if (!payload) return JSON.stringify({ error: '无回写数据' });
+        if (payload.projectPath && String(app.project.path || '') !== payload.projectPath)
+            return JSON.stringify({error:'已经切换工程，保留识别结果，未写入字幕'});
 
         var seq = wsFindSequence(seqId);
         if (!seq) return JSON.stringify({ error: '找不到序列' });
@@ -128,7 +131,7 @@ function wsWriteBack(seqId) {
         var srtContent = payload.srt;
         var seqName = payload.seqName || seq.name || 'subtitle';
 
-        // 1. 写 srt 到临时文件，文件名用「序列名 + 时间戳」，导入后一眼能认出是哪个序列的
+        // 1. 写 srt 到成品目录，文件名用「序列名 + 时间戳」，导入后一眼能认出是哪个序列的
         // 用 split/join 逐个替换非法字符，避免正则字面量在 ExtendScript(ES3) 里解析失败
         var safeName = seqName;
         var illegalChars = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
@@ -152,11 +155,25 @@ function wsWriteBack(seqId) {
             }
         }
         var fileName = safeName + (suffix ? '_' + suffix : '') + '_' + stamp + '.srt';
-        var tmpFile = new File(Folder.temp.fsName + '/' + fileName);
+        var dest = new Folder(payload.outputDir || (Folder.myDocuments.fsName + '/vh-Atelier/主版模型产物/字幕'));
+        var missing = [], parentDir = dest;
+        while (parentDir && !parentDir.exists && missing.length < 32) {
+            missing.push(parentDir); parentDir = parentDir.parent;
+        }
+        while (missing.length) {
+            var part = missing.pop();
+            if (!part.exists && !part.create()) return JSON.stringify({error:'无法创建字幕目录 ' + part.fsName});
+        }
+        var tmpFile = new File(dest.fsName + '/' + fileName);
+        var counter = 1, originalName = fileName;
+        while(tmpFile.exists && counter < 1000) {
+            fileName = originalName.slice(0,-4) + '_' + counter++ + '.srt';
+            tmpFile = new File(dest.fsName + '/' + fileName);
+        }
         tmpFile.encoding = 'UTF-8';
-        tmpFile.open('w');
-        tmpFile.write(srtContent);
-        tmpFile.close();
+        if (tmpFile.exists || !tmpFile.open('w')) return JSON.stringify({error:'无法创建字幕 ' + tmpFile.fsName});
+        var wrote = tmpFile.write(srtContent);
+        if(!tmpFile.close() || !wrote) return JSON.stringify({error:'字幕文件保存失败，请检查磁盘空间'});
 
         // 2. 导入到项目（返回 boolean）
         var ok = app.project.importFiles([tmpFile.fsName], true, app.project.rootItem, false);
@@ -235,6 +252,7 @@ function wsGetSequenceClipsRange(seqId, mode, includeTiming) {
             return JSON.stringify({
                 clips: clips,
                 seqName: seq.name,
+                projectPath: String(app.project.path || ''),
                 seqEnd: seq.end.seconds,
                 sourceTrack: 'audio',
                 mode: 'selection'
@@ -312,6 +330,7 @@ function wsGetSequenceClipsRange(seqId, mode, includeTiming) {
         }
 
         var rangeResult = {
+            projectPath: String(app.project.path || ''),
             clips: clips,
             seqName: seq.name,
             seqEnd: seq.end.seconds,
@@ -960,7 +979,7 @@ function sfxQuickTracksStr() {
             tracks.push({name:String(track.name || ''), locked:!!(track.isLocked && track.isLocked()), busy:busy});
         }
         return JSON.stringify({sequenceID:String(seq.sequenceID), sequenceName:String(seq.name || ''),
-            timecode:String(tc || (seconds.toFixed(3) + ' 秒')), tracks:tracks});
+            owner:String(app.project.documentID || app.project.path || ''), timecode:String(tc || (seconds.toFixed(3) + ' 秒')), tracks:tracks});
     } catch (e) {
         return JSON.stringify({error:'无法读取当前音轨，请刷新后重试'});
     }
@@ -971,6 +990,9 @@ function sfxInsertToTimelineStr(request) {
         var payload = request || sfxInsertPayload;
         if (!payload || !payload.path) return JSON.stringify({ error: '无插入数据' });
         var monitor=!!payload.monitor;
+        var owner=String(app.project && (app.project.documentID || app.project.path) || '');
+        if (payload.owner && payload.owner!==owner)
+            return JSON.stringify({error:'工程已切换，请刷新音轨'});
         if (monitor && (!app.sourceMonitor || !app.sourceMonitor.openProjectItem))
             return JSON.stringify({error:'此版 PR 不支持源监视器打开选段，请用插入选段'});
         if(!monitor){
@@ -987,7 +1009,8 @@ function sfxInsertToTimelineStr(request) {
                 return JSON.stringify({error:'目标音轨不存在，请重新选择音轨'});
             var track = seq.audioTracks[aTrackIndex];
             if (!track) return JSON.stringify({ error: '目标音轨不存在，请检查插入设置' });
-            if (track.isLocked && track.isLocked()) return JSON.stringify({ error: '目标音轨已锁定' });
+            if (payload.expectSec!=null && Math.abs(positionSec-payload.expectSec)>0.000001)
+                return JSON.stringify({error:'播放头已移动，请在新的位置重新插入'});
         }
         var inSec = payload.inSec, outSec = payload.outSec;
         var hasRange = inSec != null || outSec != null;
@@ -995,6 +1018,37 @@ function sfxInsertToTimelineStr(request) {
                 !isFinite(inSec) || !isFinite(outSec) || inSec < 0 || outSec - inSec < 0.0499999))
             return JSON.stringify({ error: '选段无效，至少需要 0.05 秒' });
 
+        // 快搜、库内插入和选段使用同一检查。取第一个结束位置晚于播放头的片段。
+        function freeUntil(one) {
+            var clips=one.clips, lo=0, hi=clips ? clips.numItems : 0;
+            if (one.isLocked && one.isLocked()) return -1;
+            while (lo<hi) {
+                var mid=Math.floor((lo+hi)/2);
+                if (Number(clips[mid].end.seconds)<=positionSec+0.000001) lo=mid+1;
+                else hi=mid;
+            }
+            if (!clips || lo>=clips.numItems) return Infinity;
+            return Number(clips[lo].start.seconds)-positionSec;
+        }
+        function room(audio,span,onlyHead) {
+            var available=freeUntil(audio[aTrackIndex]);
+            if (available===Infinity || (available>0.000001 && (onlyHead || (span>0 && available+0.000001>=span)))) return '';
+            var other=[], choices=[];
+            for (var j=0;j<audio.numTracks && other.length<3;j++) {
+                if (j===aTrackIndex) continue;
+                var gap=freeUntil(audio[j]);
+                if (gap===Infinity || (span>0 && gap+0.000001>=span)) {
+                    other.push('A'+(j+1)); choices.push(j);
+                }
+            }
+            var reason=available>0.000001 && !(span>0) ? '无法确定音频时长' : 'A'+(aTrackIndex+1)+' 已占用';
+            if (track.isLocked && track.isLocked()) reason='A'+(aTrackIndex+1)+' 已锁定';
+            return {error:reason+(other.length?'，可选 '+other.join('、'):'，请移到空白处或选其他轨'),
+                choices:choices,owner:owner,sequenceID:String(seq.sequenceID),sec:positionSec};
+        }
+        var span=hasRange ? outSec-inSec : 0;
+        var conflict=!monitor && room(seq.audioTracks,span,!hasRange);
+        if (conflict) return JSON.stringify(conflict);
         var f = new File(payload.path);
         if (!f.exists) return JSON.stringify({ error: '文件不存在: ' + payload.path });
         var root = app.project.rootItem;
@@ -1011,6 +1065,12 @@ function sfxInsertToTimelineStr(request) {
         }
         if (!projectItem) return JSON.stringify({ error: '未找到导入的音频素材' });
         var TICKS = 254016000000;
+        if (!monitor && !hasRange) {
+            try {
+                var length=Number(projectItem.getOutPoint(2).seconds)-Number(projectItem.getInPoint(2).seconds);
+                if (length>0 && isFinite(length)) span=length;
+            } catch (unavailable) {}
+        }
         if (hasRange) {
             var cutName = projectItem.name + ' [' + inSec.toFixed(3) + '-' + outSec.toFixed(3) + 's]';
             var tickIn=String(Math.round(inSec*TICKS)), tickOut=String(Math.round(outSec*TICKS));
@@ -1048,14 +1108,17 @@ function sfxInsertToTimelineStr(request) {
                 return JSON.stringify({error:'源监视器未打开，请在项目面板中检查选段'});
             return JSON.stringify({ok:true,opened:true,ranged:true,durationSec:outSec-inSec});
         }
-        if (payload.sequenceID != null) {
+        if (!monitor) {
             // 导入首次使用的素材可能耗时，提交前再次确认目标仍然有效。
+            if (!app.project || String(app.project.documentID || app.project.path || '')!==owner)
+                return JSON.stringify({error:'工程已切换，请重新选择音轨'});
             var active = app.project.activeSequence;
-            if (!active || String(active.sequenceID) !== String(payload.sequenceID))
+            if (!active || String(active.sequenceID) !== String(seq.sequenceID))
                 return JSON.stringify({error:'当前序列已切换，请重新选择音轨'});
             track = aTrackIndex < active.audioTracks.numTracks ? active.audioTracks[aTrackIndex] : null;
             if (!track) return JSON.stringify({error:'目标音轨不存在，请重新选择音轨'});
-            if (track.isLocked && track.isLocked()) return JSON.stringify({error:'目标音轨已锁定'});
+            conflict=room(active.audioTracks,span,false);
+            if (conflict) return JSON.stringify(conflict);
         }
         var ticks = String(Math.round(positionSec * TICKS));
         if (track.insertClip(projectItem, ticks, -1, aTrackIndex) === false)
@@ -1412,8 +1475,10 @@ function lsSeqFrameSizeStr(seqId) {
 }
 
 // 参数：seqId（序列 ID）、seconds（秒，浮点）。PR 播放头是 ticks 字符串，254016000000 ticks = 1 秒。
-function ckSeekToStr(seqId, seconds) {
+function ckSeekToStr(seqId, seconds, expectedProject) {
     try {
+        if (expectedProject && String(app.project.path || '') !== expectedProject)
+            return JSON.stringify({error:'工程已切换，请重新选择本集字幕'});
         var seq = wsFindSequence(seqId);
         if (!seq) return JSON.stringify({ error: '找不到序列' });
         var sec = parseFloat(seconds);
@@ -1441,7 +1506,10 @@ function meListSequences() {
     try {
         var seqs = [];
         for (var i = 0; i < app.project.sequences.numSequences; i++) {
-            seqs.push({ name: app.project.sequences[i].name, id: i });
+            var item = app.project.sequences[i];
+            var count = -1;
+            try { count = item.audioTracks.numTracks; } catch (trackError) {}
+            seqs.push({ name: item.name, id: i, uid: String(item.sequenceID || ""), audioCount: count });
         }
         return "OK:" + JSON.stringify(seqs);
     } catch (e) { return "ERR:" + e; }
@@ -1449,8 +1517,9 @@ function meListSequences() {
 
 // 激活指定序列（按名字）
 // 容错：去首尾空白、忽略大小写、全角空格→半角、忽略所有空格后比较
-function meActivateSequence(name) {
+function meActivateSequence(name, expectedProject, expectedId) {
     try {
+        if (expectedProject && String(app.project.path || app.project.name) !== expectedProject) return "ERR:工程已变化，请刷新";
         var target = String(name == null ? "" : name);
         function norm(s) {
             return String(s == null ? "" : s)
@@ -1470,6 +1539,7 @@ function meActivateSequence(name) {
         }
         var hit = exact || loose;
         if (hit) {
+            if (expectedId && String(hit.sequenceID) !== expectedId) return "ERR:序列已更换，请刷新";
             app.project.activeSequence = hit;
             return "OK:" + hit.name;
         }
@@ -1482,7 +1552,7 @@ function meActivateSequence(name) {
 // 可选 seqName：指定序列名时按名激活后再读 —— 关键，因为 activeSequence 未必
 // 是用户勾选的那条序列；若读错序列，就会只看到它自己的音轨（例如只有 A1）。
 // 返回 { seqName, numTracks, tracks:[{index,name,muted}] }
-function meListAudioTracks(seqName) {
+function meListAudioTracks(seqName, readOnly) {
     try {
         var s = null;
         var want = String(seqName == null ? "" : seqName);
@@ -1498,7 +1568,7 @@ function meListAudioTracks(seqName) {
                 if (!loose && compact(sn) === tc) loose = sq;
             }
             s = exact || loose || null;
-            if (s) { try { app.project.activeSequence = s; } catch (_) {} }
+            if (s && !readOnly) { try { app.project.activeSequence = s; } catch (_) {} }
         }
         if (!s) s = app.project.activeSequence;
         if (!s) return "ERR:没有活动序列";
@@ -1588,10 +1658,120 @@ function meUnmuteAll() {
 
 // 把活动序列加入 AME 队列（只入队，不立即渲染）
 // 参数与 meExport 对齐：outputPath / presetPath / workAreaType
-function meEnqueueAME(outputPath, presetPath, workAreaType) {
+// 交付的临时混音只在一次宿主调用内生效。面板被关闭也不依赖后续回调复原。
+// 交付只操作明确勾选的序列，审片时切换时间线不会改变批次目标。
+function meDeliverySequence(target) {
+    var project = app.project;
+    if (!project || !target || !target.id || !target.project ||
+            String(project.path || project.name) !== target.project) return null;
+    var items = project.sequences;
+    for (var i = 0; i < items.numSequences; i++) {
+        var candidate = items[i];
+        if (String(candidate.sequenceID) === target.id && String(candidate.name) === target.seq) return candidate;
+    }
+    return null;
+}
+
+// 只检查勾选版本可能输出的轨道。离线依据宿主状态，不用磁盘路径推断合成素材或嵌套序列。
+function meReviewMedia(request) {
+    try {
+        var target = JSON.parse(request), s = meDeliverySequence(target);
+        if (!s) return JSON.stringify({error:'工程或序列已变，请刷新后再检查'});
+        var result = {offline:0,names:[],unknown:0,checked:0,duration:0}, seen = {}, keep = {}, i;
+        try {result.duration = Number(s.end.seconds) || Number(s.end)/254016000000 || 0;} catch (e0) {}
+        if (target.keep) for (i = 0; i < target.keep.length; i++) keep[target.keep[i]]=true;
+        function check(tracks,prefix) {
+            if (!tracks) return;
+            for (var index = 0; index < tracks.numTracks; index++) {
+                var track = tracks[index];
+                try {
+                    if (prefix==='A' && target.keep && !keep[index] && !target.original) continue;
+                    if ((prefix==='V'||!keep[index]) && track.isMuted && track.isMuted()) continue;
+                    var clips = track.clips;
+                    if (!clips) continue;
+                    var size = clips.numItems;
+                    for (var k=0; k<size; k++) {
+                        try {
+                            var clip = clips[k];
+                            if (!clip || clip.disabled) continue;
+                            var item = clip.projectItem;
+                            if (!item) continue;
+                            var id = item.nodeId ? 'n'+item.nodeId : '';
+                            if (id && seen[id]) continue;
+                            if (id) seen[id] = true;
+                            if (!item.isOffline) {result.unknown++; continue;}
+                            if (item.isOffline()) {
+                                result.offline++;
+                                if (result.names.length<5) result.names.push(prefix+(index+1)+' · '+String(item.name || clip.name || '素材'));
+                            }
+                            result.checked++;
+                        } catch (badClip) {result.unknown++;}
+                    }
+                } catch (badTrack) {result.unknown++;}
+            }
+        }
+        check(s.videoTracks,'V');
+        check(s.audioTracks,'A');
+        return JSON.stringify(result);
+    } catch (err) {return JSON.stringify({error:'无法读取交付轨道，请刷新后重试'});}
+}
+
+function meGuardDelivery(outputPath, presetPath, mode, guardJson, submit) {
+    var tracks = null, previous = [], touched = [], result = "", failed = [];
+    try {
+        var target = JSON.parse(guardJson);
+        var s = meDeliverySequence(target);
+        if (!s) {
+            return "ERR:工程或序列已变化，请刷新序列并重新检查";
+        }
+        if (new File(outputPath).exists) return "ERR:输出已存在，已保护原文件";
+        var sidecars = target.sidecars || [];
+        for (var n = 0; n < sidecars.length; n++) {
+            if (new File(sidecars[n]).exists) return "ERR:字幕已存在，已保护原文件 " + sidecars[n];
+        }
+        if (target.keep !== null) {
+            tracks = s.audioTracks;
+            var count = tracks.numTracks, keep = {}, i, k;
+            if (!target.keep || !target.keep.length) return "ERR:未指定保留轨";
+            for (k = 0; k < target.keep.length; k++) {
+                var idx = Number(target.keep[k]);
+                if (!isFinite(idx) || idx !== Math.floor(idx) || idx < 0 || idx >= count) return "ERR:保留轨不存在，请刷新音轨";
+                keep[idx] = true;
+            }
+            for (i = 0; i < count; i++) {
+                var state = tracks[i].isMuted();
+                if (state === undefined || state === null) return "ERR:无法读取音轨原静音状态";
+                previous.push(state ? 1 : 0);
+            }
+            for (i = 0; i < count; i++) {
+                var next = keep[i] ? 0 : 1;
+                if (previous[i] === next) continue;
+                touched.push(i);
+                tracks[i].setMute(next);
+                if (!!tracks[i].isMuted() !== !!next) throw Error("无法切换 A" + (i + 1) + " 静音");
+            }
+        }
+        result = submit(outputPath,presetPath,mode,null,s);
+    } catch (ex) {
+        result = "ERR:" + ex;
+    } finally {
+        for (var j = touched.length - 1; j >= 0; j--) {
+            var slot = touched[j];
+            try {
+                tracks[slot].setMute(previous[slot]);
+                if (!!tracks[slot].isMuted() !== !!previous[slot]) failed.push("A" + (slot + 1));
+            } catch (e) { failed.push("A" + (slot + 1)); }
+        }
+    }
+    if (failed.length) return "ERR:请核对 " + failed.join("/") + " 原静音状态，恢复失败。提交返回 " + result;
+    return result;
+}
+
+function meEnqueueAME(outputPath, presetPath, workAreaType, guardJson, checkedSequence) {
+    if (guardJson) return meGuardDelivery(outputPath,presetPath,workAreaType,guardJson,meEnqueueAME);
     try {
         if (!app.encoder) return "ERR:当前 Premiere 不支持 app.encoder";
-        var s = app.project.activeSequence;
+        var s = checkedSequence || app.project.activeSequence;
         if (!s) return "ERR:没有活动序列";
         var preset = new File(presetPath);
         if (!preset.exists) return "ERR:找不到预设 " + presetPath;
@@ -1625,7 +1805,7 @@ function meLaunchEncoder() {
 function meStartBatch() {
     try {
         if (!app.encoder) return "ERR:当前 Premiere 不支持 app.encoder";
-        app.encoder.startBatch();
+        if (app.encoder.startBatch() === false) return "ERR:编码器未启动队列";
         return "OK:";
     } catch (e) { return "ERR:" + e; }
 }
@@ -1758,9 +1938,10 @@ function meEncoderAvailable() {
 
 // 用指定预设导出活动序列
 // exportType: 0 = 整个序列, 1 = 入点到出点
-function meExport(outputPath, presetPath, exportType) {
+function meExport(outputPath, presetPath, exportType, guardJson, checkedSequence) {
+    if (guardJson) return meGuardDelivery(outputPath,presetPath,exportType,guardJson,meExport);
     try {
-        var s = app.project.activeSequence;
+        var s = checkedSequence || app.project.activeSequence;
         if (!s) return "ERR:没有活动序列";
 
         var preset = new File(presetPath);
@@ -1926,9 +2107,9 @@ function meExportRangeStr() {
 
 
 // 获取活动序列的时长（秒）与帧尺寸，供交付清单使用
-function meSeqInfo() {
+function meSeqInfo(guardJson) {
     try {
-        var s = app.project.activeSequence;
+        var s = guardJson ? meDeliverySequence(JSON.parse(guardJson)) : app.project.activeSequence;
         if (!s) return "ERR:没有活动序列";
         var dur = 0, w = 0, h = 0;
         try { w = s.frameSizeHorizontal; } catch (_) {}
@@ -1936,8 +2117,8 @@ function meSeqInfo() {
         try {
             var ticksPerSec = 254016000000;
             var endTicks = parseFloat(s.end);
-            var zeroTicks = parseFloat(s.zeroPoint);
-            if (!isNaN(endTicks) && !isNaN(zeroTicks)) dur = (endTicks - zeroTicks) / ticksPerSec;
+            // 序列结束位置相对起点，zeroPoint 仅决定时间码的显示。
+            if (isFinite(endTicks) && endTicks>=0) dur = endTicks / ticksPerSec;
         } catch (_) {}
         return "OK:" + JSON.stringify({ durationSec: Math.round(dur * 100) / 100, width: w, height: h });
     } catch (e) { return "ERR:" + e; }
@@ -2968,12 +3149,87 @@ function tlActivateSequenceByName(seqName) {
   }
 }
 
+// 读取当前工程和播放头，不激活其他序列。字幕与注释使用相对序列起点的秒数。
+function vhEpisodeContext() {
+    try {
+        var project = app.project, seq = project && project.activeSequence;
+        if (!seq || !seq.sequenceID) return JSON.stringify({error:"请先在 PR 打开一个序列"});
+        var sec = Number(seq.getPlayerPosition().seconds), duration = 0;
+        try { duration = Number(seq.end.seconds) || Number(seq.end) / 254016000000; } catch (e1) {}
+        return JSON.stringify({project:String(project.path || ""),id:String(seq.sequenceID),name:String(seq.name || ""),
+            sec:isFinite(sec) ? sec : null,duration:isFinite(duration) ? duration : 0});
+    } catch (err) { return JSON.stringify({error:"无法读取当前序列，请重试"}); }
+}
+// 仅在打开「本集用声」时分批读取时间线，复用工程里已有的路径，不分析或导出音频。
+function vhEpisodeSounds(request) {
+    try {
+        var wanted = JSON.parse(request), current = JSON.parse(vhEpisodeContext());
+        if (current.error || wanted.project !== current.project || wanted.id !== current.id)
+            return JSON.stringify({error:"工程或序列已切换，请刷新本集"});
+        var tracks = app.project.activeSequence.audioTracks;
+        var counts = [], items = [], skipped = 0, used = 0, total = tracks.numTracks, k;
+        for (k = 0; k < total; k++) counts.push(tracks[k].clips.numItems);
+        var shape = counts.join(","), cursor = wanted.cursor || {track:0,index:0,shape:shape};
+        var t = cursor.track, j = cursor.index;
+        if (cursor.shape !== shape || t < 0 || t !== Math.floor(t) || j < 0 || j !== Math.floor(j) ||
+            t > total || (t < total && j > counts[t]))
+            return JSON.stringify({error:"音轨已变化，请刷新本集"});
+        for (; t < total; t++, j = 0) {
+            var track = tracks[t], muted = false;
+            try { muted = !!track.isMuted(); } catch (ignoreMute) {}
+            for (; j < counts[t]; j++) {
+                if (used++ >= 128) return JSON.stringify({items:items,skipped:skipped,next:{track:t,index:j,shape:shape}});
+                try {
+                    var clip = track.clips[j], media = String(getClipMediaPath(clip) || "");
+                    var start = Number(clip.start.seconds), finish = Number(clip.end.seconds);
+                    if (!media || !isFinite(start) || start < 0 || !isFinite(finish) || finish <= start) {
+                        skipped++;
+                        continue;
+                    }
+                    items.push({file:media,track:t,index:j,trackName:String(track.name || ""),node:String(clip.nodeId || ""),
+                        start:start,end:finish,muted:muted,disabled:!!clip.disabled});
+                } catch (ignored) { skipped++; }
+            }
+        }
+        return JSON.stringify({items:items,skipped:skipped,next:null});
+    } catch (err) { return JSON.stringify({error:"音轨暂不可用，请刷新本集"}); }
+}
+
+function vhEpisodeJump(request) {
+    try {
+        var wanted = JSON.parse(request), current = JSON.parse(vhEpisodeContext());
+        if (current.error || wanted.project !== current.project || wanted.id !== current.id)
+            return JSON.stringify({error:"工程或序列已切换，请刷新本集"});
+        var sec = wanted.sec, seq = app.project.activeSequence;
+        if (wanted.sound) {
+            try {
+                var ref = wanted.sound, clip = seq.audioTracks[ref.track].clips[ref.index];
+                if (String(clip.nodeId || "") !== ref.node || String(getClipMediaPath(clip)) !== ref.file ||
+                    Number(clip.start.seconds) !== sec || Number(clip.end.seconds) !== ref.end)
+                    return JSON.stringify({error:"声音片段已变化，请刷新后再定位"});
+            } catch (gone) { return JSON.stringify({error:"声音片段已移动，请刷新后再定位"}); }
+        }
+        if (typeof sec !== "number" || !isFinite(sec) || sec < 0 || (current.duration > 0 && sec >= current.duration))
+            return JSON.stringify({error:"该时间不在当前序列内"});
+        var ticks = Math.round(sec * 254016000000), frame = Number(seq.timebase);
+        if (frame > 0 && isFinite(frame)) {
+            ticks = Math.round(ticks / frame) * frame;
+            if (current.duration > 0 && ticks >= current.duration * 254016000000) ticks = Math.max(0,ticks-frame);
+        }
+        var result = seq.setPlayerPosition(String(ticks));
+        if (result === false) return JSON.stringify({error:"PR 拒绝定位，请检查活动序列"});
+        return JSON.stringify({ok:true,sec:ticks/254016000000});
+    } catch (err) { return JSON.stringify({error:"定位失败，请尝试刷新本集"}); }
+}
+
 function tlStatus() {
     try {
         var out = { ok: true };
         var seq = tlSeq();
         if (!seq) { out.seq = ''; return "OK:" + JSON.stringify(out); }
         out.seq = String(seq.name || '');
+        out.id = String(seq.sequenceID || '');
+        out.project = String(app.project.path || '');
         out.selCount = tlSelClips().length;
         try {
             var i = seq.getInPoint();

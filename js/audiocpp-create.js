@@ -421,9 +421,11 @@
             fr.onload = function () {
                 try {
                     var b = Buffer.from(new Uint8Array(fr.result));
-                    fs.mkdirSync(outDir, { recursive: true });
-                    var f = path.join(outDir, 'sound_' + Date.now() + '.wav');
-                    fs.writeFileSync(f, b);
+                    var output=opts.getOutput ? opts.getOutput() : {ok:true,dir:outDir};
+                    if(!output.ok) throw Error(output.msg);
+                    fs.mkdirSync(output.dir, { recursive: true });
+                    var f = path.join(output.dir, 'sound_' + Date.now() + '.wav');
+                    fs.writeFileSync(f, b,{flag:'wx'});
                     cb(null, f);
                 } catch (e) { cb(e); }
             };

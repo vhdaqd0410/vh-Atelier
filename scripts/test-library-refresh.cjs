@@ -1,0 +1,34 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),vm=require('node:vm');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vh-refresh-'));
+const area=path.join(dir,'雨声'), skip=path.join(dir,'排除'), take=path.join(area,'雨-01.wav');
+const src=path.join(process.argv[2]||path.join(__dirname,'..'),'js','library-refresh.js');
+const win={};
+vm.runInNewContext(fs.existsSync(src)?fs.readFileSync(src,'utf8'):'',{window:win,require,console,Set,Map,setTimeout});
+(async()=>{
+    const api=win.VHLibraryRefresh;
+    assert.ok(api,'需要增量复核器');
+    fs.mkdirSync(area);fs.mkdirSync(skip);
+    fs.writeFileSync(take,'sound');fs.writeFileSync(path.join(skip,'排除.wav'),'x');
+    fs.writeFileSync(path.join(area,'其他.txt'),'x');
+    const verify=(alive=()=>true)=>api.verify(dir, [{fullPath:take}], null, ['wav'],{isDirectly:f=>f===skip},alive);
+    assert.equal(await verify(),'same');
+    assert.equal(await verify(()=>false),'stale');
+    const extra=path.join(area,'新录音.WAV');fs.writeFileSync(extra,'x');
+    assert.equal(await verify(),'changed','新增音频');
+    fs.unlinkSync(extra);
+    assert.equal(await api.verify(dir,[],[{abs:dir,music:[]},{abs:area,music:[{fullPath:take}]},{abs:skip,__excluded:true}],['wav'],{isDirectly:f=>f===skip},()=>true),'same');
+    fs.renameSync(take,path.join(area,'重新命名.wav'));
+    assert.equal(await verify(),'changed','重命名');
+    fs.unlinkSync(path.join(area,'重新命名.wav'));
+    assert.equal(await verify(),'changed','删除');
+    assert.equal(await api.verify(path.join(dir,'离线'),[],null,['wav'],null,()=>true),'offline');
+    const cache=path.join(dir,'cache.json');
+    api.save(cache,{root:dir,files:[]});
+    assert.deepEqual(JSON.parse(fs.readFileSync(cache)),{root:dir,files:[]});
+    assert.throws(()=>api.save(cache,{bad:1n}));
+    assert.equal(JSON.parse(fs.readFileSync(cache)).root,dir);
+    console.log('PASS 音频库异步核对、目录排除、变动、取消、离线、写入失败保留原索引');
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{
+    if(path.dirname(dir)===os.tmpdir()&&path.basename(dir).startsWith('vh-refresh-'))fs.rmSync(dir,{recursive:true,force:true});
+});
