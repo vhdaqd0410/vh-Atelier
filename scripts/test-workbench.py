@@ -1,4 +1,4 @@
-"""隔离的 Chrome 渲染测试，只加载本机导航、时间线和进度代码。"""
+"""隔离的 Chrome 渲染测试，只加载本机导航、时间线、进度与授权页，所有请求均由内存样例接管。"""
 import html
 import json
 import os
@@ -45,7 +45,7 @@ window.XMLHttpRequest = class {
 };
 </script>
 <script src="main.js"></script><script src="workbench.js"></script>
-<script src="timeline-bar.js"></script><script src="progress.js"></script>
+<script src="timeline-bar.js"></script><script src="progress.js"></script><script src="customer-manager.js"></script>
 '''
 PROBE = r'''
 <!doctype html><meta charset="utf-8">
@@ -53,7 +53,7 @@ PROBE = r'''
 <iframe id="stage" height="610" src="panel.html"></iframe>
 <script>
 const stage = document.getElementById('stage');
-stage.onload = () => {
+stage.onload = async () => {
     const win = stage.contentWindow, doc = win.document;
     const $ = s => doc.querySelector(s), all = s => [...doc.querySelectorAll(s)];
     const click = s => $(s).click();
@@ -73,6 +73,8 @@ stage.onload = () => {
             const switchHeight=$('#cmSwitch').offsetHeight;
             check(switchHeight>0 && switchHeight<=40, width+' 管理入口仅占一行');
             check($('#cmRoot').offsetHeight >= $('.cm-layout').clientHeight-42, width+' 客户管理填满剩余高度');
+            check($('#cmRoot').scrollWidth <= $('#cmRoot').clientWidth+1 && $('#cmPassword').type==='password',width+' 授权登录不横溢');
+            check(!!$('#atHealth'),'主版提供使用体检入口');
             click('.ws-group[data-group="progress"]');
             check(doc.documentElement.scrollWidth <= win.innerWidth, width+' 进度页不横溢');
             check(!$('.ws-subtabs[data-group="progress"]').offsetHeight, '隐藏重复的单功能栏');
@@ -115,9 +117,9 @@ stage.onload = () => {
         const expectedTools=all('.ws-group').flatMap(group=>{
             const tabs=all('.ws-subtabs[data-group="'+group.dataset.group+'"] .tab');
             return tabs.length?tabs.map(btn=>btn.dataset.tab):[group.dataset.group];
-        }).concat('modelManager','episode');
+        }).concat('modelManager','episode','health');
         const actualTools=all('#atResults [role="option"]').map(el=>el.id.replace(/^atResult-/,''));
-        check(doc.activeElement===$('#atQuery') && expectedTools.length===30 &&
+        check(doc.activeElement===$('#atQuery') && expectedTools.length===31 &&
               JSON.stringify(actualTools.sort())===JSON.stringify(expectedTools.sort()),'快捷键和全部入口');
         query('不存在的词');
         key('#atQuery','Enter');
@@ -154,6 +156,46 @@ stage.onload = () => {
         win.dispatchEvent(new win.Event('resize'));
         check($('#cmRoot').getBoundingClientRect().top-$('.cm-layout').getBoundingClientRect().top<=40, '高面板客户管理紧邻顶部');
         check($('#cmRoot').offsetHeight>=800, '高面板完整利用可用空间');
+        const previous=win.require,actions=[];
+        const record=(id,left,status,trial=false)=>({
+            id,email:id+'@example.invalid',nickname:id,status,revision:'example',devices:[],tickets:[],
+            license:{plan:'年度',state:'active',trial,plugins:['pr'],note:'剪辑 '+id,maxDevices:2,
+                expiresAt:left?Date.now()+left*86400000:0}
+        });
+        const users=[record('试用',2,'active',true),record('已到期',-2,'active'),record('长期',0,'active'),record('停用',3,'disabled')];
+        users[0].tickets.push({id:'feedback',title:'示例',body:'如何使用',created:Date.now(),kind:'咨询',status:'待回复'});
+        win.process={env:{}};
+        win.require=name=>name.endsWith('client.cjs')?{request:async(route,payload,token)=>{
+            actions.push(route);
+            if(route==='/manage/login')return {token:'sandbox'};
+            if(token!=='sandbox')throw Error('测试登录失效');
+            return {users,products:[{id:'pr',label:'Premiere Pro'}],canPublish:false,canEditNote:false};
+        }}:previous(name);
+        $('#cmPassword').value='sample';
+        $('#cmRoot form').requestSubmit();
+        for(let i=0;i<12&&$('#cmRoot').hasAttribute('aria-busy');i++)await Promise.resolve();
+        check(all('.cm-user').length===4&&all('.cm-metric').length===4,'客户总览与筛选');
+        click('.cm-metric[data-filter=soon]');
+        check(all('.cm-user').length===1 && $('.cm-user .cm-name').textContent==='试用','近期到期排除停用、长期与过期');
+        click('.cm-metric[data-filter=todo]');
+        check(all('.cm-user').length===1,'只列待回复客户');
+        for(const w of [300,365,510,740,1100]){
+            stage.width=w;
+            check($('#cmRoot').scrollWidth<=$('#cmRoot').clientWidth+1 && $('.cm-user').offsetWidth>0,w+' 客户列表适配');
+        }
+        click('.cm-user');
+        check(!!$('.cm-license')&&!!$('.cm-devices')&&!!$('.cm-tickets textarea'),'授权、设备与回复');
+        check($('.cm-license input[placeholder^=填写客户来源]').readOnly,'只读网关禁止编辑备注');
+        win.confirm=()=>false;
+        click('.cm-access-control .cm-warn');
+        click('.cm-back');
+        check($('.cm-metric[data-filter=todo]').getAttribute('aria-pressed')==='true','返回名单延续筛选');
+        click('.cm-nav button');
+        check($('.cm-publish .cm-primary').disabled,'公告预览权限');
+        check(actions.join(',')==='/manage/login,/manage/overview','取消和预览均不发出写请求');
+        click('.cm-nav button:last-child');
+        check(!!$('#cmPassword')&&!$('.cm-user'),'退出清空客户视图');
+        win.require=previous;
         for (const tab of all('.ws-subtabs .tab').map(el=>el.dataset.tab).concat('admin','shenpian')) {
             win.__atSwitchTab(tab);
             const panel=$('#panel-'+(tab==='separate'?'sep':tab.startsWith('ac-')?'audiocpp':tab));
@@ -201,4 +243,4 @@ def run_panel(mock, probe, scripts, label):
 
 
 if __name__ == '__main__':
-    sys.exit(run_panel(MOCK, PROBE, ('main', 'workbench', 'timeline-bar', 'progress'), '工作台'))
+    sys.exit(run_panel(MOCK, PROBE, ('main', 'workbench', 'timeline-bar', 'progress','customer-manager'), '工作台'))

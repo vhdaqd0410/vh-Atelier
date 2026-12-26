@@ -5,7 +5,7 @@
     const box=$('enService');
     if(!box)return;
     const host='subtitle.zztianqiao.com';
-    const connect=$('enConnect'), note=$('enNetworkNote'), old=$('enCompatibility');
+    const connect=$('enConnect'), note=$('enNetworkNote');
     const pro=box.hasAttribute('data-customer');
     let mode='', checking=false, retired=false, owner='', probe;
     function profile(){
@@ -22,7 +22,7 @@
         if(connected())return true;
         box.scrollIntoView({block:'nearest'});
         connect.focus({preventScroll:true});
-        note.textContent='请先选择连接方式。打开面板不会发送账号或素材。';
+        note.textContent='请先点击「连接超分站」。';
         return false;
     }
     function options(extra){
@@ -34,14 +34,14 @@
         if(retired || mode || !profile() || document.documentElement.hasAttribute('data-locked'))return;
         owner=profile();mode=choice;
         box.dataset.connection=choice;
-        connect.hidden=old.hidden=true;
-        note.textContent=choice==='verified'?'加密连接已启用 · 仅本次面板有效':'旧站兼容 · HTTP 未加密 · 重开面板后恢复断开';
+        connect.hidden=true;
+        note.textContent=choice==='verified'?'本次连接已启用':'本次使用 HTTP · 请勿上传保密素材';
         window.dispatchEvent(new CustomEvent('vh:cloudConnected'));
     }
     function tryTLS(){
         if(checking||mode||retired)return;
         if(!profile()){note.textContent='账号信息未就绪，请稍后再试。';return;}
-        checking=true;connect.disabled=old.disabled=true;
+        checking=true;connect.disabled=true;
         note.textContent='正在检查站点 HTTPS 连接，未发送账号和素材…';
         let ended=false;
         const timer=setTimeout(()=>finish(false),8000);
@@ -50,7 +50,7 @@
             ended=true;checking=false;clearTimeout(timer);
             if(probe)probe.destroy();
             if(retired)return;
-            connect.disabled=old.disabled=false;
+            connect.disabled=false;
             if(ok)activate('verified');
             else note.textContent='未建立 HTTPS 连接，未发送账号或素材。请稍后重试或向服务方确认。';
         }
@@ -67,13 +67,14 @@
         const risk=mode==='legacy-once'?'\n当前为 HTTP 旧站，登录信息和任务数据存在被读取、篡改的风险。':'';
         return window.confirm('确认发送给第三方处理？\n\n'+detail+'\n接收方 '+host+'。提交后会上传导出的视频，可能扣除第三方余额。请确认已获得素材授权。'+risk);
     }
-    connect.onclick=tryTLS;
-    old.onclick=()=>{
+    function confirmLegacy(){
         if(checking||mode||retired)return;
         if(!profile()){note.textContent='账号信息未就绪，请稍后再试。';return;}
-        const accepted=window.confirm('是否仅本次使用 HTTP 旧站？\n\n'+host+' 的旧接口没有传输加密，账号密码、访问令牌和项目内容存在被读取或篡改的风险。确认后插件会使用已保存的第三方账号查询余额和任务。请勿使用插件密码或提交保密素材。\n\n建议取消并等待站点支持 HTTPS。');
+        const accepted=window.confirm('本次连接超分站？\n\n'+host+' 使用 HTTP。账号和任务信息在传输中可能被读取或篡改。请使用独立密码，勿上传保密素材。\n\n确认后查询余额和任务，暂不上传视频。');
         if(accepted)activate('legacy-once');
-    };
+    }
+    // 明确选择旧站才调用兼容入口。安全站点验证失败时不自动切换协议。
+    connect.onclick=box.dataset.service==='legacy'?confirmLegacy:tryTLS;
     window.addEventListener('unload',function(){retired=true;mode='';if(probe)probe.destroy();},{once:true});
     window.VHCloudGate={ensure,connected,options,profile,confirmUpload,
         url:()=> (connected()&&mode==='legacy-once'?'http':'https')+'://'+host};

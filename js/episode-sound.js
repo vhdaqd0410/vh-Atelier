@@ -5,6 +5,16 @@
         const {$,host,add,button,blank,run,jump,go,fmt,contextNow,saveText}=ui;
         const path=require('path'), list=$('edSoundList'), input=$('edSoundQuery'), scope=$('edSoundScope');
         const share=$('edSoundExport'), count=$('edSoundCount');
+        const preview=window.VHEpisodePreview({...ui,list});
+        function icon(parent,data,cls) {
+            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+            const pathNode=document.createElementNS(svg.namespaceURI,'path');
+            svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+            svg.setAttribute('class',cls);pathNode.setAttribute('d',data);svg.appendChild(pathNode);parent.appendChild(svg);
+        }
+        function suspend() {
+            preview.suspend();
+        }
         const audio=/\.(wav|wave|mp3|mp2|aac|m4a|m4b|ogg|opus|flac|aiff?|aifc|bwf|wma|ac3|caf|mka|au)$/i;
         let token=0, rows=[], filtered=[], limit=60, unread=0, loaded=false, ready=false;
         const norm=file=>path.normalize(file).replace(/\\/g,'/').toLowerCase();
@@ -21,7 +31,7 @@
             return folders.sort((a,b)=>b.prefix.length-a.prefix.length);
         }
         function reset() {
-            ++token;
+            ++token;preview.reset();
             rows=[];filtered=[];limit=60;unread=0;loaded=ready=false;
             input.value='';scope.value='audio';list.textContent='';count.textContent='';share.disabled=true;
         }
@@ -39,6 +49,7 @@
         }
         function draw() {
             if (!ready) return;
+            preview.reset();
             const top=limit>60?list.scrollTop:0;
             list.textContent='';
             const parts=input.value.toLowerCase().trim().split(/\s+/);
@@ -54,19 +65,41 @@
             }
             for (const row of filtered.slice(0,limit)) {
                 const line=add(list,'article','','ed-audio-row');
+                const play=button(line,'','ed-audio-play',()=>preview.play(view));
+                play.title='试听源片段';play.setAttribute('aria-label','试听 '+row.name);
+                play.setAttribute('aria-pressed','false');
+                icon(play,'M8 5.5v13l11-6.5z','ed-play-icon');
+                icon(play,'M6.5 6.5h11v11h-11z','ed-stop-icon');
                 const pick=button(line,'','ed-audio-locate',async()=>{
                     await jump(row.start,row);
                     list.querySelector('[aria-current]')?.removeAttribute('aria-current');
                     pick.setAttribute('aria-current','true');
                 });
                 pick.title='定位 '+fmt(row.start)+' 至 '+fmt(row.end)+'\n'+row.file;
-                add(pick,'time',fmt(row.start),'ed-time');
-                const text=add(pick,'span','');
-                add(text,'strong',row.name);
-                add(text,'small',details(row)+' · '+(row.end-row.start).toFixed(2)+' 秒',row.disabled||row.muted?'ed-alert':'');
+                pick.setAttribute('aria-label','定位到 '+fmt(row.start)+' '+row.name);
+                add(pick,'strong',row.name);
+                const meta=add(line,'div','','ed-audio-meta');
+                add(meta,'time',fmt(row.start),'ed-time');
+                const label=details(row)+(row.reversed?' · 倒放':'')+(row.speed&&row.speed!==1?' · '+row.speed+'×':'');
+                add(meta,'small',label,row.disabled||row.muted?'ed-alert':'').title=label;
+                const duration=(row.end-row.start).toFixed(2)+' s';
+                const clock=add(meta,'span',duration,'ed-duration');
+                const tools=add(line,'div','','ed-audio-tools');
                 if (row.lib) {
-                    button(line,row.lib.label+' ↗','ed-audio-lib',()=>find(row)).title='按完整路径到'+row.lib.label+'查找，不改动源文件';
+                    button(tools,row.lib.label+' ↗','ed-audio-lib',()=>find(row)).title='按完整路径到'+row.lib.label+'查找，不改动源文件';
                 }
+                const reveal=button(tools,'','ed-audio-folder',()=>preview.reveal(row));
+                reveal.setAttribute('aria-label','在资源管理器中选中 '+row.name);
+                reveal.title='在资源管理器中打开并选中源文件';
+                icon(reveal,'M3 7V5a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v2M3 7v11.5a1 1 0 0 0 1 1h15l3-10H6l-2.5 9','ed-folder-icon');
+                const wave=add(line,'button','','ed-audio-wave');wave.type='button';
+                wave.title='点击波形从此处试听原声，时间线播放头不动';
+                wave.setAttribute('aria-label','从波形位置试听 '+row.name);wave.dataset.state='loading';
+                const canvas=add(wave,'canvas','');canvas.width=1152;canvas.height=72;
+                const progress=add(wave,'span','','ed-wave-progress');
+                const caption=add(wave,'span','读取波形…','ed-wave-label');
+                const view={row,line,play,wave,canvas,progress,clock,duration,label:caption};
+                preview.attach(view);
             }
             if(filtered.length>limit)button(list,'再显示 '+Math.min(60,filtered.length-limit)+' 处','ed-more',()=>{limit+=60;draw();});
             list.scrollTop=top;
@@ -113,6 +146,6 @@
             }
             saveText('用声清单',lines);
         });
-        return {reset,read};
+        return {reset,read,suspend};
     };
 })();

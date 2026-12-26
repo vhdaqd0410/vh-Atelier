@@ -26,49 +26,22 @@ body.vh-episode-open { overflow:hidden!important }
 #epDesk :is(button,input,select,textarea):focus-visible,#deliveryReview button:focus-visible { outline:2px solid #75adf1; }
 #epDesk button:disabled { opacity:.48; cursor:default }
 #epDesk button[aria-pressed=true]:not(.ed-cue), #epDesk .ed-cta { background:#21413f; border-color:#3a6865; color:#9aead6; }
-#epDesk button.ed-danger { color:#ffaca7; background:#422a30 }
-#epDesk :is(.ed-top,.ed-script,.ed-pages,.ed-source,.ed-note-head,.ed-compose>div,.ed-links,.ed-note header,.ed-search) {
+#epDesk :is(.ed-top,.ed-pages,.ed-source,.ed-links,.ed-search) {
     display:flex; gap:7px; align-items:center; flex:none;
 }
 #epDesk .ed-top { gap:10px; }
 #epDesk .ed-top button { padding:7px; display:grid; place-items:center }
-#epDesk #edPlaces { font-size:12px; min-height:31px; padding:5px 8px; }
-#epDesk #edPlaces[aria-expanded=true],#epDesk #edPlaces.ed-linked { background:#223d40; color:#91dccf; border-color:#396964; }
-#epDesk #edLocation { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap:7px; padding:8px; background:#17242d; border:1px solid #354b58; border-radius:8px; }
-#epDesk #edLocation > div { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
-#epDesk #edLocation strong { margin-right:auto; font-size:12px; color:#b3c6d6; }
-#epDesk #edLocation button { padding:4px 7px; font-size:11px; min-height:26px; }
-#epDesk #edLocation :is(#edAsset,#edResume) { color:#9adfce; background:#223b3d; border-color:#355d5d; }
-#epDesk #edLocation #edAsset { max-width:140px; text-overflow:ellipsis; overflow:hidden; }
 #epDesk .ed-heading { display:flex; flex-direction:column; flex:1; }
 #epDesk .ed-heading strong { font-size:17px; letter-spacing:.15px; line-height:1.3; }
 #epDesk .ed-heading small { color:#9fadc0; font-size:11px; }
-#epDesk .ed-heading > *,#epDesk #edScript,#epDesk #edSource { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#epDesk .ed-heading > *,#epDesk #edSource { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #epDesk #edClock { font:600 13px Consolas,monospace; color:#89e4d2; white-space:nowrap }
-#epDesk .ed-script { padding:7px 9px; border:1px solid #2c3948; background:#1e2833; border-radius:9px; }
-#epDesk .ed-script svg { color:#8fb6eb; margin-right:2px; }
-#epDesk .ed-script button { padding:4px 7px; min-height:26px; }
-#epDesk #edScript { flex:1; padding:2px; background:transparent; color:#d4e5f9; text-align:left; border:none; }
-#epDesk #edScript:hover { color:#8ddccc }
-#epDesk #edUnlink { background:transparent; border-color:transparent; color:#a4b1c2 }
 #epDesk .ed-pages { background:#10161d; padding:3px; border-radius:8px; gap:4px }
 #epDesk .ed-pages button { flex:1; padding:6px 3px; }
 #epDesk:not([data-content=sounds]) .ed-audio,#epDesk[data-content=sounds] .ed-left { display:none!important; }
 #epDesk #edSoundQuery { flex:1; background:transparent; padding:8px 1px; color:#e6edf5; border:none; outline:none; }
 #epDesk #edSoundScope { font-size:11.5px; padding:3px 1px; min-height:24px; }
 #epDesk #edSoundCount { flex:1; font-size:12px; color:#a8bbcd; }
-#epDesk .ed-audio-row { display:flex; align-items:center; gap:6px; margin-bottom:6px; padding:4px 7px; border:1px solid #2c3a4a; border-radius:7px; background:#1c2530; }
-#epDesk .ed-audio-locate { display:flex; align-items:center; gap:10px; flex:1; padding:5px 2px; background:none; border:0; text-align:left; }
-#epDesk .ed-audio-locate[aria-current=true] { background:#264058; }
-#epDesk .ed-audio-locate time { flex:none; color:#9dc5f8; font-size:11px; }
-#epDesk .ed-audio-locate strong,#epDesk .ed-audio-locate small { display:block; overflow:hidden; text-overflow:ellipsis; padding:2px 0; }
-#epDesk .ed-audio-locate strong { color:#e0eaf3; font-size:13px; }
-#epDesk .ed-audio-locate small { color:#a4b7cc; font-size:11px; }
-#epDesk .ed-audio-locate small.ed-alert { color:#ffbf85; }
-#epDesk .ed-audio-lib { color:#90daca; padding:4px; font-size:11px; }
-@media(max-width:420px) {
-    #epDesk .ed-audio-locate { display:block; }
-}
 #epDesk .ed-pages button:not([aria-pressed=true]) { background:transparent; color:#a5b3c4; border-color:transparent; }
 #epDesk .ed-layout { display:grid; flex:1; min-height:238px; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:12px; }
 #epDesk .ed-layout>section { min-height:0; display:flex; flex-direction:column; gap:9px; }
@@ -87,10 +60,9 @@ body.vh-episode-open { overflow:hidden!important }
 }
 #epDesk .ed-cue {
     width:100%; display:flex; align-items:flex-start; gap:12px; text-align:left; white-space:normal;
-    background:#1c2530; border:1px solid #2d3a49; color:#d8e2ed; padding:12px 40px 12px 11px; border-radius:8px;
+    background:#1c2530; border:1px solid #2d3a49; color:#d8e2ed; padding:11px 12px; border-radius:8px;
 }
 #epDesk .ed-cue[aria-pressed=true] { border-color:#527faa; background:#20354b; color:#f3f8ff; }
-#epDesk .ed-cue-note { position:absolute; right:8px; padding:0 6px; font-size:16px; min-height:23px; color:#86d6c4; }
 #epDesk .ed-time { color:#9ac5f7; font:12px/1.6 Consolas,monospace; flex:0 0 auto; text-align:left; }
 #epDesk .ed-time small { display:block; font:11px/1.4 "Microsoft YaHei",sans-serif; color:#efbf85; max-width:76px; white-space:normal; }
 #epDesk .ed-speech { display:flex; flex-direction:column; gap:4px; flex:1; overflow-wrap:anywhere; }
@@ -103,55 +75,86 @@ body.vh-episode-open { overflow:hidden!important }
 }
 #epDesk .ed-empty strong { font-size:14px; color:#dce9f5; }
 #epDesk .ed-empty span { font-size:12px; line-height:1.75; color:#a7b8ca; max-width:56em; }
-#epDesk .ed-note-head strong { flex:1; font-size:14px; white-space:nowrap }
-#epDesk .ed-compose { background:#1d2834; border:1px solid #364759; border-radius:9px; padding:9px; }
-#epDesk .ed-compose:focus-within { border-color:#6190bf; }
-#epDesk #edDraft { width:100%; resize:vertical; min-height:46px; max-height:180px; background:none; color:#eef6fd; padding:0; border:0; outline:none; font-size:13px; }
-#epDesk #edTarget { flex:1; color:#96a9bc; font-size:11px; }
-#epDesk #edSave,#deliveryReview footer button:last-child { color:#102d2e; background:#89daca; border-color:#89daca; font-weight:600; }
-#epDesk #edSave:hover,#deliveryReview footer button:last-child:hover { background:#a5e8dc; }
-#epDesk .ed-note { padding:10px 12px; border-radius:8px; margin:0 0 7px; background:#1d2631; border:1px solid #324150; }
-#epDesk .ed-note .ed-time { padding:0; background:transparent; border:none; }
-#epDesk .ed-progress { margin-left:auto; color:#f3c891; background:#3d3229; border-color:#634c36; font-size:11px; min-height:24px; padding:3px 9px; }
-#epDesk [data-state=review] .ed-progress { background:#223951; border-color:#385a7e; color:#a4cffb; }
-#epDesk [data-state=done] .ed-progress { background:#203a38; border-color:#325851; color:#90d7bf; }
-#epDesk .ed-note p { margin:6px 0; white-space:pre-wrap; line-height:1.6; overflow-wrap:anywhere; }
-#epDesk .ed-actions { display:flex; justify-content:flex-end; gap:5px; }
-#epDesk .ed-actions button:not(.ed-danger) { color:#a6b6c8; background:transparent; border:none; min-height:22px; font-size:11px; padding:1px 4px; }
+#deliveryReview footer button:last-child { color:#102d2e; background:#89daca; border-color:#89daca; font-weight:600; }
+#deliveryReview footer button:last-child:hover { background:#a5e8dc; }
 #epDesk #edStatus { font-size:11px; color:#97b2be; overflow-wrap:anywhere; }
 #epDesk #edStatus.bad { color:#ffbe95; }
 #epDesk .ed-links { padding-top:9px; border-top:1px solid #30404e; gap:5px; }
 #epDesk .ed-links button { flex:1; padding:6px 2px; }
 #epDesk .ed-links button:last-child { color:#96d8cc; }
-@media(max-width:739px) {
-    #epDesk[data-page=notes] :is(.ed-left,.ed-audio),#epDesk[data-page=cues] .ed-right { display:none; }
-}
 @media(min-width:740px) {
-    #epDesk .ed-pages { align-self:flex-start; min-width:235px; }
-    #epDesk #edNotesTab { display:none!important; }
-    #epDesk .ed-layout { grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr); }
-    #epDesk .ed-right { padding-left:14px; border-left:1px solid #303d4b; }
     #epDesk .ed-speech strong { font-size:14px; }
 }
 @media(max-width:389px) {
     #epDesk { gap:7px; padding:8px; }
-    #epDesk .ed-top,#epDesk .ed-script,#epDesk .ed-source { gap:4px; }
-    #epDesk .ed-script { padding:5px; flex-wrap:wrap; }
-    #epDesk #edScript { min-width:73px; }
-    #epDesk .ed-script button,#epDesk .ed-source button { font-size:11px; padding:3px 5px; }
+    #epDesk .ed-top,#epDesk .ed-source { gap:4px; }
+    #epDesk .ed-source button { font-size:11px; padding:3px 5px; }
     #epDesk .ed-source { flex-wrap:wrap; }
     #epDesk #edSource { min-width:80px; }
     #epDesk .ed-links button { font-size:11px; }
-    #epDesk .ed-note-head strong { display:none; }
-    #epDesk #edFilter { flex:1; }
-    #epDesk .ed-cue { gap:6px; padding:9px 34px 9px 7px; }
-    #epDesk .ed-cue-note { right:5px; }
+    #epDesk .ed-cue { gap:6px; padding:9px 7px; }
     #epDesk .ed-time { font-size:11px; }
 }
 #vhSettings .pref-output { margin:5px 0 12px; padding:10px 12px; border:1px solid #625039; border-radius:8px; background:#2e2822; }
 #vhSettings .pref-output strong { display:block; font-size:13px; color:#ffce8f; }
 #vhSettings .pref-output p { color:#d6c3ae; line-height:1.65; margin:5px 0; }
 #vhSettings .pref-output button { width:auto; padding:4px 9px; background:#453932; border:1px solid #725c4a; border-radius:5px; color:#ffdbaf; }
+/* 本集用声：保持名称定位、源片段试听、磁盘定位三个独立操作。 */
+#epDesk .ed-audio-row {
+    display:grid; grid-template-columns:36px minmax(0,1fr) auto; grid-template-areas:"play name tools" "play info tools" "play wave wave";
+    align-items:center; gap:2px 10px; border:1px solid #323f50; background:#1d2732;
+    padding:8px 11px; border-radius:10px; margin:0 0 7px;
+}
+#epDesk .ed-audio-row:hover { background:#223041; border-color:#405871 }
+#epDesk .ed-audio-row.is-playing { background:#1c3440; border-color:#458980 }
+#epDesk .ed-audio-play { grid-area:play; border-radius:50%; width:33px; height:33px; display:grid; place-items:center; padding:0; color:#a8d7fa; background:#2a435c; border:1px solid #42607a }
+#epDesk .ed-audio-play svg {width:17px;height:17px;fill:currentColor;stroke-width:1.4}
+#epDesk .ed-audio-play[aria-pressed=true] { background:#8edbc8; color:#112e34; border-color:#a5efd9 }
+#epDesk .ed-audio-play[aria-pressed=false] .ed-stop-icon,#epDesk .ed-audio-play[aria-pressed=true] .ed-play-icon {display:none}
+#epDesk button.ed-audio-locate { grid-area:name; padding:0; border:0; border-radius:3px; text-align:left; min-height:19px; color:#eff6ff; background:transparent }
+#epDesk .ed-audio-locate strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; font-weight:600 }
+#epDesk .ed-audio-locate:hover strong,#epDesk .ed-audio-locate[aria-current=true] strong { color:#99d6ff; text-decoration:underline; text-underline-offset:2px }
+#epDesk .ed-audio-meta { grid-area:info; display:flex; align-items:center; gap:8px; color:#a9bbcd }
+#epDesk .ed-audio-meta time,#epDesk .ed-duration { font:11.5px/1.55 Consolas,monospace; white-space:nowrap; flex:none }
+#epDesk .ed-audio-meta small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:11.5px }
+#epDesk .ed-audio-meta .ed-alert { color:#ffcc96 }
+#epDesk .ed-duration { color:#bdd0e5; margin-left:auto }
+#epDesk .ed-audio-tools { grid-area:tools;display:flex; gap:5px;align-items:center }
+#epDesk .ed-audio-tools button { min-height:28px; border-radius:6px; font-size:11px; padding:4px 7px }
+#epDesk .ed-audio-tools .ed-audio-lib {color:#97dfcd; border-color:#32555a; background:#223b42}
+#epDesk .ed-audio-folder { display:grid;place-items:center; color:#c6d9ec }
+#epDesk .ed-audio-folder svg {width:16px;height:16px}
+#epDesk button.ed-audio-wave { grid-area:wave; position:relative; background:#131e29; border:0; padding:0; height:32px; width:100%; border-radius:4px; overflow:hidden; text-align:left; cursor:crosshair; margin-top:3px; }
+#epDesk button.ed-audio-wave:hover {background:#101923}
+#epDesk .ed-audio-wave canvas { width:100%; height:100%; display:block; opacity:.83 }
+#epDesk .is-playing .ed-audio-wave canvas,#epDesk .ed-audio-wave:hover canvas {opacity:1}
+#epDesk .ed-wave-progress { display:block; position:absolute; left:0; top:0; bottom:0; width:0%; background:#7ddeb629; pointer-events:none }
+#epDesk .is-playing .ed-wave-progress { box-shadow:2px 0 #ffdb95 }
+#epDesk .ed-wave-label { position:absolute; inset:0; display:flex; align-items:center; padding:0 9px; color:#95b3cc; font-size:11px }
+#epDesk .ed-audio-wave[data-state=error] .ed-wave-label { color:#ffbf8b }
+#epDesk .ed-audio-wave[data-state=loading] .ed-wave-label { background:linear-gradient(100deg,transparent 18%,#94caf415 48%,transparent 75%); background-size:200% 100%; animation:ed-reading 1.4s linear infinite }
+@keyframes ed-reading { to {background-position:-200% 0} }
+@media(prefers-reduced-motion:reduce){ #epDesk .ed-audio-wave[data-state=loading] .ed-wave-label {animation:none} }
+@media(min-width:800px) {
+    #epDesk .ed-audio-row {grid-template-columns:38px minmax(226px,0.8fr) minmax(160px,1.5fr) minmax(94px,auto);grid-template-areas:"play name wave tools" "play info wave tools";gap:5px 14px;padding:11px 13px;}
+    #epDesk button.ed-audio-wave { height:43px;margin:0 }
+    #epDesk .ed-audio-tools { justify-content:flex-end }
+    #epDesk .ed-audio-locate strong { font-size:14px }
+    #epDesk .ed-audio-meta time,#epDesk .ed-duration {font-size:12px}
+}
+@media(max-width:460px){
+    #epDesk .ed-audio-row { grid-template-areas:"play name tools" "play info info" "wave wave wave"; gap:3px 6px; padding:7px 8px; grid-template-columns:30px minmax(0,1fr) auto }
+    #epDesk button.ed-audio-play { width:28px; height:28px }
+    #epDesk .ed-audio-tools button { min-height:24px; padding:2px 4px; font-size:10.5px }
+    #epDesk .ed-audio-meta { gap:5px }
+    #epDesk .ed-audio-meta small,#epDesk .ed-audio-meta time,#epDesk .ed-duration {font-size:10.5px}
+    #epDesk .ed-audio-locate strong { font-size:12px }
+    #epDesk #edSoundExport {font-size:11px}
+}
+@media(max-width:333px) {
+    #epDesk .ed-audio-row {grid-template-areas:"play name tools" "info info info" "wave wave wave";gap:3px 5px;}
+    #epDesk .ed-audio-tools {gap:3px}
+}
 /* 以列表实际宽度决定何时换行，行高与虚拟列表同步。 */
 #panel-musiclib #mllibSearch,#panel-sfx #sfxSearch {
     height:29px; padding:5px 8px; background:#111b24; color:#e7f0fc; border:1px solid #3b5062; border-radius:6px; box-sizing:border-box;

@@ -55,7 +55,15 @@ try {
  uses.numItems=uses.length;
  seq.audioTracks=Object.assign([{name:'音乐',clips:uses,isMuted:()=>true},{name:'音效',clips:Object.assign([clip('D:/音效/同名.mp3',2)],{numItems:1}),isMuted:()=>false}],{numTracks:2});
  const sounds=(data={})=>JSON.parse(ctx.vhEpisodeSounds(JSON.stringify({...who,...data})));
+ uses[0].inPoint={seconds:5};uses[0].outPoint={seconds:5.8};
+ uses[0].getSpeed=()=>2;uses[0].isSpeedReversed=()=>true;
  const first=sounds();
+ assert.equal(first.items[0].sourceIn,5,'必须读取源入点');
+ assert.equal(first.items[0].sourceOut,5.8);
+ assert.equal(first.items[0].reversed,true);
+ assert.equal(first.items[0].speed,2);
+ uses[0].inPoint.seconds=6;
+ assert.match(seek(0,{sound:first.items[0]}).error,/刷新/,'滑移后不能使用过期的源区间');
  assert.ok(first.next&&first.items.length>0&&first.items.length<189,'分次读取，防止阻塞宿主');
  assert.equal(first.items[0].muted,true);assert.equal(first.items[1].disabled,true);
  assert.equal(first.items[0].file,'D:/音乐/同名.mp3');

@@ -3160,7 +3160,7 @@ function vhEpisodeContext() {
             sec:isFinite(sec) ? sec : null,duration:isFinite(duration) ? duration : 0});
     } catch (err) { return JSON.stringify({error:"无法读取当前序列，请重试"}); }
 }
-// 仅在打开「本集用声」时分批读取时间线，复用工程里已有的路径，不分析或导出音频。
+// 打开本集用声时分批读取剪辑区间。源入出点与时间线起止时间采用不同坐标。
 function vhEpisodeSounds(request) {
     try {
         var wanted = JSON.parse(request), current = JSON.parse(vhEpisodeContext());
@@ -3186,7 +3186,15 @@ function vhEpisodeSounds(request) {
                         skipped++;
                         continue;
                     }
+                    var timing = wsClipTiming(clip), speed = Math.abs(Number(timing.speed)) || 1;
+                    var srcIn = null, srcOut = null;
+                    try { srcIn = Number(clip.inPoint.seconds); } catch (noIn) {}
+                    try { srcOut = Number(clip.outPoint.seconds); } catch (noOut) {}
+                    if (srcIn === null || !isFinite(srcIn) || srcIn < 0) srcIn = null;
+                    if (srcIn === null) srcOut = null;
+                    else if (srcOut === null || !isFinite(srcOut) || srcOut <= srcIn) srcOut = srcIn + (finish - start) * speed;
                     items.push({file:media,track:t,index:j,trackName:String(track.name || ""),node:String(clip.nodeId || ""),
+                        sourceIn:srcIn,sourceOut:srcOut,speed:speed,reversed:!!timing.reversed || Number(timing.speed) < 0,
                         start:start,end:finish,muted:muted,disabled:!!clip.disabled});
                 } catch (ignored) { skipped++; }
             }
@@ -3205,7 +3213,9 @@ function vhEpisodeJump(request) {
             try {
                 var ref = wanted.sound, clip = seq.audioTracks[ref.track].clips[ref.index];
                 if (String(clip.nodeId || "") !== ref.node || String(getClipMediaPath(clip)) !== ref.file ||
-                    Number(clip.start.seconds) !== sec || Number(clip.end.seconds) !== ref.end)
+                    Number(clip.start.seconds) !== sec || Number(clip.end.seconds) !== ref.end ||
+                    (ref.sourceIn != null && Number(clip.inPoint.seconds) !== ref.sourceIn) ||
+                    (ref.sourceOut != null && clip.outPoint && Number(clip.outPoint.seconds) !== ref.sourceOut))
                     return JSON.stringify({error:"声音片段已变化，请刷新后再定位"});
             } catch (gone) { return JSON.stringify({error:"声音片段已移动，请刷新后再定位"}); }
         }

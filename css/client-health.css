@@ -1,0 +1,106 @@
+#cpHealth,#cpHealth * { box-sizing:border-box; min-width:0; }
+#cpHealth {
+    position:fixed; inset:0; z-index:2147480800; background:#090e16be; display:flex; overflow:auto;
+    max-width:none; margin:0; padding:clamp(6px,2vw,22px); color:#e0eaf3; font-size:13px;
+    line-height:1.5; text-align:left;
+}
+#cpHealth .hc-shell {
+    display:flex; flex-direction:column; margin:auto; width:100%; max-width:900px;
+    height:clamp(355px,calc(100vh - 44px),750px); border-radius:14px; overflow:hidden;
+    border:1px solid #3a4e62; box-shadow:0 20px 84px #0008; background:#151d27;
+}
+#cpHealth button { border:1px solid #394b60; color:#d8e4f3; border-radius:6px; background:#24303e; flex:none;
+    width:auto; min-height:28px; height:auto; font:500 12px/1.4 "Microsoft YaHei",sans-serif; padding:6px 10px; margin:0; white-space:nowrap; cursor:pointer; }
+#cpHealth button[aria-pressed=true] { color:#98e9d7; background:#23413f; border-color:#395f61; }
+#cpHealth button:hover:not(:disabled) { border-color:#699ab3; background:#2e4457; color:#fff; }
+#cpHealth button:focus-visible { outline:2px solid #91c9ff; outline-offset:2px; }
+#cpHealth button.cp-primary { background:#86dfcd; border-color:#91e8d5; color:#132c30; font-weight:bold; }
+#cpHealth :is(header,nav,footer,.hc-actions,.hc-model-row,.hc-row-actions),#cpHealth #hcSummary {
+    display:flex; align-items:center; flex:none; gap:8px; justify-content:space-between;
+}
+#cpHealth .hc-shell>header { background:#1b2734; padding:13px 17px; }
+#cpHealth h2 { margin:0; font-size:17px; color:#f3f7fc; line-height:1.5; }
+#hcProduct { font:12px/1.4 "Segoe UI",sans-serif; color:#9ab1c7; }
+#cpHealth nav { justify-content:flex-start; background:#1b2734; padding:0 15px 11px; border-bottom:1px solid #303e4d; }
+#cpHealth nav button:not([aria-pressed=true]) { background:none; border-color:transparent; color:#b2c5d9; }
+#cpHealth main { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:14px 16px; }
+#cpHealth .hc-shell>footer { padding:11px 16px; border-top:1px solid #303e4d; background:#1b2734; }
+#hcNotice,#cpHealth p,#cpHealth small { color:#aabdd0; font:12px/1.65 "Microsoft YaHei",sans-serif; margin:4px 0 0; display:block; overflow-wrap:anywhere; }
+#cpHealth #hcNotice { margin:0; }
+#cpHealth .hc-warn,#hcSummary[data-tone=warn] strong { color:#ffd19f; }
+#cpHealth #hcNotice.hc-warn { color:#ffd19f; }
+#cpHealth :is(#hcSummary,.hc-info) { background:#1b3437; border:1px solid #335456; border-radius:10px; padding:12px; margin:0 0 12px; }
+#hcSummary>span { width:10px; height:10px; border-radius:50%; flex:none; background:#86e0c3; box-shadow:0 0 0 4px #325352; margin:0 5px; }
+#hcSummary>div { flex:1; }
+#cpHealth #hcSummary[data-tone=warn] { background:#352d26; border-color:#624e3e; }
+#hcSummary[data-tone=warn]>span { background:#f9bf77; box-shadow:0 0 0 4px #584636; }
+#cpHealth #hcSummary strong { font-size:15px; }
+#cpHealth .hc-info p { color:#c0d4d8; }
+#hcChecks,#hcModels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,304px),1fr)); gap:9px; margin-bottom:10px; }
+#cpHealth .hc-result,#cpHealth .hc-model-group { background:#1e2936; border:1px solid #324254; border-radius:9px; padding:12px; display:flex; flex-direction:column; }
+#cpHealth .hc-result b,#cpHealth .hc-model-group strong { font-size:13px; color:#eaf3fc; }
+#cpHealth .hc-result header span { font-size:12px; color:#a7c7e7; }
+#cpHealth .hc-result[data-state=pass] header span { color:#86e0c3; }
+#cpHealth .hc-result:is([data-state=issue],[data-state=attention]) header span { color:#ffcb92; }
+#cpHealth .hc-result .hc-row-actions { margin-top:auto; padding-top:8px; min-height:31px; }
+#cpHealth .hc-result code { background:none; color:#93abc3; font:12px Consolas,monospace; }
+#cpHealth .hc-row-actions button { color:#9ec9fa; background:none; border:0; padding:0; min-height:23px; }
+#cpHealth .hc-model-row { margin-top:9px; padding-top:8px; border-top:1px solid #324254; gap:6px; }
+#cpHealth .hc-model-row>div { flex:1; overflow-wrap:anywhere; }
+#cpHealth .hc-model-row button { padding:5px 7px; }
+#cpHealth .hc-model-row small { font-size:11px; margin:0; }
+#cpHealth #hcReport { display:block; width:100%; height:clamp(180px,41vh,355px); margin:0 0 11px; padding:13px;
+    background:#101720; color:#c8dbed; border:1px solid #354a60; font:12px/1.9 Consolas,"Microsoft YaHei",sans-serif; resize:vertical; }
+#cpHealth .hc-actions { justify-content:flex-end; }
+@media(max-width:540px) {
+    #cpHealth { padding:0; }
+    #cpHealth .hc-shell { border-radius:0; height:max(345px,100vh); border:none; }
+    #cpHealth .hc-shell>header,#cpHealth main,#cpHealth .hc-shell>footer { padding:10px; }
+    #cpHealth nav { padding:0 9px 8px; gap:4px; }
+    #cpHealth nav button { flex:1; padding:5px 1px; }
+    #cpHealth #hcSummary { flex-wrap:wrap; padding:9px; }
+    #cpHealth #hcSummary span { display:none; }
+    #cpHealth #hcSummary strong { font-size:13px; }
+    #cpHealth #hcSummary button { padding:6px; }
+    #cpHealth .hc-model-group,#cpHealth .hc-result { padding:9px; }
+    #cpHealth .hc-model-row button { padding:5px; font-size:11px; }
+}
+@media(min-width:735px) { #cpHealth .hc-model-group:first-child {grid-row:span 2;} }
+
+/* 进度值来自逐项回执，转动的光弧只表示仍在工作。 */
+#cpHealth[hidden],#cpHealth [hidden],#cpHealth .hc-busy > :not(#hcScan){display:none!important}
+#cpHealth .hc-busy {height:100%;min-height:244px}
+#cpHealth #hcScan {min-height:100%;padding:22px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:17px;position:relative;overflow:hidden;text-align:center;border:1px solid #294152;border-radius:12px;background:radial-gradient(ellipse at 50% 31%,#203d48 0%,#182b37 36%,#14212d 78%)}
+#hcScan::before {content:"";position:absolute;inset:0;background-image:linear-gradient(#77b5cc09 1px,transparent 1px),linear-gradient(90deg,#77b5cc09 1px,transparent 1px);background-size:24px 24px;pointer-events:none}
+#hcScan .hc-instrument {position:relative;flex:0 0 auto;width:clamp(118px,26vh,184px);aspect-ratio:1;line-height:0}
+#hcScan .hc-instrument svg {width:100%;height:100%;fill:none;overflow:visible}
+#hcScan .hc-track,#hcScan .hc-indicator {stroke-width:3.5;stroke:#314f5e}
+#hcScan .hc-indicator {stroke:#85ead1;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transform:rotate(-90deg);transform-origin:74px 74px;transition:stroke-dashoffset .32s ease-out}
+#hcScan .hc-ticks {stroke:#6897ab;opacity:.55;stroke-width:3.8;stroke-dasharray:1 5.074}
+#hcScan .hc-sweep {stroke:#84bdff;stroke-width:2;stroke-linecap:round;animation:hc-sweep 1.45s linear infinite;transform-origin:74px 74px}
+#hcScan .hc-logo {fill:#8ae3cd}
+#hcScan .hc-logo-alt {fill:#7bbafa}
+#hcScan .hc-instrument i {position:absolute;top:30%;height:2px;left:22%;right:22%;background:linear-gradient(to right,transparent,#baf6ff 38%,#fff 52%,#aaf9e4 64%,transparent);box-shadow:0 0 10px #84fce288;animation:hc-line 1.36s ease-in-out infinite alternate}
+#hcScan .hc-ok {stroke:#98efd8;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+#hcScan.hc-complete :is(.hc-logo,.hc-logo-alt,.hc-instrument i,.hc-sweep) {display:none}
+#hcScan.hc-complete .hc-ok {opacity:1;stroke-dasharray:72;animation:hc-check .28s ease-out both}
+#hcScan .hc-progress {display:flex;align-items:center;justify-content:center;gap:12px;position:relative;flex-wrap:wrap}
+#hcScan .hc-progress strong {font-size:clamp(15px,2.5vw,19px);color:#edf6fe;font-weight:600}
+#hcScan .hc-progress span {font:600 13px Consolas,monospace;color:#93e3d5;background:#1b343b;border:1px solid #365a60;padding:4px 9px;border-radius:14px}
+#hcStages {display:flex;flex-wrap:wrap;gap:7px 15px;justify-content:center;max-width:475px;position:relative}
+#hcStages span {font-size:12px;color:#93a6b7;display:flex;align-items:center;gap:6px;transition:color .2s}
+#hcStages span::before {content:"";width:5px;height:5px;border-radius:50%;background:#566779}
+#hcStages .hc-read {color:#b9d8df}
+#hcStages .hc-read::before {background:#88dcc7}
+#cpHealth #hcScan small {font-size:11.5px;color:#99afc3;margin-top:0}
+#cpHealth [data-area=checks]:not(.hc-busy) .hc-result {animation:hc-result .24s ease-out both}
+#cpHealth [data-area=checks] .hc-result:nth-child(n+3) {animation-delay:.04s}
+#cpHealth [data-area=checks] .hc-result:nth-child(n+5) {animation-delay:.08s}
+#cpHealth button:disabled {cursor:default;opacity:.58}
+#cpHealth .hc-shell>header h2 {text-align:left;margin:0!important}
+@keyframes hc-sweep { to {transform:rotate(360deg)} }
+@keyframes hc-line { 0%{opacity:.25} 30%,70%{opacity:1} 100%{top:68%;opacity:.25} }
+@keyframes hc-check { from{stroke-dashoffset:72} to{stroke-dashoffset:0} }
+@keyframes hc-result { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:none} }
+@media(max-height:540px){#cpHealth #hcScan{padding:9px 10px;gap:7px}#hcScan .hc-instrument{width:92px}#hcStages{gap:5px 11px}#hcStages span{font-size:11px}#cpHealth .hc-busy{min-height:212px}}
+@media(prefers-reduced-motion:reduce){#cpHealth .hc-result,#cpHealth #hcScan *{animation:none!important;transition:none!important}#hcScan .hc-instrument i{display:none}}

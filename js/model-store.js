@@ -8,6 +8,46 @@
     function target(key,f){return path.join(catalog[key].engine==='audio'?path.join(pkg(),'models'):root,f.rel);}
     function bytes(file){try{return fs.statSync(file).size;}catch(e){return 0;}}
     function ready(key){return catalog[key].files.every(function(f){return bytes(target(key,f))===f.size;});}
+    var verifiedModels=Object.create(null);
+    function modelSnapshot(key){
+        return JSON.stringify(catalog[key].files.map(function(entry){
+            var f=target(key,entry),stat=fs.statSync(f);
+            if(!stat.isFile()||stat.size!==entry.size)throw Error('missing');
+            return [f,stat.size,stat.mtimeMs,entry.sha];
+        }));
+    }
+    function integrity(key){
+        var prior=verifiedModels[key];
+        try{return prior && prior.snapshot===modelSnapshot(key)?prior.state:'unknown';}
+        catch(ignore){return 'unknown';}
+    }
+    async function verify(key,onProgress){
+        if(pending)return {state:'busy'};
+        if(!Object.prototype.hasOwnProperty.call(catalog,key)||!ready(key))return {state:'missing'};
+        var job=pending={key:key,verifying:true,paused:false},done=0,last=-1;
+        try{
+            var snapshot=modelSnapshot(key),amount=total(key),result='pass';
+            for(var entry of catalog[key].files){
+                var hash=crypto.createHash('sha256');
+                for await(var buf of fs.createReadStream(target(key,entry),{highWaterMark:524288})){
+                    if(job.paused)return {state:'cancelled'};
+                    hash.update(buf);
+                    done+=buf.length;
+                    var pct=Math.min(100,Math.floor(done*100/amount));
+                    if(last!==pct&&onProgress){last=pct;onProgress(pct);}
+                }
+                if(job.paused)return {state:'cancelled'};
+                if(hash.digest('hex')!==entry.sha){result='damaged';break;}
+            }
+            if(snapshot!==modelSnapshot(key))return {state:'changed'};
+            verifiedModels[key]={snapshot:snapshot,state:result};
+            return {state:result};
+        }catch(ignore){return {state:'unreadable'};}
+        finally{if(pending===job)pending=null;}
+    }
+    function pauseCheck(key){
+        if(pending&&pending.verifying&&pending.key===key)pending.paused=true;
+    }
     function size(n){return n>=1e9?(n/1e9).toFixed(2)+' GB':(n/1e6).toFixed(1)+' MB';}
     function total(key){return catalog[key].files.reduce(function(n,f){return n+f.size;},0);}
     function update(key,msg){
@@ -166,5 +206,7 @@
         return {exe:cli,args:args,cwd:engine};
     }
     document.addEventListener('vh:model',paint);
-    window.VHModels={path:function(key){return target(key,catalog[key].files[0]);},mount:mount,ready:ready,require:promptFor,command:command,start:start};
+    window.VHModels={verify:verify,integrity:integrity,pause:pauseCheck,formatSize:size,
+        status:function(key){return {running:!!pending&&pending.key===key};},
+        path:function(key){return target(key,catalog[key].files[0]);},mount:mount,ready:ready,require:promptFor,command:command,start:start};
 })();

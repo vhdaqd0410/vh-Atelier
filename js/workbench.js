@@ -65,7 +65,10 @@
 
     var episode=document.getElementById('epOpen');
     if (episode) entries.push({name:'episode',title:'时间线',label:'本集',group:find,button:episode,
-        index:'本集 时间线 查找台词 台词定位 剧本 对白 审片 批注 待改 时间码 字幕 srt'});
+        index:'本集 时间线 查找台词 台词定位 对白 本集用声 音乐 音效 波形 试听 时间码 字幕 srt'});
+    var health=document.getElementById('atHealth');
+    if(health)entries.push({name:'health',title:'检查与诊断',label:'使用体检',group:find,button:health,
+        index:'使用体检 环境检查 模型校验 诊断单 修复 引擎'});
     var models=document.getElementById('atModels');
     if(models)entries.push({name:'modelManager',title:'插件设置',label:'模型管理中心',group:find,button:models,
         index:'模型管理中心 模型下载 本地模型 引擎 安装 cosyvoice3 whisper funasr audio.cpp'});

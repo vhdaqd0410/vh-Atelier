@@ -3,14 +3,16 @@
 #enService header strong{color:#edf5ff;font-weight:600;font-size:13px}
 #enService header span {color:#98b5d2}
 #enService p {margin:5px 0 8px;color:#b7c7d7}
-#enNetworkNote {color:#b1d2f5;flex:1 0 76px;}
+#enNetworkNote {color:#efc28a;flex:1 1 140px;font-size:11.5px;}
 #enService [hidden],#enAccountPrivacy [hidden]{display:none!important}
 #enService button,#enAccountPrivacy button {flex:0 0 auto;box-sizing:border-box;color:#c6d6e6;min-height:27px;font-size:12px;padding:4px 9px;background:#243548;border:1px solid #425972;border-radius:6px;cursor:pointer;}
 #enService button:disabled{opacity:.6}
-#enService #enConnect {border-color:#8cc6fd;background:#8cc6fd;color:#10263a;font-weight:600;}
+#enService #enConnect {border-color:#8ddfca;background:#8ddfca;color:#10302b;font-weight:600;}
 #enService[data-connection] p {display:none}
 #enService[data-connection] #enNetworkNote{margin-top:4px}
-#enService[data-connection="legacy-once"] {background:#2c251c;border-color:#634b32;}
+#enService[data-connection="legacy-once"] {display:flex;align-items:center;justify-content:space-between;gap:5px 14px;flex-wrap:wrap;background:#1d2b36;border-color:#344b5c;padding:6px 10px;}
+#enService[data-connection] header span {display:none;}
+#enService[data-connection] #enNetworkNote {margin-top:0;}
 #enService[data-connection="legacy-once"] #enNetworkNote {color:#f8c98b;}
 #enAccountPrivacy {z-index:2147480900!important}
 #enAccountPrivacy input[type="checkbox"]{margin:0}

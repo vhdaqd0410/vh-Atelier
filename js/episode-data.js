@@ -1,4 +1,4 @@
-// 仅记录本机工程对应的手动关联和批注。字幕、选中的台词和剧本内容只保留在当前页面。
+// 按序列记住外部字幕路径。旧记录中已停用的字段原样保留，兼容先前的工程。
 (function () {
     'use strict';
     function normalize(text) {
@@ -103,7 +103,7 @@
                 const data={schema:1,id,rev:record.rev+1,updated:Date.now(),sequence:ctx.name,notes:record.notes,script:record.script,srt:record.srt,
                     media:record.media||'',resume:record.resume??null};
                 const body=JSON.stringify(data);
-                if (body.length>650000) throw Error('本集记录已满，请先导出批注');
+                if (body.length>650000) throw Error('本集记录过大，已保留原文件');
                 const tmp=file+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';
                 try {
                     fs.writeFileSync(tmp,body,{encoding:'utf8',flag:'wx'});

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="css/customer-manager.css">
     <link rel="stylesheet" href="css/workflow.css">
     <link rel="stylesheet" href="css/cloud-gate.css">
+    <link rel="stylesheet" href="css/client-health.css">
 </head>
 <body>
     <div class="top-head">
@@ -38,6 +39,7 @@
         </button>
         <div id="atMore" hidden>
             <button type="button" id="atModels">模型管理中心</button>
+            <button type="button" id="atHealth">使用体检</button>
             <button type="button" id="btnHistory">更新历史</button>
             <button type="button" id="btnFeedback">提交反馈</button>
             <button type="button" id="btnSite">打开官网 ↗</button>
@@ -49,7 +51,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>时间线
         </button>
         <button type="button" id="tlStatusText" class="tl-status" title="点击刷新序列状态">读取序列中…</button>
-        <button type="button" id="epOpen" aria-haspopup="dialog" aria-controls="epDesk" title="本集 · 定位台词、关联剧本、记录修改"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4zM9 8h6m-6 4h4"/></svg>本集</button>
+        <button type="button" id="epOpen" aria-haspopup="dialog" aria-controls="epDesk" title="本集 · 定位台词、试听用声"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4zM9 8h6m-6 4h4"/></svg>本集</button>
     </div>
 
     <div id="atFinder" role="dialog" aria-modal="true" aria-label="查找功能" hidden>
@@ -2123,7 +2125,10 @@
 
 <div class="tab-panel" id="panel-admin" style="display:none;">
         <div class="cm-layout">
-            <button id="cmSwitch" type="button">旧版后台与申请 ›</button>
+            <div class="cm-strip">
+                <span id="cmSync" role="status"></span>
+                <button id="cmSwitch" type="button">旧版后台与申请 ›</button>
+            </div>
             <section id="cmRoot"></section>
         <div id="adLegacy" hidden style="display:flex;flex-direction:column;min-height:0;flex:1;">
             <div class="wb-nav">
@@ -2146,11 +2151,11 @@
 
     <!-- ==================== 超分（一键导出并超分 + 外站工具） ==================== -->
     <div class="tab-panel" id="panel-upscale" style="display:none;">
-        <section id="enService" aria-label="第三方服务连接">
-            <header><strong>第三方云端处理</strong><span>subtitle.zztianqiao.com</span></header>
-            <p>使用已保存的第三方账号。连接后将验证登录并查询任务。仅在确认提交后上传视频。</p>
-            <div><button type="button" id="enConnect">加密连接</button><button type="button" id="enCompatibility" title="查看未加密旧站的风险说明">旧站兼容说明</button>
-            <span id="enNetworkNote" role="status">尚未连接</span></div>
+        <section id="enService" data-service="legacy" aria-label="超分站连接">
+            <header><strong>云端超分</strong><span>subtitle.zztianqiao.com</span></header>
+            <p>请用独立的超分站账号。任务提交前会再次确认素材和费用。</p>
+            <div><button type="button" id="enConnect">连接超分站</button>
+            <span id="enNetworkNote" role="status">HTTP 未加密，请勿提交保密素材</span></div>
         </section>
         <!-- 操作区卡片（滚动） -->
         <div class="en-scroll">
@@ -2828,6 +2833,7 @@
     <script src="js/check.js"></script>
     <script src="js/script.js"></script>
     <script src="js/episode-data.js"></script>
+    <script src="js/episode-preview.js"></script>
     <script src="js/episode-sound.js"></script>
     <script src="js/episode.js"></script>
     <script src="js/progress.js"></script>
@@ -2837,6 +2843,8 @@
     <script src="js/feedback-ui.js"></script>
     <script src="js/feedback-panel.js"></script>
     <script src="js/admin-panel.js"></script>
+    <script src="js/client-checks.js"></script>
+    <script src="js/client-health.js"></script>
     <script src="js/customer-manager.js"></script>
     <script src="js/pr-convert.js"></script>
     <script src="js/pr-convert-ui.js"></script>
