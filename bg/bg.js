@@ -3,6 +3,7 @@
 // 历史：曾 spawn vh_keyhook.exe 做全局音效搜索热键（Ctrl+F2 唤起搜索浮窗），
 //       2026-09 应需求移除全局搜索功能后，keyhook 链不再需要，此面板仅保留服务管理。
 (function () {
+    if (window.__vhLegacyCep && window.__vhLegacyCep.expired()) return;
     var cs = new CSInterface();
     var fs = require('fs');
     var path = require('path');
@@ -47,6 +48,7 @@
     }
 
     function ncmStart() {
+        if (window.__vhLegacyCep && window.__vhLegacyCep.expired()) return;
         try {
             if (!fs.existsSync(ncmIndex)) {
                 log('ncm service missing: ' + ncmIndex);

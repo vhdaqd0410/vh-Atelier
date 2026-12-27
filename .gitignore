@@ -109,3 +109,6 @@ breeze/models/
 breeze/engine/
 breeze/output/
 breeze/ui/index.autoref.html
+
+# Personal state must not be distributed
+/collect/

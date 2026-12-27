@@ -4,6 +4,21 @@
  "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
  "versions": [
   {
+   "version": "2.1.3",
+   "date": "2026-12-27",
+   "title": "旧版停用与 Atelier Pro 升级指引",
+   "items": [
+    {
+     "kind": "note",
+     "text": "本版于 2026-12-29 12:15（北京时间）停止服务。请安装 Atelier Pro 的 Premiere Pro 版完整安装包。"
+    },
+    {
+     "kind": "note",
+     "text": "截止前可继续工作。请保存工程并退出 Premiere Pro 后安装，新入口位于「窗口 → 扩展 → vh-Atelier Pro」。"
+    }
+   ]
+  },
+  {
    "version": "2.1.2",
    "date": "2026-11-21",
    "title": "修组件面板空白与翻译不保存",
