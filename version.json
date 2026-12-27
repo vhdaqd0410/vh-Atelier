@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "vh-ate",
   "displayName": "vh-Atelier A",
-  "version": "1.50.19",
-  "buildTime": "2026-12-14 14:44:02",
+  "version": "1.50.20",
+  "buildTime": "2026-12-27 12:15:00",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,13 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "序列格式备用方案：查找原序列条目容错"
+  "notes": "本版将于 2026-12-29 12:15（北京时间）停止服务。请从官网安装 Atelier Pro 的 PR 版完整安装包。点击「立即更新」后重开面板，可查看倒计时和安装指引。已使用新版的用户无需重复安装。\nhttps://vh-atelier.xyz/pro/",
+  "sunset": {
+    "id": "premiere-legacy-202612",
+    "product": "com.vh.ate",
+    "branch": "vh-ate",
+    "start": 1798344900000,
+    "end": 1798517700000,
+    "label": "A 版"
+  }
 }

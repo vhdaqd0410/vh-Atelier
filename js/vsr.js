@@ -47,8 +47,8 @@
         // 调用器本身只需要标准库，用系统 Python 即可；
         // 真正的 VSR 依赖在它自己的 venv 里（由 vsr_client.py 定位）
         var cands = [
-            'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python313\\python.exe',
-            'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python310\\python.exe',
+            path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python313', 'python.exe'),
+            path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python310', 'python.exe'),
             'C:\\Program Files\\Python313\\python.exe',
             'C:\\Program Files\\Python310\\python.exe'
         ];

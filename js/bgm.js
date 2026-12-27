@@ -4072,7 +4072,7 @@ startBgm('/single', { input: p, start: null, end: null, mode: 'accomp' },
 
     // ===== 打开本地「红果免费短剧」客户端（备选方案）=====
     var HONGGUO_DIR_KEY = 'vh_hongguo_dir_v1';
-    var HONGGUO_DEFAULT_DIR = 'C:\\Users\\Admin\\AppData\\Local\\红果免费短剧';
+    var HONGGUO_DEFAULT_DIR = path.join(require('os').homedir(), 'AppData', 'Local', '红果免费短剧');
     function collectExes(dir, depth, out) {
       if (!dir || depth > 3) return;
       var entries = [];

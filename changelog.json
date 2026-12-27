@@ -4,6 +4,21 @@
   "_维护": "每次发版在 versions 数组开头插入一条，version 与 version.json 的 version 保持一致",
   "versions": [
     {
+      "version": "1.50.20",
+      "date": "2026-12-27",
+      "title": "旧版停用与 Atelier Pro 升级指引",
+      "items": [
+        {
+          "kind": "note",
+          "text": "本版于 2026-12-29 12:15（北京时间）停止服务。请安装 Atelier Pro 的 Premiere Pro 版完整安装包。"
+        },
+        {
+          "kind": "note",
+          "text": "截止前可继续工作。请保存工程并退出 Premiere Pro 后安装，新入口位于「窗口 → 扩展 → vh-Atelier Pro」。"
+        }
+      ]
+    },
+    {
       "version": "1.50.18",
       "date": "2026-12-14",
       "title": "序列格式：直接改被拒时自动新建 25fps 序列并嵌套原序列",
