@@ -68,6 +68,7 @@ JOBS = [
     # 音乐聚合面板（原生简洁模式）行为测试：有明确判据，纳入门禁
     ("test-srt-sidecar.js", "node", True, "字幕侧车归位：AMA/PR 命名差异、晚到、批量兜底、作用域防回归", None),
     ("test-cloud-privacy.py", "python", True, "第三方账号保护、换号隔离与连接确认", None),
+    ("test-rtx-personal.js", "node", True, "本地 RTX、原有云端入口与输出保护", None),
     ("test-enhance-save.js", "node", True, "超分/去字幕结果下载：唯一命名 + 目标工程锁定（防覆盖、防落到别的项目）", None),
     ("test-enhance-unique.py", "python", True, "超分结果落盘：同名文件顺延 _2/_3，绝不覆盖旧文件", None),
     ("test-enhance-preview-import.js", "node", True, "超分：结果预览 + 已下载未导入的补导入；字幕语言联动模型；独立听歌识曲入口", None),

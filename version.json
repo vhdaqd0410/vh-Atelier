@@ -3,8 +3,8 @@
   "repo": "vhdaqd0410/vh-Atelier",
   "branch": "main",
   "displayName": "vh-Atelier",
-  "version": "1.109.1",
-  "buildTime": "2026-12-26 16:49:34",
+  "version": "1.110.0",
+  "buildTime": "2026-12-27 18:39:45",
   "skipDirs": [
     "collect",
     "bin",
@@ -23,5 +23,5 @@
     "backups",
     "cover_cache"
   ],
-  "notes": "授权管理改版，本集用声增加波形试听与文件定位，使用体检显示实时进度"
+  "notes": "新增 RTX VSR Ultra 本地超分，可批量处理文件、序列和区间。云端超分及去字幕沿用原有站点账号。"
 }

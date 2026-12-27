@@ -61,6 +61,7 @@
   var seqs = [];           // 全量序列
   var checked = [];        // 勾选序列名
   var stopFlag = false;
+  var localExport = false;
   var busy = false;        // 仅表示「正在导出/上传」（短时），不含等待云端
   var grabbedClip = null;  // 从时间轴抓取的片段 { seqName, startSec, endSec, durationSec, clipCount }
 
@@ -240,7 +241,7 @@
   }
 
   // 确定超分结果落盘目录：工程目录/超分结果（拿不到就 collect/enhance_results）
-  async function resolveResultDir() {
+  async function resolveResultDir(localOnly) {
     var dir = '';
     try {
       var r = await evalHost('meProjectDir()');
@@ -259,6 +260,7 @@
       dir = ext ? path.join(ext, 'collect', 'enhance_results') : path.join(tmpRoot, 'results');
       try { fs.mkdirSync(dir, { recursive: true }); } catch (e2) {}
     }
+    if (localOnly) return dir;
     resultDir = dir;
     log('结果将保存到：' + resultDir);
     return dir;
@@ -353,10 +355,12 @@
   // 激活序列 + 导出到临时目录
   // range 可选：{ startSec, endSec } —— 传了则只导出该区间（设入出点→导出→还原），
   // 不传则导出整序列（exportType=0）
-  function exportOne(seqName, presetPath, outFile, range) {
+  function exportOne(seqName, presetPath, outFile, range, localSource) {
     return new Promise(function (resolve, reject) {
       (async function () {
-        var act = await evalHost('meActivateSequence(' + JSON.stringify(seqName) + ')');
+        var activation = JSON.stringify(seqName);
+        if (localSource) activation += ',' + JSON.stringify(localSource.project) + ',' + JSON.stringify(localSource.uid);
+        var act = await evalHost('meActivateSequence(' + activation + ')');
         if (act.indexOf('OK:') !== 0) return reject(new Error('激活序列失败：' + act));
         if (range && (range.startSec != null) && (range.endSec != null)) {
           log('▶ 导出区间 ' + fmtSec(range.startSec) + ' → ' + fmtSec(range.endSec) + '：' + seqName);
@@ -369,6 +373,17 @@
           log('▶ 导出整序列（无字幕）：' + seqName);
           var r = await evalHost('meExport(' + JSON.stringify(outFile) + ', ' + JSON.stringify(presetPath) + ', 0)');
           if (r.indexOf('OK:') !== 0) return reject(new Error('导出提交失败：' + r));
+        }
+        if (localSource) {
+          // PR 直接导出为同步调用。等成片写稳，避免预设格式不匹配时长时间空等。
+          var previousSize = 0;
+          for (var attempt = 0; attempt < 40; attempt++) {
+            var stat = await fs.promises.stat(outFile).catch(function () { return null; });
+            if (stat && stat.size > 0 && stat.size === previousSize) return resolve(outFile);
+            previousSize = stat ? stat.size : 0;
+            await new Promise(function (done) { setTimeout(done, 300); });
+          }
+          return reject(Error('未找到完整的 MP4 导出文件，请使用 H.264 视频预设。'));
         }
         // 等文件出现
         var deadline = Date.now() + 30 * 60 * 1000;
@@ -392,7 +407,7 @@
           }
           if (Date.now() > deadline) { clearInterval(timer); reject(new Error('导出超时')); }
         }, 2000);
-      })();
+      })().catch(reject);
     });
   }
 
@@ -534,7 +549,7 @@
 
   // 主流程：阶段1 逐序列 导出→立即提交（不等超分）；阶段2 并行轮询所有任务 → 逐个下载导入
   async function runAll() {
-    if (busy || rangeMode || !cloudGate || !cloudGate.ensure()) return;
+    if (localExport || busy || rangeMode || !cloudGate || !cloudGate.ensure()) return;
     setSubmitting(true);
     stopFlag = false;
     var isErase = (taskMode === 'erase');
@@ -1894,7 +1909,7 @@
   // 跑「选中片段」流程：现场重读选中片段 → 导出区间 → 上传 → 轮询 → 下载导入
   // 不依赖先点「抓取」：没抓过就静默抓一次，避免按钮点不动
   async function runClip() {
-    if (busy || !rangeMode || !cloudGate || !cloudGate.ensure()) return;
+    if (localExport || busy || !rangeMode || !cloudGate || !cloudGate.ensure()) return;
     setSubmitting(true);
     stopFlag = false;
     try {
@@ -2233,6 +2248,33 @@
 window.__vhListPresets = function () {
   try { return findPresets(/\.epr$/i) || []; } catch (e) { return []; }
 };
+
+  // 本地超分只调用宿主导出与导入，无需连接超分站。
+  window.AtelierRTXSource = {
+    presets: () => findNoSubtitlePreset(),
+    folder: () => resolveResultDir(true),
+    project: async () => {
+      var info=_parseProjInfo(await evalHost('meProjectInfo()'));
+      return info?.path || '';
+    },
+    same: isSameProject,
+    importFiles: files => importToBin(files,'本地超分'),
+    exportVideo: async (seq,preset,file,range,project) => {
+      if(busy||localExport)throw Error('当前有导出任务，请稍后重试。');
+      if(!preset||!fs.existsSync(preset))throw Error('请选择可用的无字幕视频预设。');
+      localExport=true;
+      var saved=stopFlag;stopFlag=false;
+      try {
+        var reply = await evalHost('meListSequences()');
+        if (!reply || !reply.startsWith('OK:')) throw Error('读取序列失败，请刷新后重试。');
+        var matches = JSON.parse(reply.slice(3)).filter(item => item.name === seq);
+        if (!matches.length) throw Error('序列已更换，请刷新后重试。');
+        if (matches.length > 1) throw Error('序列重名，请先在 PR 中区分序列名称。');
+        await exportOne(seq, preset, file, range, {project: project || '', uid: matches[0].uid || ''});
+      }
+      finally{stopFlag=saved;localExport=false;}
+    }
+  };
 
 // ---------- 对外：导出（供「本地去字幕」使用） ----------
   // cb(err, file)

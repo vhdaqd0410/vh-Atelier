@@ -207,12 +207,13 @@
         if (name === 'media' && window.__mediaOnShow) {
             try { window.__mediaOnShow(); } catch (e) {}
         }
-        // 超分：切到时自动加载去字幕/超分站
-        if (name === 'upscale' && window.__upscaleAutoLoad) {
+        // 本地页无需加载服务或查询云端任务。
+        var showEnhanceCloud = name === 'upscale' && !document.getElementById('atCloud')?.hidden;
+        if (showEnhanceCloud && window.__upscaleAutoLoad) {
             try { window.__upscaleAutoLoad(); } catch (e) {}
         }
         // 超分面板：切到时刷新序列列表
-        if (name === 'upscale' && window.__enhanceOnShow) {
+        if (showEnhanceCloud && window.__enhanceOnShow) {
             try { window.__enhanceOnShow(); } catch (e) {}
         }
         // 反馈中心：切到时把 iframe 拉起来
