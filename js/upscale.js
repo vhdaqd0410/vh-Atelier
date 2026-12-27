@@ -10,6 +10,7 @@
     var H = null;
     var el = {};
     var busy = false;
+    var initialized = false;
     var pollTimer = null;
     var curTask = null;      // { file, taskId }
     var lastExportPath = '';
@@ -748,6 +749,9 @@
     }
 
     function init() {
+        // 只有主动选择云端页才初始化站点和账号，反复切换不重复绑定处理器。
+        if ($('atCloud')?.hidden || initialized) return;
+        initialized = true;
         H = window.vhHost;
         bindEls();
         bind();

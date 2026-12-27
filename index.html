@@ -5,6 +5,7 @@
 <title>vh-Atelier · DaVinci Resolve</title>
 <link rel="stylesheet" href="css/atelier.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/rtx-panel.css">
 
 <style>
 /* ==== Breeze 朗读 ==== */
@@ -1078,7 +1079,7 @@
   <button class="tab" data-tab="script">剧本阅读</button>
 </div>
 <div class="tabs ws-subtabs" data-group="upscale" style="display:none;">
-  <button class="tab" data-tab="upscale">去字幕 / 超分</button>
+  <button class="tab" data-tab="upscale">超分 / 去字幕</button>
 </div>
 <div class="tabs ws-subtabs" data-group="feedback" style="display:none;">
   <button class="tab" data-tab="feedback">反馈中心</button>
@@ -1803,6 +1804,46 @@
 </div>
 
 <div class="tab-panel" id="panel-upscale" style="display:none;">
+  <div class="at-tabs" aria-label="处理方式">
+      <button type="button" id="atTabLocal" aria-pressed="true">本地超分</button>
+      <button type="button" id="atTabCloud" aria-pressed="false">云端超分与去字幕</button>
+  </div>
+  <section id="atLocal" aria-label="本地超分">
+      <div class="at-rtx-form">
+          <header><strong>本地超分</strong><span>RTX VSR Ultra</span></header>
+          <div id="atEngine" hidden>
+              <div><b>安装 RTX Ultra 组件</b><small>约 277 MB · 两端共用</small></div>
+              <div><button id="atInstall" type="button">在线安装</button><button id="atSide" type="button" title="选择官方 NVEncC_9.45_x64.7z，可将 7zr.exe 放在同一目录">导入组件</button></div>
+          </div>
+          <fieldset id="atInputs">
+              <label>处理范围<select id="atSource">
+                  <option value="file">本地视频</option>
+                  <option value="timeline">完整时间线</option>
+                  <option value="selection">选中片段 · 首尾范围</option>
+                  <option value="inout">时间线入出点</option>
+              </select></label>
+              <div id="atPickLine" class="at-rtx-row"><span id="atFile">未选择视频</span><button type="button" id="atPick">选择视频</button></div>
+              <div id="atFull" hidden><div class="at-rtx-row"><span>勾选时间线</span><button type="button" id="atRefresh">刷新时间线</button></div><div id="atSeqs" class="en-seqs"></div></div>
+              <div id="atPart" class="at-rtx-row" hidden><span id="atClip"></span><button type="button" id="atGrab">读取区间</button></div>
+              <label id="atPresetLine" hidden>导出预设<select id="atPreset"></select></label>
+              <label>目标短边<select id="atTarget">
+                  <option value="auto">自动 · 提升一档</option><option value="720">720 px</option>
+                  <option value="1080">1080 px</option><option value="1440">1440 px</option>
+                  <option value="2160">2160 px</option><option value="2x">原尺寸 × 2</option>
+              </select></label>
+              <div class="at-rtx-row"><span id="atDir">视频文件夹 / 本地超分</span><button type="button" id="atFolder">输出目录</button><button type="button" id="atDefault" hidden>恢复默认</button></div>
+          </fieldset>
+          <p>素材在本机处理，需要 NVIDIA RTX 显卡和兼容驱动。输出 H.264 视频并保留原声。</p>
+          <div role="status" id="atStatus" hidden></div>
+          <progress id="atProgress" max="100" hidden></progress>
+          <button type="button" id="atGo">开始超分</button><button type="button" id="atStop" hidden>停止</button>
+      </div>
+      <div class="at-rtx-form" id="atResult" hidden>
+          <strong>增强结果</strong><div id="atReady"></div>
+          <div class="at-rtx-row"><button type="button" id="atReveal">打开目录</button><button type="button" id="atImport">导入媒体池</button></div>
+      </div>
+  </section>
+  <section id="atCloud" aria-label="云端超分与去字幕" hidden>
   <div class="en-scroll">
 
     <!-- 卡1：时间线 + 设置 -->
@@ -1898,6 +1939,7 @@
     <button class="wb-nav-btn" id="upExpand" title="展开：内嵌站占满整个面板（再点还原）">⤢</button>
   </div>
   <iframe id="upscaleFrame" style="flex:0 0 240px;width:100%;border:1px solid #333;border-radius:6px;background:#fff;" src="about:blank"></iframe>
+  </section>
 </div>
 
 <div class="tab-panel" id="panel-shenpian" style="display:none;">
@@ -2125,6 +2167,7 @@
 <script src="js/breeze.js"></script>
 <script src="js/shenpian.js"></script>
 <script src="js/upscale.js"></script>
+<script src="js/rtx-panel.js"></script>
 <script src="js/feedback-panel.js"></script>
 <script>
 // 达芬奇：授权状态存在 collect/_license.json（主进程落盘）。

@@ -37,6 +37,7 @@ const svc = require('./localsvc');
 const ncmHost = require('./ncm-host');
 
 let mainWindow = null;
+let rtxService = null;
 
 function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1158,6 +1159,7 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
   mainWindow.on('closed', () => {
+    if (rtxService) rtxService.interrupt();
     try { if (embedView) { embedView.webContents.close(); embedView = null; } } catch (e) {}
     mainWindow = null;
   });
@@ -1175,6 +1177,11 @@ app.whenReady().then(async () => {
   try { registerHandlers(); } catch (e) {
     try { console.log('[main] IPC 注册异常: ' + (e && e.message)); } catch (e2) {}
   }
+  try {
+    rtxService = require('./js/rtx-ipc').registerRTX({
+      app, ipcMain, dialog, shell, getWindow: () => mainWindow, host, root: __dirname
+    });
+  } catch (e) { console.warn('[RTX] 未能启动本地服务', e.message); }
   try { createWindow(); } catch (e) {
     try { console.log('[main] 建窗异常: ' + (e && e.message)); } catch (e2) {}
   }

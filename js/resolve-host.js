@@ -1556,8 +1556,14 @@ async function exportOne(project, timeline, seqName, version, target, opts, onTi
     pushLog(`[${seqName} / ${version.name}] 开始`);
     if (onTick) onTick(snapshot());
 
+    if (version.localRTX) {
+      const current = await project.GetCurrentTimeline();
+      if (!current || await current.GetName() !== seqName) throw new Error('时间线已切换，导出已取消。');
+      if (await project.IsRenderingInProgress()) throw new Error('达芬奇正在渲染，请稍后重试。');
+    }
     if (version.preset) {
       const loaded = await project.LoadRenderPreset(version.preset);
+      if (!loaded && version.localRTX) throw new Error("无法加载导出预设，请重新选择。");
       if (!loaded) pushLog(`[${seqName} / ${version.name}] 预设加载失败：${version.preset}`);
     }
 
@@ -1583,10 +1589,14 @@ async function exportOne(project, timeline, seqName, version, target, opts, onTi
 
     const settings = {
       TargetDir: target.outDir,
-      CustomName: target.fileName,
+      CustomName: version.localRTX ? 'source' : target.fileName,
       SelectAllFrames: true
     };
 
+    if (version.localRTX) {
+      settings.ExportVideo = true;
+      settings.ExportAudio = true;
+    }
     // 区间渲染（超分/朗读的「读取区间」用）：
     // 官方文档：SelectAllFrames=true 时 MarkIn/MarkOut 被忽略，
     // 所以要渲染指定区间必须设为 false 并给出帧号。
@@ -1612,6 +1622,9 @@ async function exportOne(project, timeline, seqName, version, target, opts, onTi
       } catch (e) {
         pushLog(`[${seqName} / ${version.name}] 区间设置失败，退回整条：${e.message}`);
       }
+    }
+    if (version.localRTX && rangeInfo && settings.SelectAllFrames) {
+      throw new Error('读取渲染区间失败，已取消导出。');
     }
     if (sub === 'none') {
       settings.ExportSubtitle = false;
@@ -1813,6 +1826,7 @@ function getExportState() {
 // ==================== 导出 ====================
 
 module.exports = {
+  getProject,
   getRangeInfo,
   transcribeAudio,
   findWhisper,

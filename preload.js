@@ -58,6 +58,13 @@ contextBridge.exposeInMainWorld('vhHost', {
   writeSubtitles: (name, srtPath, opts) => call('host:writeSubtitles', name, srtPath, opts),
 
   // 导出
+  rtx: (action, payload) => call('rtx:request', action, payload),
+  onRTXProgress: (cb) => {
+    const listener = (_event, data) => cb(data);
+    ipcRenderer.on('rtx:progress', listener);
+    return () => ipcRenderer.removeListener('rtx:progress', listener);
+  },
+
   exportStart: (payload) => call('export:start', payload),
   exportStop: () => call('export:stop'),
   exportState: () => call('export:state'),

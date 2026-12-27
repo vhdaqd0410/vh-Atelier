@@ -1,0 +1,38 @@
+#panel-upscale .at-tabs,#atLocal,#atCloud{min-width:0;box-sizing:border-box}
+#panel-upscale #atLocal[hidden],#atLocal [hidden],#panel-upscale #atCloud[hidden]{display:none!important}
+#panel-upscale .at-tabs{align-self:flex-start;display:flex;gap:2px;padding:3px;background:#171c23;border-radius:9px;max-width:100%;margin:0 0 9px;flex:none;flex-wrap:wrap}
+#panel-upscale .at-tabs button,#atLocal button{width:auto;min-width:0;flex:none;border:1px solid #44556b;color:#d5e0ee;background:#293747;border-radius:6px;padding:6px 12px;font:500 12px/1.5 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;box-sizing:border-box;cursor:pointer}
+#panel-upscale .at-tabs button{background:transparent;color:#b0c0d4;border-color:transparent;padding:4px 12px}
+#panel-upscale .at-tabs button[aria-pressed=true]{background:#234446;border-color:#3c6c68;color:#b7f5e5}
+#atCloud{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
+#atLocal{flex:1;min-height:0;overflow:auto;color:#e7eef7;font:12.5px/1.55 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+#atLocal .at-rtx-form{background:#1b222c;border-radius:11px;border:1px solid #364354;padding:14px;max-width:800px;margin:0 auto 10px;box-sizing:border-box;min-width:0}
+#atLocal header,#atLocal .at-rtx-row,#atLocal fieldset>label,#atEngine,#atEngine>div{display:flex;align-items:center;gap:8px;min-width:0}
+#atLocal header{justify-content:space-between;margin-bottom:14px}
+#atLocal strong{font-size:15px;color:#ecf0f6;font-weight:600}
+#atLocal header span{font-size:11px;color:#8ce1cf;border-radius:6px;padding:3px 8px;background:#233e40}
+#atEngine{background:#182e32;border:1px solid #355a5c;border-radius:8px;margin:12px 0;padding:10px;flex-wrap:wrap;justify-content:space-between}
+#atEngine>div{flex-wrap:wrap}
+#atEngine small{font-size:11px;color:#9fc5c1}
+#atLocal fieldset{display:flex;flex-direction:column;gap:11px;padding:0;margin:0;border:none;min-width:0}
+#atLocal fieldset>label{color:#bdcdde;font-size:12px;white-space:nowrap}
+#atLocal select{background:#121921;color:#e5eef8;border:1px solid #3f5064;border-radius:6px;font-size:12px;flex:1;min-width:0;padding:7px;min-height:33px;margin-left:6px;box-sizing:border-box}
+#atLocal .at-rtx-row>span,#atReady>div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1;min-width:0;color:#b5c9d9}
+#atLocal #atClip{white-space:normal}
+#atLocal #atSeqs{margin-top:7px;max-height:180px;overflow:auto}
+#atLocal #atSeqs{display:flex;flex-wrap:wrap;gap:5px}
+#atLocal #atSeqs label{display:flex;align-items:center;gap:6px;background:#232f3c;border-radius:5px;padding:5px 9px;max-width:100%;box-sizing:border-box;cursor:pointer}
+#atLocal #atSeqs input{accent-color:#85e0ca;flex:none;width:14px;height:14px;margin:0}
+#atLocal #atSeqs span{overflow-wrap:anywhere}
+#atLocal p,#atLocal #atStatus{font-size:12px;color:#9aafc5;line-height:1.65;margin:12px 0 10px;overflow-wrap:anywhere}
+#atLocal #atStatus{color:#9ee1d3}
+#atLocal #atStatus.at-error{color:#ffb7ab}
+#atProgress{display:block;width:100%;height:6px;margin:0 0 10px;accent-color:#7ddfc5}
+#atLocal #atGo,#atLocal #atInstall,#atLocal #atImport{font-weight:600;border-color:#85e0ca;background:#85e0ca;color:#112b2b}
+#atLocal #atGo,#atLocal #atStop{width:100%;min-height:36px;font-size:13px}
+#atLocal #atStop{color:#fac5bb;background:#402e34;border-color:#7c484a}
+#atLocal button:not(:disabled):hover{filter:brightness(1.13)}
+#atLocal button:disabled,#atLocal fieldset:disabled{opacity:.55;cursor:default}
+#atReady{margin:10px 0;max-height:156px;overflow:auto}
+#atLocal #atResult .at-rtx-row{justify-content:flex-end}
+@media(max-width:350px){#atLocal .at-rtx-form{padding:10px}#panel-upscale .at-tabs button,#atLocal button{padding:5px 8px}#atLocal fieldset>label{gap:2px}}

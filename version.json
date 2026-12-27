@@ -4,7 +4,7 @@
   "branch": "resolve",
   "displayName": "vh-Atelier · DaVinci Resolve",
   "pluginId": "com.vh.atelier.resolve",
-  "version": "2.23.2",
+  "version": "2.24.0",
   "mirrorBase": "http://47.122.108.231:17894",
   "skipDirs": [
     "collect",
@@ -26,6 +26,6 @@
     "_tmp",
     "_releases"
   ],
-  "notes": "修复剧本面板与素材面板的按钮/标题被 flex 拉伸成色块；修正子标签栏高度。",
-  "buildTime": "2026-11-06 21:30:00"
+  "notes": "新增 RTX VSR Ultra 本地超分，可处理视频、时间线和区间。云端超分及去字幕沿用原有站点账号。",
+  "buildTime": "2026-12-27 18:39:45"
 }
